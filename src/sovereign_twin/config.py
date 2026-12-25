@@ -49,6 +49,8 @@ class Settings:
     groq_api_key: str | None
     groq_model: str
     groq_base_url: str
+    localtest_enabled: bool
+    localtest_mode: str
     ollama_host: str
     ollama_model: str
     ollama_timeout_s: float
@@ -103,6 +105,8 @@ class Settings:
             groq_model=_env(env, "ST_GROQ_MODEL", "qwen/qwen3.8-27b") or "qwen/qwen3.8-27b",
             groq_base_url=(_env(env, "ST_GROQ_BASE_URL", "https://api.groq.com/openai/v1")
                            or "https://api.groq.com/openai/v1").rstrip("/"),
+            localtest_enabled=_flag(env, "ST_LOCALTEST_ENABLED", False),
+            localtest_mode=_env(env, "ST_LOCALTEST_MODE", "normal") or "normal",
             ollama_host=(_env(env, "ST_OLLAMA_HOST", "http://127.0.0.1:11434") or "http://127.0.0.1:11434").rstrip("/"),
             ollama_model=_env(env, "ST_OLLAMA_MODEL", "qwen2.5:0.5b") or "qwen2.5:0.5b",
             ollama_timeout_s=float(_env(env, "ST_OLLAMA_TIMEOUT_S", "120") or 120),

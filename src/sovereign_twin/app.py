@@ -31,6 +31,7 @@ from .providers.base import ModelProvider
 from .providers.gateway import ModelGateway
 from .providers.gemini import GeminiProvider
 from .providers.groq import GroqProvider
+from .providers.localtest import LocalTestProvider
 from .providers.ollama import OllamaProvider
 from .providers.openrouter import OpenRouterProvider
 from .software.openhands_backend import OpenHandsBackend
@@ -66,6 +67,11 @@ class Runtime:
     def close(self) -> None:
         if self.mcp is not None:
             self.mcp.stop()
+        if self.gateway is not None:
+            for provider in self.gateway.providers.values():
+                closer = getattr(provider, "close", None)
+                if callable(closer):
+                    closer()
         self.workflow.close()
         self.db.close()
 
@@ -102,6 +108,8 @@ def _build_providers(settings: Settings) -> dict[str, ModelProvider]:
             api_key=settings.groq_api_key, model=settings.groq_model,
             base_url=settings.groq_base_url, timeout_s=settings.gemini_timeout_s,
         )
+    if settings.localtest_enabled:
+        providers["localtest"] = LocalTestProvider(mode=settings.localtest_mode)
     providers["ollama"] = OllamaProvider(
         host=settings.ollama_host, model=settings.ollama_model, timeout_s=settings.ollama_timeout_s,
     )

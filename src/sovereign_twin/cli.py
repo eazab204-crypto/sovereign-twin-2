@@ -57,13 +57,44 @@ def cmd_status(args) -> int:
     return 0
 
 
-def cmd_providers(args) -> int:
+def _cmd_providers(args) -> int:
     with build_runtime(_settings(args), start_mcp=False) as runtime:
         if runtime.gateway is None:
             _print({"error": "no gateway configured"})
             return 3
-        _print({"order": list(runtime.gateway.order), "health": runtime.gateway.health()})
+        payload = {"order": list(runtime.gateway.order), "health": runtime.gateway.health()}
+        if getattr(args, "probe_inference", False):
+            payload["inference"] = {
+                name: runtime.gateway.probe_inference(name) for name in runtime.gateway.order
+            }
+        _print(payload)
+        if getattr(args, "require_inference", False):
+            probes = payload.get("inference") or {}
+            return 0 if any(p.get("ok") for p in probes.values()) else 3
     return 0
+
+
+def cmd_providers(args) -> int:  # noqa: F811 - replaced below with probe support
+    return _cmd_providers(args)
+
+
+def cmd_gate(args) -> int:
+    from .acceptance.gate import aggregate, exit_code, load_reports
+
+    reports: dict[str, dict] = {}
+    for spec in args.report or []:
+        if "=" not in spec:
+            _print({"error": f"--report needs name=path, got {spec!r}"})
+            return 3
+        job, path = spec.split("=", 1)
+        reports[job] = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not reports:
+        _print({"error": "no reports supplied"})
+        return 3
+    required = [r.strip() for r in (args.require or "").split(",") if r.strip()] or None
+    result = aggregate(reports, required=required)
+    _print(result)
+    return exit_code(result)
 
 
 def cmd_tools(args) -> int:
@@ -184,13 +215,33 @@ def cmd_openhands_task(args) -> int:
                                remote_host=settings.openhands_host, remote_api_key=settings.openhands_api_key,
                                max_iterations=args.max_iterations)
     probe = probe_environment().to_dict()
+    status = "FAIL"
+    detail = ""
     try:
         result = backend.run_bounded_task(args.instruction, scope_dir=args.scope)
     except SovereignError as exc:
+        result = {}
+        detail = f"{type(exc).__name__}: {exc}"
         _print({"probe": probe, "ok": False, "error": type(exc).__name__, "message": str(exc)})
-        return 3
-    _print({"probe": probe, "ok": bool(result.get("created_files")), "result": result})
-    return 0 if result.get("created_files") else 3
+    else:
+        created = result.get("created_files") or []
+        status = "PASS" if created else "FAIL"
+        detail = (f"executed in mode {result.get('mode')}, created {created}, "
+                  f"{result.get('events')} events, {result.get('duration_ms')} ms")
+        _print({"probe": probe, "ok": bool(created), "result": result})
+
+    if args.report_out:
+        from .acceptance.gate import SPECS
+        spec = SPECS["openhands"]
+        report = {
+            "job": "openhands",
+            "capabilities": [{
+                "name": "openhands", "status": status, "detail": detail, "job": "openhands",
+                "evidence": "openhands-task run", "required": spec.required, "group": spec.group,
+            }],
+        }
+        Path(args.report_out).write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+    return 0 if status == "PASS" else 3
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -201,7 +252,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("init", help="create or migrate the database").set_defaults(func=cmd_init)
     sub.add_parser("status", help="runtime state").set_defaults(func=cmd_status)
-    sub.add_parser("providers", help="provider health").set_defaults(func=cmd_providers)
+    providers = sub.add_parser("providers", help="provider health, and optionally a real inference probe")
+    providers.add_argument("--probe-inference", action="store_true",
+                           help="send one real request per provider and report the answer")
+    providers.add_argument("--require-inference", action="store_true",
+                           help="exit non-zero unless at least one provider completed an inference")
+    providers.set_defaults(func=cmd_providers)
     sub.add_parser("tools", help="registered tools").set_defaults(func=cmd_tools)
     sub.add_parser("mcp", help="MCP servers and tools").set_defaults(func=cmd_mcp)
 
@@ -223,6 +279,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("verify", help="verify the ledger and every receipt").set_defaults(func=cmd_verify)
 
+    gate = sub.add_parser("gate", help="aggregate acceptance evidence into a release decision")
+    gate.add_argument("--report", action="append", default=[], help="name=path to an acceptance JSON")
+    gate.add_argument("--require", default="", help="comma-separated capability names that must PASS")
+    gate.set_defaults(func=cmd_gate)
+
     recover = sub.add_parser("recover", help="scan for, or resolve, uncertain operations")
     recover.add_argument("--resolve", default=None)
     recover.add_argument("--applied", action="store_true")
@@ -243,6 +304,8 @@ def build_parser() -> argparse.ArgumentParser:
     oh_task.add_argument("--instruction", required=True)
     oh_task.add_argument("--scope", default=None)
     oh_task.add_argument("--max-iterations", type=int, default=20)
+    oh_task.add_argument("--report-out", default=None,
+                         help="write a gate-shaped capability report for this job")
     oh_task.set_defaults(func=cmd_openhands_task)
 
     crash = sub.add_parser("crash-child", help=argparse.SUPPRESS)

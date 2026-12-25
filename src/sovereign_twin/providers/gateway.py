@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterator
 
 from ..errors import ProviderUnavailable, QuotaExhausted
-from .base import ChatRequest, ChatResponse, ModelProvider, ProviderHealth
+from .base import ChatRequest, ChatResponse, Message, ModelProvider, ProviderHealth
 
 EventHook = Callable[[str, dict], None]
 
@@ -88,6 +88,10 @@ class ModelGateway:
                                               "error_type": type(exc).__name__})
                 continue
             route.append(f"{name}:ok")
+            # The gateway is the authority on which configured provider answered,
+            # so the response is labelled with the configured name, not with
+            # whatever the adapter calls itself.
+            response.provider = name
             response.fallback_used = index > 0
             response.route = route
             self.state.last_route = route
@@ -99,6 +103,29 @@ class ModelGateway:
         self.state.last_error = "; ".join(errors) or "no provider attempted"
         self._emit("provider.exhausted", {"order": list(self.order), "errors": errors})
         raise ProviderUnavailable(f"every configured provider failed: {self.state.last_error}")
+
+    def probe_inference(self, name: str, *, prompt: str = "Reply with the single word: ready") -> dict:
+        """Send one real request to one provider and report what came back.
+
+        A health check says the server answers; this says the model does. The
+        distinction is the difference between "reachable" and "working".
+        """
+        provider = self.providers.get(name)
+        if provider is None:
+            return {"provider": name, "ok": False, "detail": "provider not configured"}
+        try:
+            response = provider.complete(ChatRequest(
+                messages=[Message("user", prompt)], max_output_tokens=32, timeout_s=60.0))
+        except Exception as exc:  # noqa: BLE001 - a failed probe is a result
+            return {"provider": name, "ok": False, "detail": f"{type(exc).__name__}: {exc}"}
+        return {
+            "provider": name,
+            "ok": bool(response.text.strip()),
+            "model": response.model,
+            "text": response.text.strip()[:200],
+            "latency_ms": round(response.latency_ms, 1),
+            "usage": response.usage,
+        }
 
     def stream(self, request: ChatRequest, *, allow_fallback: bool = True) -> Iterator[str]:
         """Stream from the first provider that starts producing tokens."""

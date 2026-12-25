@@ -35,27 +35,34 @@ jobs:
           ollama pull qwen2.5:0.5b
           ollama list
 
-      - name: Tests including integration
+      - name: Mandatory tests including integration
         run: python -m pytest tests -q
 
-      - name: Provider health
+      - name: Ollama must complete an inference, not just answer a health check
         env:
           ST_PROVIDER_ORDER: "ollama"
           ST_OLLAMA_MODEL: "qwen2.5:0.5b"
-        run: python -m sovereign_twin providers
+        run: python -m sovereign_twin providers --probe-inference --require-inference
 
-      - name: Acceptance scenario against local Ollama
+      - name: Mandatory acceptance scenario against local Ollama
         env:
           ST_PROVIDER_ORDER: "ollama"
           ST_OLLAMA_MODEL: "qwen2.5:0.5b"
           ST_MCP_CONFIG: "./config/mcp-servers.example.json"
+          ST_LOG_LEVEL: "WARNING"
         run: python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-ollama.json
-        continue-on-error: true
+
+      - name: Mandatory release gate for this job
+        run: |
+          python -m sovereign_twin gate --report unified=acceptance-ollama.json \
+            --require single_runtime,langgraph_orchestration,mcp_gateway,model_gateway,playwright,persistence_recovery,approval_and_default_deny,audit_and_receipts,end_to_end,ollama_inference
 
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: acceptance-ollama
-          path: acceptance-ollama.json
-          if-no-files-found: warn
+          path: |
+            acceptance-ollama.json
+            data/effects.log
+          if-no-files-found: error

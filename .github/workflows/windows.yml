@@ -9,6 +9,14 @@ jobs:
   test:
     runs-on: windows-2022
     timeout-minutes: 40
+    env:
+      # A controlled provider over real HTTP: the gateway's real code path with
+      # no credential and no network, so this job can exercise it deterministically.
+      ST_PROVIDER_ORDER: "localtest"
+      ST_LOCALTEST_ENABLED: "true"
+      ST_MCP_CONFIG: "./config/mcp-servers.example.json"
+      ST_BROWSER_HEADLESS: "true"
+      ST_LOG_LEVEL: "WARNING"
     steps:
       - uses: actions/checkout@v4
 
@@ -26,23 +34,26 @@ jobs:
       - name: Install Chromium for Playwright
         run: python -m playwright install chromium
 
-      - name: Unit and integration tests
-        run: python -m pytest tests -q -m "not acceptance"
+      - name: Mandatory unit and integration tests
+        run: python -m pytest tests -q
 
-      - name: Environment probe
-        run: |
-          python -m sovereign_twin init
-          python -m sovereign_twin tools
-          python -m sovereign_twin openhands-probe
+      - name: Provider contract (real HTTP, controlled provider)
+        run: python -m sovereign_twin providers --probe-inference --require-inference
 
-      - name: Acceptance scenario (no model key in CI)
-        env:
-          ST_PROVIDER_ORDER: "ollama"
-          ST_BROWSER_HEADLESS: "true"
-          ST_MCP_CONFIG: "./config/mcp-servers.example.json"
+      - name: Mandatory acceptance scenario
+        run: python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-windows.json
+
+      - name: Mandatory release gate for this job
         run: |
-          python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-windows.json
-        continue-on-error: true
+          python -m sovereign_twin gate --report unified=acceptance-windows.json `
+            --require single_runtime,langgraph_orchestration,mcp_gateway,model_gateway,playwright,persistence_recovery,approval_and_default_deny,audit_and_receipts,end_to_end,windows_compatibility
+
+      - name: Negative control (a deliberate mandatory failure must be rejected)
+        shell: pwsh
+        run: |
+          python -m sovereign_twin gate --report control=tests/fixtures/failing_acceptance.json --require model_gateway
+          if ($LASTEXITCODE -eq 0) { throw "the gate accepted a deliberately failing mandatory capability" }
+          Write-Host "negative control behaved correctly: gate exited $LASTEXITCODE"
 
       - name: Upload acceptance evidence
         if: always()
@@ -52,4 +63,4 @@ jobs:
           path: |
             acceptance-windows.json
             data/effects.log
-          if-no-files-found: warn
+          if-no-files-found: error

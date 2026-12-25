@@ -331,7 +331,8 @@ class WorkflowNodes:
             "results": [
                 {"step": r.get("step"), "tool": r.get("tool"), "status": r.get("status"),
                  "operation_id": r.get("operation_id"), "verified": r.get("verified"),
-                 "cached": r.get("cached")}
+                 "cached": r.get("cached"), "result": r.get("result"),
+                 "verification": r.get("verification"), "error": r.get("error")}
                 for r in results
             ],
         }

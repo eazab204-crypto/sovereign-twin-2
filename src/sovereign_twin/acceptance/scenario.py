@@ -32,6 +32,7 @@ from ..clock import iso
 from ..config import Settings
 from ..errors import SovereignError
 from ..execution.operations import default_key
+from ..ids import new_id
 from .local_site import LocalSite
 
 ACCEPTANCE_GOAL = (
@@ -44,7 +45,8 @@ EFFECT_VALUE = "acceptance-effect"
 
 
 def acceptance_plan(settings: Settings, *, skip_browser: bool, skip_openhands: bool,
-                    browser_url: str = "http://127.0.0.1:8000/acceptance") -> list[dict]:
+                    browser_url: str = "http://127.0.0.1:8000/acceptance",
+                    effect_value: str = "workflow-effect") -> list[dict]:
     steps: list[dict] = [{
         "tool": "model.complete",
         "arguments": {"prompt": "In one sentence, state what a hash-chained audit ledger proves.",
@@ -64,7 +66,7 @@ def acceptance_plan(settings: Settings, *, skip_browser: bool, skip_openhands: b
     if skip_openhands:
         steps.append({
             "tool": "demo.record_effect",
-            "arguments": {"value": "workflow-effect"},
+            "arguments": {"value": effect_value},
             "why": "an irreversible effect that must pause for an owner approval",
         })
     if not skip_openhands:
@@ -116,11 +118,7 @@ def _run_child(settings: Settings, *args: str, expect_exit: int | None = 0, time
     completed = subprocess.run(command, capture_output=True, text=True, env=env, timeout=timeout,
                                cwd=str(Path.cwd()))
     duration = time.monotonic() - started
-    if expect_exit is not None and completed.returncode != expect_exit:
-        raise SovereignError(
-            f"child {' '.join(args)} exited {completed.returncode}, expected {expect_exit}\n"
-            f"stdout:\n{completed.stdout[-3000:]}\nstderr:\n{completed.stderr[-3000:]}"
-        )
+    unexpected = expect_exit is not None and completed.returncode != expect_exit
     payload: dict[str, Any] = {}
     if completed.stdout.strip():
         try:
@@ -185,8 +183,11 @@ def run_acceptance(settings: Settings, *, skip_openhands: bool = False,
 
 def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: bool,
                   skip_browser: bool, started_at: str, t0: float) -> dict:
+    run_tag = new_id("run")[-12:].lower()
+    workflow_effect = f"workflow-effect-{run_tag}"
+    crash_effect = f"crash-effect-{run_tag}"
     plan = acceptance_plan(settings, skip_browser=skip_browser, skip_openhands=skip_openhands,
-                           browser_url=site.url if site else "")
+                           browser_url=site.url if site else "", effect_value=workflow_effect)
 
     # -- phase 1: start ----------------------------------------------------
     runtime = build_runtime(settings)
@@ -210,7 +211,15 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
             "mcp_servers": runtime.mcp_servers,
         }
         evidence["provider_health"] = runtime.gateway.health() if runtime.gateway else {}
+        evidence["gateway_probe"] = {}
+        if runtime.gateway is not None:
+            for name in runtime.gateway.order:
+                evidence["gateway_probe"][name] = runtime.gateway.probe_inference(name)
         evidence["openhands_probe"] = runtime.openhands.probe() if runtime.openhands else {}
+        evidence["environment"] = {
+            "platform": platform.platform(), "python": sys.version.split()[0],
+            "processor_count": os.cpu_count(),
+        }
         evidence["tool_catalogue"] = runtime.registry.names()
     finally:
         runtime.close()
@@ -220,6 +229,7 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
     # -- phase 2: resume in a new process ----------------------------------
     resume = _run_child(settings, "resume", "--task-id", task_id, "--approve", "--by", "owner",
                         "--note", "acceptance run", expect_exit=0)
+    evidence["phases"]["resume_failed"] = resume["exit_code"] != 0
     evidence["phases"]["resume"] = {
         "process": "separate interpreter",
         "duration_s": resume["duration_s"],
@@ -229,7 +239,7 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
     }
 
     # -- phase 3: crash and recover ---------------------------------------
-    crash = _run_child(settings, "crash-child", "--value", EFFECT_VALUE, expect_exit=9)
+    crash = _run_child(settings, "crash-child", "--value", crash_effect, expect_exit=9)
     evidence["phases"]["crash"] = {"exit_code": crash["exit_code"], "expected": 9,
                                    "duration_s": crash["duration_s"]}
     effects_path = Path(settings.data_dir) / "effects.log"
@@ -237,7 +247,7 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
         if not effects_path.exists():
             return 0
         return sum(1 for line in effects_path.read_text(encoding="utf-8").splitlines()
-                   if line.strip() and json.loads(line).get("value") == EFFECT_VALUE)
+                   if line.strip() and json.loads(line).get("value") == crash_effect)
 
     lines_after_crash = effect_lines()
     evidence["phases"]["crash"]["effect_lines_after_crash"] = lines_after_crash
@@ -247,7 +257,7 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
         found = runtime.recovery.scan()
         recovery_evidence = (
             f"effects.log contains {lines_after_crash} line(s) and the interrupted operation "
-            f"targeted value '{EFFECT_VALUE}'; the effect is present exactly once"
+            f"targeted value '{crash_effect}'; the effect is present exactly once"
         )
         resolutions = []
         for record in found:
@@ -264,7 +274,7 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
             crash_task_id = crash["payload"].get("task_id")
             crash_key = crash["payload"].get("idempotency_key")
             crash_task = runtime.tasks.get(crash_task_id)
-            arguments = {"value": EFFECT_VALUE}
+            arguments = {"value": crash_effect}
             outcome = runtime.executor.execute(crash_task, "demo.record_effect", arguments,
                                                idempotency_key=crash_key)
             replay = {"cached": outcome.cached, "operation_id": outcome.operation.operation_id,
@@ -305,81 +315,91 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
     finally:
         runtime.close()
 
-    # -- definition of done ------------------------------------------------
+    # -- capability classification -----------------------------------------
+    from .gate import Status, aggregate, evaluate_observations
+
     phase = evidence["phases"]
-    start, resumed = phase["start"], phase["resume"]
-    executed = [s for s in start["steps_completed"] if s["status"] == "executed"]
-    mcp_step = next((s for s in executed if str(s["tool"]).startswith("mcp.")), None)
-    browser_step = next((s for s in executed if s["tool"] == "browser.extract"), None)
-    software_step = next((s for s in executed if s["tool"] == "software.openhands_task"), None)
+    start_phase, resumed = phase["start"], phase["resume"]
+    executed = [s for s in start_phase["steps_completed"] if s["status"] == "executed"]
     verification = phase["verify"]
     provider_health = evidence["provider_health"]
     openhands_probe = evidence["openhands_probe"]
 
-    def item(status: str, detail: str, evidence_ref: str) -> dict:
-        return {"status": status, "detail": detail, "evidence": evidence_ref}
+    model_step = next((r for r in (resumed.get("report") or {}).get("results", [])
+                       if r.get("tool") == "model.complete"), None)
+    provider_answered = None
+    cloud_answered = None
+    cloud_names = {"gemini", "groq", "openrouter"}
+    if model_step and model_step.get("status") == "executed":
+        result = model_step.get("result") or {}
+        provider_answered = {"provider": result.get("provider"), "model": result.get("model")}
+        if result.get("provider") in cloud_names:
+            cloud_answered = provider_answered
 
-    ollama_health = provider_health.get("ollama", {})
-    gemini_health = provider_health.get("gemini", {})
-    dod = {
-        "single_runtime": item("PASS", "one composition root builds every service; one CLI entry point",
-                               "src/sovereign_twin/app.py, src/sovereign_twin/cli.py"),
-        "langgraph_orchestration": item(
-            "PASS" if start["interrupted"] and resumed["status"] == "done" else "FAIL",
-            f"planned by {start['plan_source']}; interrupted for approval; resumed in a separate process",
-            "phases.start, phases.resume"),
-        "mcp_gateway": item("PASS" if mcp_step else "FAIL",
-                            "discovered and invoked a tool over the official MCP SDK" if mcp_step
-                            else "no MCP step executed",
-                            "phases.start.mcp_servers, phases.start.steps_completed"),
-        "model_gateway": item(
-            "PASS" if (any(h.get("available") for h in provider_health.values())) else "FAIL",
-            "providers: " + ", ".join(
-                f"{name}={health.get('available')}" for name, health in provider_health.items()
-            ) + f"; gemini model={settings.gemini_model}",
-            "provider_health"),
-        "ollama_local": item(
-            "PASS" if ollama_health.get("available") else "INCOMPLETE",
-            ollama_health.get("detail", "no health report"),
-            "provider_health.ollama"),
-        "playwright": item("PASS" if browser_step else ("INCOMPLETE" if skip_browser else "FAIL"),
-                           "real Chromium page read with a screenshot artifact" if browser_step
-                           else "browser step not executed",
-                           "phases.start.steps_completed"),
-        "openhands": item(
-            "PASS" if software_step and (software_step.get("verified") is True) else
-            ("INCOMPLETE" if skip_openhands or not openhands_probe.get("available") else "FAIL"),
-            f"mode={openhands_probe.get('mode')} available={openhands_probe.get('available')} "
-            f"detail={openhands_probe.get('detail')}",
-            "openhands_probe, phases.start.steps_completed"),
-        "persistence_recovery": item(
-            "PASS" if resumed["status"] == "done" and phase["recovery"]["resolutions"]
-            and not phase["recovery"]["duplicate_effect"] else "FAIL",
-            "workflow resumed from a checkpoint in a new process; uncertain operation reconciled "
-            "from evidence without repeating the effect",
-            "phases.resume, phases.recovery"),
-        "approval_and_default_deny": item(
-            "PASS" if start["interrupt"] and resumed["status"] == "done" else "FAIL",
-            "high-risk action paused for an owner decision; unregistered tools are refused by the registry",
-            "phases.start.interrupt"),
-        "audit_and_receipts": item(
-            "PASS" if verification["ledger"]["ok"] and verification["receipts_ok"] is not False else "FAIL",
-            f"ledger verified over {verification['ledger']['checked']} events; "
-            f"{len(verification['receipts'])} receipt(s) verified",
-            "phases.verify"),
-        "end_to_end": item(
-            "PASS" if resumed["status"] == "done" and verification["task_status"] == "done" else "FAIL",
-            f"final task status {verification['task_status']}",
-            "phases.verify.task_status"),
-        "windows_compatibility": item(
-            "PASS" if platform.system() == "Windows" else "INCOMPLETE",
-            f"this run executed on {platform.system()} {platform.release()}; Windows evidence comes from the "
-            "windows-2022 CI job",
-            "docs/windows-install.md, .github/workflows/windows.yml"),
-        "limitations_documented": item("PASS", "known limitations and unresolved risks recorded",
-                                       "docs/limitations.md"),
+    probes = evidence.get("gateway_probe") or {}
+    ollama_obs: dict = {}
+    ollama_probe = probes.get("ollama")
+    if ollama_probe is not None:
+        ollama_obs = {
+            "reachable": bool(ollama_probe.get("ok")) or "unreachable" not in str(ollama_probe.get("detail")),
+            "model_present": bool(ollama_probe.get("ok")),
+            "inference_ok": bool(ollama_probe.get("ok")),
+            "text": ollama_probe.get("text", ""),
+            "detail": ollama_probe.get("detail", ""),
+        }
+    for name in cloud_names:
+        probe = probes.get(name)
+        if probe and probe.get("ok") and cloud_answered is None:
+            cloud_answered = {"provider": name, "model": probe.get("model")}
+
+    observations = {
+        "job": "unified",
+        "platform": evidence["environment"]["platform"],
+        "runtime_built": True,
+        "executed": executed,
+        "interrupted": bool(start_phase.get("interrupt")),
+        "approval_id": (start_phase.get("interrupt") or {}).get("approval_id"),
+        "resumed_status": resumed.get("status"),
+        "mcp_ready": any(s.get("status") == "ready" for s in start_phase.get("mcp_servers", [])),
+        "provider_answered": provider_answered,
+        "cloud_answered": cloud_answered,
+        "ollama": ollama_obs,
+        "openhands": {
+            "skipped": bool(skip_openhands),
+            "executed": bool(evidence.get("openhands_executed")),
+            "created_files": evidence.get("openhands_created_files") or [],
+            "mode": openhands_probe.get("mode"),
+            "reason": "not installed here; the OpenHands job is responsible" if skip_openhands else "",
+            "detail": openhands_probe.get("detail", ""),
+        },
+        "ledger_ok": verification["ledger"]["ok"],
+        "receipts_ok": verification["receipts_ok"],
+        "task_status": verification["task_status"],
+        "recovery": {"resolutions": phase["recovery"].get("resolutions"),
+                     "duplicate": phase["recovery"].get("duplicate_effect")},
     }
-    passed = all(v["status"] == "PASS" for v in dod.values())
+    software_step = next((r for r in (resumed.get("report") or {}).get("results", [])
+                          if r.get("tool") == "software.openhands_task"), None)
+    if software_step and software_step.get("status") == "executed":
+        software_result = software_step.get("result") or {}
+        observations["openhands"] = {
+            "skipped": False,
+            "executed": True,
+            "created_files": software_result.get("created_files") or [],
+            "mode": software_result.get("mode"),
+            "detail": "",
+        }
+
+    capabilities = evaluate_observations(observations)
+    decision = aggregate({"unified": {"capabilities": [c.to_dict() for c in capabilities]}},
+                         required=[c.name for c in capabilities if c.required])
+    dod_items = {
+        c.name: {"status": c.status.value, "detail": c.detail, "evidence": c.evidence,
+                 "required": c.required, "group": c.group}
+        for c in capabilities
+    }
+    required_missing = [name for name in decision["required"]
+                        if decision["capabilities"][name]["status"] != Status.PASS.value]
 
     report = {
         "scenario": "Phase 0 end-to-end acceptance",
@@ -393,7 +413,13 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
             "peak_rss_mb": _rss_mb(),
             "processor_count": os.cpu_count(),
         },
-        "definition_of_done": {"passed": passed, "items": dod},
+        "definition_of_done": {
+            "accepted": decision["accepted"],
+            "passed": decision["accepted"],
+            "required_missing": required_missing,
+            "items": dod_items,
+        },
+        "capabilities": [c.to_dict() for c in capabilities],
         "evidence": evidence,
     }
     if evidence["errors"]:
