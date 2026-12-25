@@ -1,0 +1,93 @@
+name: Phase 0 acceptance on Windows with Ollama
+
+# Closes two items with one run: Windows compatibility, and the local provider.
+# A real Windows runner, a real Ollama server, the full acceptance scenario.
+# No continue-on-error: a failure is a red run and a real trace.
+
+on:
+  push:
+    branches: ["phase-0-reuse-first"]
+  workflow_dispatch:
+
+jobs:
+  acceptance:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Install Chromium for Playwright
+        run: python -m playwright install chromium
+
+      - name: Install Ollama
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          try {
+            winget install --id Ollama.Ollama -e --silent --accept-package-agreements --accept-source-agreements
+          } catch {
+            Write-Host "winget failed, falling back to the direct installer"
+            Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile "$env:TEMP\OllamaSetup.exe"
+            Start-Process -FilePath "$env:TEMP\OllamaSetup.exe" -ArgumentList "/VERYSILENT","/NORESTART" -Wait
+          }
+          $ollama = Get-Command ollama -ErrorAction SilentlyContinue
+          if (-not $ollama) {
+            $candidate = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
+            if (Test-Path $candidate) { $env:PATH = "$env:LOCALAPPDATA\Programs\Ollama;$env:PATH" }
+            else { throw "ollama executable not found after install" }
+          }
+          ollama --version
+
+      - name: Start Ollama and pull a model
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Start-Process -FilePath "ollama" -ArgumentList "serve" -WindowStyle Hidden
+          $ready = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try {
+              $r = Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -UseBasicParsing -TimeoutSec 5
+              if ($r.StatusCode -eq 200) { $ready = $true; break }
+            } catch { Start-Sleep -Seconds 2 }
+          }
+          if (-not $ready) { throw "ollama server did not answer on 127.0.0.1:11434" }
+          ollama pull qwen2.5:0.5b
+          ollama list
+          Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -UseBasicParsing | Select-Object -ExpandProperty Content
+
+      - name: Provider health (Ollama only)
+        env:
+          ST_PROVIDER_ORDER: "ollama"
+          ST_OLLAMA_MODEL: "qwen2.5:0.5b"
+        run: python -m sovereign_twin providers
+
+      - name: Acceptance scenario on Windows with Ollama serving
+        env:
+          ST_PROVIDER_ORDER: "ollama"
+          ST_OLLAMA_MODEL: "qwen2.5:0.5b"
+          ST_MCP_CONFIG: "./config/mcp-servers.example.json"
+          ST_BROWSER_HEADLESS: "true"
+          ST_LOG_LEVEL: "WARNING"
+        run: python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-windows-ollama.json
+
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-windows-ollama
+          path: |
+            acceptance-windows-ollama.json
+            docs/acceptance-report.md
+            data/effects.log
+          if-no-files-found: warn
