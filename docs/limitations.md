@@ -5,10 +5,13 @@ would take.
 
 ## Not demonstrated in this build
 
-1. **OpenHands execution.** The SDK requires Python >= 3.12 and this build ran
-   3.10, so no bounded software task executed here. The adapter is written against
-   the inspected 1.73.1 source, the probe reports the real reason, and CI runs it
-   on 3.12. Status: INCOMPLETE, not passed.
+1. **OpenHands in this build environment.** The SDK requires Python >= 3.12 and
+   this build ran 3.10, so the bounded task could not execute here. It **did**
+   execute in CI: `.github/workflows/openhands.yml` on `windows-2022` with Python
+   3.12.10 installed `openhands-sdk` 1.73.1, ran one bounded task in direct mode,
+   and created `NOTES.md` (SHA-256 `6c938a9c…`) in 8.3 s over 6 agent events.
+   Artifact: `openhands-task` on run 51777889122. The adapter itself is therefore
+   demonstrated; what remains unproven is the isolated container mode.
 2. **Isolated OpenHands mode.** No agent-server container was started in this
    environment. The adapter refuses to run without a reachable endpoint instead
    of falling back to direct mode, which is the safe failure but not a

@@ -56,6 +56,14 @@ Operations: `model.complete`=committed/1 attempt(s), `mcp.workspace.write_note`=
 | ollama | False | unreachable at http://127.0.0.1:11434: ConnectError |
 | openrouter | True | 452 models; configured model present |
 
+## OpenHands, closed by CI
+
+The local run could not execute OpenHands (the SDK needs Python >= 3.12 and the
+build environment is 3.10). The `openhands.yml` workflow did: `windows-2022`,
+Python 3.12.10, `openhands-sdk` 1.73.1, direct mode, one bounded task, result
+`ok: true` with `created_files: ["NOTES.md"]` (SHA-256 `6c938a9c…`) in 8.3 s over
+6 agent events. Artifact `openhands-task` on run 51777889122.
+
 ## Windows
 
 This run is not Windows evidence. The `windows-2022` workflow in `.github/workflows/windows.yml` runs the same test suite and acceptance scenario on Windows Server 2022 with Python 3.12; its result is the Windows evidence for this phase.

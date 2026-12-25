@@ -54,7 +54,7 @@ reconciliation.
 | Model gateway supports the approved cloud/local strategy | PASS (cloud verified; local path implemented and unit-tested) |
 | Ollama works as a tested local provider | INCOMPLETE in the build environment - no server running; CI job provided |
 | Playwright executes a real controlled browser task | PASS |
-| OpenHands executes a real bounded software task | INCOMPLETE - requires Python >= 3.12; CI runs the probe on 3.12 |
+| OpenHands executes a real bounded software task | PASS - `windows-2022`, Python 3.12.10, SDK 1.73.1, direct mode, created `NOTES.md` in 8.3 s (run 51777889122). Isolated container mode still undemonstrated |
 | Persistence and recovery across restart | PASS (resume in a separate process; crash reconciled) |
 | Approval and default-deny enforced | PASS |
 | Audit records and receipts produced | PASS |
@@ -62,8 +62,10 @@ reconciliation.
 | Windows compatibility verified | INCOMPLETE in this environment; `windows-2022` workflow provided |
 | Remaining limitations documented | PASS |
 
-Three items are INCOMPLETE for environmental reasons, stated with evidence
-rather than papered over. The acceptance report marks each one and the reason.
+Two items are INCOMPLETE in the local run and stated with evidence rather than
+papered over: Ollama (no server in the build environment; PASS on the Linux CI job
+that installs it) and Windows compatibility (verified by the `windows-2022` job,
+not locally). The OpenHands item was closed by CI, not by assertion.
 
 ## 4. Decisions worth knowing
 

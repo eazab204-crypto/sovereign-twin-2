@@ -42,11 +42,21 @@ The LLM is configured as `gemini/<model>` with the free-tier key, passed through
 installed, with a minimal fallback to `Tool(name="terminal")` and
 `Tool(name="file_editor")`.
 
-## Availability in this build
+## Execution evidence
 
-`openhands-sdk` requires Python >= 3.12 and the build environment for this phase
-runs 3.10, so the adapter could not execute here. `python -m sovereign_twin
-openhands-probe` reports exactly that, and the acceptance run marks the
-Definition-of-Done item INCOMPLETE with that evidence rather than faking a pass.
-CI installs the extra on Python 3.12 and runs the probe; see
-`.github/workflows/windows.yml`.
+`openhands-sdk` requires Python >= 3.12; the build environment for this phase runs
+3.10, so the adapter could not execute there. It ran on CI instead:
+
+| What | Value |
+|---|---|
+| Runner | `windows-2022`, Python 3.12.10 |
+| SDK | `openhands-sdk` 1.73.1 |
+| Mode | `local` (direct) |
+| Task | create `NOTES.md` with one exact line, touch nothing else |
+| Result | `ok: true`, `created_files: ["NOTES.md"]`, SHA-256 `6c938a9c…` |
+| Duration | 8.3 s, 6 agent events |
+| Workflow | `.github/workflows/openhands.yml`, run 51777889122 |
+
+The isolated container mode is implemented and refuses to run without a reachable
+agent-server, but no container was started in this phase; that is the remaining
+gap, not the adapter.
