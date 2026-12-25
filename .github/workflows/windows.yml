@@ -33,7 +33,7 @@ jobs:
       - name: Show the environment
         run: |
           python -V
-          python -c "import sys, platform, sqlite3; print('platform', platform.platform()); print('sqlite', sqlite3.sqlite_version)"
+          python -c "import platform, sqlite3; print('platform', platform.platform()); print('sqlite', sqlite3.sqlite_version)"
           git --version
           git config --get core.autocrlf
 
@@ -48,19 +48,13 @@ jobs:
           python -m pytest tests -q --junit-xml=results.xml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Show the test summary
+      - name: Show the test counts
         if: always()
         run: |
           if (Test-Path results.xml) {
-            python - <<'PY'
-import xml.etree.ElementTree as ET
-suite = ET.parse("results.xml").getroot()
-suite = suite.find("testsuite") if suite.tag == "testsuites" else suite
-a = suite.attrib
-print(f"tests={a['tests']} failures={a['failures']} errors={a['errors']} skipped={a['skipped']} time={a['time']}s")
-PY
+            python -c "import xml.etree.ElementTree as ET; s=ET.parse('results.xml').getroot(); s=s.find('testsuite') if s.tag=='testsuites' else s; a=s.attrib; print('tests=%s failures=%s errors=%s skipped=%s time=%ss' % (a['tests'], a['failures'], a['errors'], a['skipped'], a['time']))"
           } else {
-            Write-Host "results.xml was not produced"
+            Write-Host 'results.xml was not produced'
           }
 
       - name: Run the acceptance scenario
