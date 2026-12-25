@@ -45,15 +45,19 @@ jobs:
           set -euo pipefail
           mkdir -p evidence/windows evidence/ollama evidence/openhands
 
-          run_id_for() {
+          # Look the runs up by workflow file path: the display name of a
+          # workflow is not a stable key (a repository can rename it), the path is.
+          run_entry() {
             gh run list --commit "$SHA" --workflow "$1" --limit 1 \
-              --json databaseId,status,conclusion --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"'
+              --json databaseId,status,conclusion --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"' \
+              2>/dev/null || true
           }
 
+          win=""; lin=""; ohl=""
           for attempt in $(seq 1 60); do
-            win=$(run_id_for "Phase 0 on Windows")
-            lin=$(run_id_for "Phase 0 acceptance (Linux, with Ollama)")
-            ohl=$(run_id_for "OpenHands bounded task")
+            win=$(run_entry .github/workflows/windows.yml)
+            lin=$(run_entry .github/workflows/acceptance.yml)
+            ohl=$(run_entry .github/workflows/openhands.yml)
             echo "attempt $attempt: windows=[$win] linux=[$lin] openhands=[$ohl]"
             done_count=0
             for entry in "$win" "$lin" "$ohl"; do
@@ -64,7 +68,11 @@ jobs:
           done
 
           for entry in "$win" "$lin" "$ohl"; do
-            case "$entry" in *" completed success"*) ;; *) echo "a required job did not succeed: $entry"; exit 1;; esac
+            case "$entry" in
+              *" completed success"*) ;;
+              "") echo "a required job has no run for this commit"; exit 1;;
+              *) echo "a required job did not succeed: $entry"; exit 1;;
+            esac
           done
 
           gh run download "${win%% *}" -n acceptance-windows -D evidence/windows
