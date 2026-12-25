@@ -41,7 +41,11 @@ jobs:
         run: python -m sovereign_twin providers --probe-inference --require-inference
 
       - name: Mandatory acceptance scenario
-        run: python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-windows.json
+        shell: bash
+        run: |
+          python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-windows.json
+          code=$?
+          if [ "$code" -ne 0 ]; then echo "acceptance exited $code"; exit "$code"; fi
 
       - name: Mandatory release gate for this job
         run: |

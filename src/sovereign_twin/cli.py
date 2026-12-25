@@ -180,7 +180,11 @@ def cmd_acceptance(args) -> int:
         Path(args.json_out).write_text(json.dumps(report, indent=2, sort_keys=True, default=str),
                                        encoding="utf-8")
     _print(report)
-    return 0 if report["definition_of_done"]["passed"] else 3
+    # The exit code answers one question: did anything this job was responsible
+    # for actually fail? Capabilities that belong to another job are SKIPPED
+    # here and are enforced by that job's own gate and by the aggregate gate.
+    failed = [c["name"] for c in report.get("capabilities", []) if c["status"] == "FAIL"]
+    return 3 if failed else 0
 
 
 def cmd_openhands_probe(args) -> int:

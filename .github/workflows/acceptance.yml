@@ -50,7 +50,11 @@ jobs:
           ST_OLLAMA_MODEL: "qwen2.5:0.5b"
           ST_MCP_CONFIG: "./config/mcp-servers.example.json"
           ST_LOG_LEVEL: "WARNING"
-        run: python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-ollama.json
+        shell: bash
+        run: |
+          python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-ollama.json
+          code=$?
+          if [ "$code" -ne 0 ]; then echo "acceptance exited $code"; exit "$code"; fi
 
       - name: Mandatory release gate for this job
         run: |
