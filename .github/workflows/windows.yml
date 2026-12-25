@@ -58,6 +58,9 @@ jobs:
           python -m sovereign_twin gate --report control=tests/fixtures/failing_acceptance.json --require model_gateway
           if ($LASTEXITCODE -eq 0) { throw "the gate accepted a deliberately failing mandatory capability" }
           Write-Host "negative control behaved correctly: gate exited $LASTEXITCODE"
+          # The expected non-zero code above is the point of this step, so the
+          # step itself must end with success rather than inheriting it.
+          exit 0
 
       - name: Upload acceptance evidence
         if: always()
