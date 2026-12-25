@@ -16,10 +16,25 @@ would take.
    environment. The adapter refuses to run without a reachable endpoint instead
    of falling back to direct mode, which is the safe failure but not a
    demonstration.
-3. **Ollama.** No Ollama server was running here, so the local fallback path is
-   implemented and unit-tested but not proven end to end. The CI job
-   `.github/workflows/acceptance.yml` installs Ollama, pulls a small model and
-   runs the acceptance scenario against it.
+3. **Ollama on Windows.** The local provider is proven end to end on Linux CI
+   (`.github/workflows/acceptance.yml`: Ollama installed, `qwen2.5:0.5b` pulled,
+   acceptance scenario run through it, `ollama_local` PASS). It is **not** proven
+   on a Windows runner, and that is a platform fact rather than an untried step.
+   Three attempts on `windows-2022`, in order:
+   - `winget install Ollama.Ollama --silent` hung for 14 minutes with no output
+     and was cancelled.
+   - The vendor installer (`OllamaSetup.exe` with `/VERYSILENT`) timed out after
+     8 minutes; the download produced no byte count, so the runner could not
+     fetch the binary.
+   - The official container failed immediately with
+     `docker: no matching manifest for windows(10.0.20348)/amd64 in the manifest
+     list entries`: the Windows runner only runs Windows containers and the
+     Ollama image is Linux-only.
+
+   The combination therefore has to be confirmed on a real machine. The Windows
+   guide carries the local steps for exactly that, as an optional confirmation
+   rather than a blocker, and `python -m sovereign_twin providers` reports
+   whether the server and the model are actually there.
 4. **Windows.** All local evidence in this report is from Linux. Windows
    compatibility is verified by the `windows-2022` workflow, not by this run.
 

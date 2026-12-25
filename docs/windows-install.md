@@ -56,6 +56,13 @@ fallback item stays INCOMPLETE.
 
 ## 4. Ollama (local fallback, optional)
 
+This is the one step CI cannot do for you. Ollama is proven end to end on the
+Linux CI job, but not on a Windows runner: the hosted `windows-2022` image runs
+Windows containers only (the Linux image fails with "no matching manifest"), and
+the vendor installer download stalls on that network. Installing it here is
+therefore the only way to confirm the local provider on Windows, and
+`python -m sovereign_twin providers` tells you plainly whether it worked.
+
 ```powershell
 winget install Ollama.Ollama
 ollama pull qwen2.5:0.5b
