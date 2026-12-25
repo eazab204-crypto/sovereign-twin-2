@@ -46,26 +46,34 @@ reconciliation.
 
 ## 3. Definition of done, honestly
 
-| Item | Status |
-|---|---|
-| One operational central runtime | PASS |
-| LangGraph actually orchestrates | PASS |
-| MCP discovers and invokes registered tools | PASS |
-| Model gateway supports the approved cloud/local strategy | PASS (cloud verified; local path implemented and unit-tested) |
-| Ollama works as a tested local provider | INCOMPLETE in the build environment - no server running; CI job provided |
-| Playwright executes a real controlled browser task | PASS |
-| OpenHands executes a real bounded software task | PASS - `windows-2022`, Python 3.12.10, SDK 1.73.1, direct mode, created `NOTES.md` in 8.3 s (run 51777889122). Isolated container mode still undemonstrated |
-| Persistence and recovery across restart | PASS (resume in a separate process; crash reconciled) |
-| Approval and default-deny enforced | PASS |
-| Audit records and receipts produced | PASS |
-| Integrated end-to-end scenario passes | PASS for every step that could run here |
-| Windows compatibility verified | INCOMPLETE in this environment; `windows-2022` workflow provided |
-| Remaining limitations documented | PASS |
+The decision is computed by `sovereign_twin.acceptance.gate` from the artifacts of
+three jobs, not from a badge and not from a single run. Statuses are PASS, FAIL,
+INCOMPLETE and SKIPPED; a capability is required or optional; a FAIL anywhere is
+never overridden by a PASS elsewhere.
 
-Two items are INCOMPLETE in the local run and stated with evidence rather than
-papered over: Ollama (no server in the build environment; PASS on the Linux CI job
-that installs it) and Windows compatibility (verified by the `windows-2022` job,
-not locally). The OpenHands item was closed by CI, not by assertion.
+| Capability | Required | Status | Proven by |
+|---|---|---|---|
+| single_runtime | yes | PASS | unified scenario |
+| langgraph_orchestration | yes | PASS | interrupt plus resume in a separate process |
+| mcp_gateway | yes | PASS | MCP server ready, tool invoked |
+| model_gateway | yes | PASS | a real provider answered a real request |
+| playwright | yes | PASS | a real Chromium page read |
+| persistence_recovery | yes | PASS | checkpoint resume plus crash reconciliation, no duplicate effect |
+| approval_and_default_deny | yes | PASS | high-risk action paused, owner decision consumed |
+| audit_and_receipts | yes | PASS | ledger and receipts verify |
+| end_to_end | yes | PASS | scenario finished, every step verified |
+| windows_compatibility | yes | PASS | `windows-2022` job |
+| ollama_inference | yes | PASS | Linux job: real inference from `qwen2.5:0.5b` |
+| openhands | yes | PASS | dedicated job: SDK 1.73.1 executed a bounded task and created `NOTES.md` |
+| cloud_provider | no | SKIPPED | no credential in CI; optional |
+| isolated_openhands_mode | no | SKIPPED | no container was started; optional |
+
+Aggregate decision at `d81fe43`: **ACCEPTED**, 12 PASS, 0 FAIL, 0 INCOMPLETE, 2
+SKIPPED (both optional). The generated evidence is `docs/acceptance-report.md`.
+
+What that decision does *not* claim: a cloud model answered (no credential in
+CI), the isolated container mode works, Ollama runs on a Windows runner, or the
+owner's laptop has been tested. Each of those is stated where it belongs.
 
 ## 4. Decisions worth knowing
 

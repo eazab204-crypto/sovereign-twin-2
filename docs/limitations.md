@@ -3,40 +3,25 @@
 Nothing here is hidden in the code; each item says what is missing and what it
 would take.
 
-## Not demonstrated in this build
+## Not demonstrated in CI
 
-1. **OpenHands in this build environment.** The SDK requires Python >= 3.12 and
-   this build ran 3.10, so the bounded task could not execute here. It **did**
-   execute in CI: `.github/workflows/openhands.yml` on `windows-2022` with Python
-   3.12.10 installed `openhands-sdk` 1.73.1, ran one bounded task in direct mode,
-   and created `NOTES.md` (SHA-256 `6c938a9c…`) in 8.3 s over 6 agent events.
-   Artifact: `openhands-task` on run 51777889122. The adapter itself is therefore
-   demonstrated; what remains unproven is the isolated container mode.
-2. **Isolated OpenHands mode.** No agent-server container was started in this
-   environment. The adapter refuses to run without a reachable endpoint instead
-   of falling back to direct mode, which is the safe failure but not a
-   demonstration.
-3. **Ollama on Windows.** The local provider is proven end to end on Linux CI
-   (`.github/workflows/acceptance.yml`: Ollama installed, `qwen2.5:0.5b` pulled,
-   acceptance scenario run through it, `ollama_local` PASS). It is **not** proven
-   on a Windows runner, and that is a platform fact rather than an untried step.
-   Three attempts on `windows-2022`, in order:
-   - `winget install Ollama.Ollama --silent` hung for 14 minutes with no output
-     and was cancelled.
-   - The vendor installer (`OllamaSetup.exe` with `/VERYSILENT`) timed out after
-     8 minutes; the download produced no byte count, so the runner could not
-     fetch the binary.
-   - The official container failed immediately with
-     `docker: no matching manifest for windows(10.0.20348)/amd64 in the manifest
-     list entries`: the Windows runner only runs Windows containers and the
-     Ollama image is Linux-only.
-
-   The combination therefore has to be confirmed on a real machine. The Windows
-   guide carries the local steps for exactly that, as an optional confirmation
-   rather than a blocker, and `python -m sovereign_twin providers` reports
-   whether the server and the model are actually there.
-4. **Windows.** All local evidence in this report is from Linux. Windows
-   compatibility is verified by the `windows-2022` workflow, not by this run.
+1. **A cloud model answering.** No cloud credential exists in CI, so
+   `cloud_provider` is SKIPPED and optional. The gateway's real request and
+   response path is verified instead through a controlled provider that speaks
+   the same protocol over real HTTP (`providers/localtest.py`), which is not a
+   cloud model and is never reported as one.
+2. **Isolated OpenHands mode.** No agent-server container was started anywhere.
+   `isolated_openhands_mode` is SKIPPED and optional; direct mode is what ran.
+3. **Ollama on a Windows runner.** The local provider is proven on the Linux job
+   (`ollama_inference` PASS: a real inference request answered by
+   `qwen2.5:0.5b`). It cannot be proven on `windows-2022`: the hosted image runs
+   Windows containers only (`docker: no matching manifest for
+   windows(10.0.20348)/amd64`), the vendor installer download stalls there, and
+   winget hung for 14 minutes. The Windows job therefore uses the controlled
+   provider, and the local Ollama steps in `docs/windows-install.md` are an
+   optional confirmation on a real machine.
+4. **The owner's laptop.** Nothing in this report was run on his machine, and no
+   claim says otherwise.
 
 ## Design limitations
 
