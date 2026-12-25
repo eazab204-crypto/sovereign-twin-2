@@ -3,12 +3,18 @@
 Target environment: Windows 10 Pro 22H2, Intel Core i7-8665U, 16 GB RAM, Python
 3.12.x. No administrator rights, no Docker, no WSL2.
 
-**Read this first:** the build and the whole test suite in this repository were
-executed on Linux (CPython 3.10.12, SQLite 3.37.2) in the development container.
-The Windows steps below are written from the code's actual requirements and are
-backed by static compatibility checks, but they have not been executed on a
-Windows machine. `docs/test-report.md` states exactly which checks are which. If
-a step fails on Windows, that is a defect to report, not a surprise.
+**Measured, not asserted.** The full suite and the acceptance scenario now run
+on a real Windows machine in CI: `windows-2022`, Python 3.12.10, SQLite 3.49.1,
+git 2.56.1.windows.2. Result: **145 tests passed, 0 failed, 0 skipped, 0 errors in
+7.306 s**, and the acceptance scenario, including the child-process crash, exited
+0 with its evidence in the log.
+
+Run: https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/51772526483
+
+The steps below are still the ones to follow on the target laptop, which is the
+one surface CI does not cover: same Windows major version, but his own Python
+install, his own antivirus and his own disk. If a step fails there, that is a
+defect to report.
 
 ## Install
 

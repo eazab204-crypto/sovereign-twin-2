@@ -3,18 +3,19 @@
 Ordered by what would hurt first. Each item says what is missing, what it means
 for use today, and what would close it.
 
-## 1. Windows compatibility is checked, not executed
+## 1. The owner's laptop is untested, Windows itself is not
 
-The suite ran on Linux CPython 3.10.12. Windows support rests on three things:
-no POSIX-only API is used, the static checks in `tests/test_windows_compat.py`
-enforce that, and the only file and process operations used are cross-platform.
-It has not been run on the target machine.
+Windows is now measured in CI: `windows-2022`, Python 3.12.10, 145 tests passing
+and the acceptance scenario green, on every push to this branch
+(https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/51772526483).
 
-**Risk:** a Windows-only failure on first run, most likely around timezone data
-(mitigated by pinning `tzdata`), console encoding, or antivirus interference with
-child processes in the crash tests.
+What remains unmeasured is the specific machine: his own Python install, his
+antivirus, his disk and his power settings. The likely failure modes there are
+antivirus interference with the child processes in the crash tests and a missing
+`tzdata` if he installs from a hand-written requirements list instead of the
+pinned one.
 
-**Closes it:** one run of `python -m pytest tests -q` on the Windows machine.
+**Closes it:** one run of `python -m pytest tests -q` on the laptop.
 
 ## 2. There is no sandbox
 

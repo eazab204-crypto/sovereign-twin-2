@@ -6,7 +6,8 @@ interrupted.
 
 **Status: Phase 0 complete.** The foundation builds, persists, enforces its
 security defaults, detects integrity violations and produces verifiable
-execution records. 145 tests pass. See `docs/phase-0-acceptance.md` for the
+execution records. 145 tests pass on Linux (Python 3.10.12) and on Windows
+(`windows-2022`, Python 3.12.10) in CI. See `docs/phase-0-acceptance.md` for the
 evidence and `docs/limitations.md` for what is deliberately not built yet.
 
 ## What Phase 0 contains

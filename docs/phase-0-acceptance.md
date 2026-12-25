@@ -80,7 +80,7 @@ something was not done, it says so instead of rephrasing it.
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Windows-native compatibility | Checked statically, not executed | `tests/test_windows_compat.py`: no POSIX-only imports, no fork, no `SIGKILL`, no absolute paths, explicit encodings, LF endings |
+| Windows-native compatibility | Executed on Windows in CI | GitHub Actions `windows-2022`, Python 3.12.10: 145 tests passed, acceptance scenario green. Run: https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/51772526483. Plus `tests/test_windows_compat.py` static checks |
 | No unnecessary Docker, WSL2 or heavy infrastructure | Done | stdlib SQLite, one process, no services |
 | No administrator privileges | Done | venv install, user-writable database |
 | Reasonable memory and CPU | Done | the full suite plus the demo run in about 7 seconds and under 100 MB |
@@ -163,7 +163,7 @@ nothing was merged to `main`.
 | It produces verifiable execution records | Yes: receipts carry a digest that recomputes, and the chain head they were built against |
 | No unresolved critical security defect | None known in the implemented scope. The gaps in `docs/limitations.md` are absences of features, not defects in what exists |
 
-**Verdict: Phase 0 is complete for the scope defined in the brief, with one
-delivery caveat that is not a code defect: acceptance on Windows has not been
-executed, because the build environment has no Windows machine. Everything else
-in section 10 is evidenced above.**
+**Verdict: Phase 0 is complete for the scope defined in the brief.** Acceptance
+on Windows is measured in CI (145 tests, acceptance scenario green, run
+https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/51772526483). The only surface not yet measured is the owner's own
+laptop, which the Windows guide addresses step by step.

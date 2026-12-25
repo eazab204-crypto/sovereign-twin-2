@@ -13,12 +13,23 @@ is an estimate.
 | pydantic | 2.14.4 |
 | pytest | 9.2.0 |
 | Platform | Linux container, 2 vCPU |
+| Windows CI | `windows-2022`, Python 3.12.10, SQLite 3.49.1, git 2.56.1.windows.2 |
 
-**Limitation stated up front:** the suite was executed on Linux, not on Windows,
-because this build box has only CPython 3.10 on Linux. Windows compatibility is
-covered by static checks (`tests/test_windows_compat.py`) and by using no
-POSIX-only API anywhere, not by execution on Windows. The Windows guide says the
-same thing in its first paragraph.
+**Windows is measured, not asserted.** The suite and the acceptance scenario run
+on a real Windows runner in GitHub Actions on every push to this branch. The first
+Windows run of this branch failed before starting any job because the workflow
+YAML was invalid (a shell heredoc inside a PowerShell block scalar); the workflow
+was fixed and the next run is green.
+
+| Windows run | Result |
+|---|---|
+| Run URL | https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/51772526483 |
+| Job | `Phase 0 on Windows`, conclusion **success**, 9 of 9 steps success, 30 s wall clock |
+| Test counts printed by the runner | `tests=145 failures=0 errors=0 skipped=0 time=7.306s` |
+| Acceptance scenario | exit 0; both child processes exit code 9; `side_effects_on_disk` 1 for each; 1 `reconciled_succeeded`, 1 `manual_review`; `"detected": true` at `first_divergence_seq` 3; receipt `digest_verifies` true; final task status `done`; replay matches the projection |
+
+What CI does not cover: the owner's own laptop (different Python install, antivirus,
+disk). That is the only remaining unmeasured surface.
 
 ## Commands
 
