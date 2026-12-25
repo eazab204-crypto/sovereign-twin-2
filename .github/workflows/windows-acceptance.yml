@@ -30,39 +30,34 @@ jobs:
       - name: Install Chromium for Playwright
         run: python -m playwright install chromium
 
-      - name: Install Ollama
+      - name: Check Docker
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          docker version
+          docker info --format '{{.OSType}} {{.ServerVersion}}'
+
+      - name: Start Ollama container and pull a model
         shell: pwsh
         timeout-minutes: 8
         run: |
           $ErrorActionPreference = "Stop"
-          # Direct installer, not winget: winget on this runner sat for 14 minutes
-          # on a source update and never produced a line of output. The vendor
-          # installer is a fixed download with a documented silent switch.
-          $installer = "$env:TEMP\OllamaSetup.exe"
-          Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $installer -UseBasicParsing
-          Get-Item $installer | Select-Object Length
-          Start-Process -FilePath $installer -ArgumentList "/VERYSILENT","/NORESTART","/SUPPRESSMSGBOXES" -Wait -NoNewWindow
-          $exe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
-          if (-not (Test-Path $exe)) { throw "ollama.exe not found at $exe after install" }
-          $env:PATH = "$env:LOCALAPPDATA\Programs\Ollama;$env:PATH"
-          & $exe --version
-
-      - name: Start Ollama and pull a model
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          Start-Process -FilePath "ollama" -ArgumentList "serve" -WindowStyle Hidden
+          # Linux image on a Windows runner only works if the runner has Linux
+          # container support; if it does not, this fails here and says so.
+          docker run -d --name ollama -p 11434:11434 ollama/ollama
           $ready = $false
-          for ($i = 0; $i -lt 60; $i++) {
+          for ($i = 0; $i -lt 45; $i++) {
             try {
               $r = Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -UseBasicParsing -TimeoutSec 5
               if ($r.StatusCode -eq 200) { $ready = $true; break }
             } catch { Start-Sleep -Seconds 2 }
           }
-          if (-not $ready) { throw "ollama server did not answer on 127.0.0.1:11434" }
-          ollama pull qwen2.5:0.5b
-          ollama list
-          Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -UseBasicParsing | Select-Object -ExpandProperty Content
+          if (-not $ready) {
+            docker logs ollama
+            throw "ollama container did not answer on 127.0.0.1:11434"
+          }
+          docker exec ollama ollama pull qwen2.5:0.5b
+          docker exec ollama ollama list
 
       - name: Provider health (Ollama only)
         env:
