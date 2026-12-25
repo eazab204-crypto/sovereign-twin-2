@@ -68,8 +68,10 @@ never overridden by a PASS elsewhere.
 | cloud_provider | no | SKIPPED | no credential in CI; optional |
 | isolated_openhands_mode | no | SKIPPED | no container was started; optional |
 
-Aggregate decision at `d81fe43`: **ACCEPTED**, 12 PASS, 0 FAIL, 0 INCOMPLETE, 2
-SKIPPED (both optional). The generated evidence is `docs/acceptance-report.md`.
+Aggregate decision at `84c1329`: **ACCEPTED**, 12 PASS, 0 FAIL, 0 INCOMPLETE, 2 SKIPPED
+(both optional), computed by the `Phase 0 release gate` workflow from the artifacts
+of the three jobs of that commit. The generated evidence is
+`docs/acceptance-report.md`.
 
 What that decision does *not* claim: a cloud model answered (no credential in
 CI), the isolated container mode works, Ollama runs on a Windows runner, or the
