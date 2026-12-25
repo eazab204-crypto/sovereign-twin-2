@@ -1,17 +1,15 @@
 name: Phase 0 release gate
 
-# Aggregates the evidence of the three required jobs into one decision. Each job
-# gates its own capabilities; this job decides whether the phase is accepted,
-# and it fails when any required capability is not PASS in the collected
-# evidence. A missing artifact is INCOMPLETE, not a pass.
+# Aggregates the evidence of the three required jobs into one decision.
+#
+# It runs on push to this branch and waits for the three jobs of the same commit
+# to finish, then collects their artifacts by commit SHA. A `workflow_run`
+# trigger would be the usual pattern, but GitHub only honours it for a workflow
+# file that exists on the default branch, and this branch must not touch `main`.
 
 on:
-  workflow_run:
-    workflows:
-      - "Phase 0 on Windows"
-      - "Phase 0 acceptance (Linux, with Ollama)"
-      - "OpenHands bounded task"
-    types: [completed]
+  push:
+    branches: ["phase-0-reuse-first"]
   workflow_dispatch:
 
 concurrency:
@@ -21,7 +19,7 @@ concurrency:
 jobs:
   aggregate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read
@@ -39,19 +37,39 @@ jobs:
           pip install -r requirements-dev.txt
           pip install -e .
 
-      - name: Collect the latest evidence of each required job
+      - name: Wait for the three jobs of this commit, then collect their evidence
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           mkdir -p evidence/windows evidence/ollama evidence/openhands
-          win=$(gh run list --branch phase-0-reuse-first --workflow "Phase 0 on Windows" --limit 1 --json databaseId --jq '.[0].databaseId')
-          lin=$(gh run list --branch phase-0-reuse-first --workflow "Phase 0 acceptance (Linux, with Ollama)" --limit 1 --json databaseId --jq '.[0].databaseId')
-          ohl=$(gh run list --branch phase-0-reuse-first --workflow "OpenHands bounded task" --limit 1 --json databaseId --jq '.[0].databaseId')
-          echo "windows=$win linux=$lin openhands=$ohl"
-          gh run download "$win" -n acceptance-windows -D evidence/windows
-          gh run download "$lin" -n acceptance-ollama -D evidence/ollama
-          gh run download "$ohl" -n openhands-task -D evidence/openhands
+
+          run_id_for() {
+            gh run list --commit "$SHA" --workflow "$1" --limit 1 \
+              --json databaseId,status,conclusion --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"'
+          }
+
+          for attempt in $(seq 1 60); do
+            win=$(run_id_for "Phase 0 on Windows")
+            lin=$(run_id_for "Phase 0 acceptance (Linux, with Ollama)")
+            ohl=$(run_id_for "OpenHands bounded task")
+            echo "attempt $attempt: windows=[$win] linux=[$lin] openhands=[$ohl]"
+            done_count=0
+            for entry in "$win" "$lin" "$ohl"; do
+              case "$entry" in *" completed "*) done_count=$((done_count + 1));; esac
+            done
+            if [ "$done_count" -eq 3 ]; then break; fi
+            sleep 30
+          done
+
+          for entry in "$win" "$lin" "$ohl"; do
+            case "$entry" in *" completed success"*) ;; *) echo "a required job did not succeed: $entry"; exit 1;; esac
+          done
+
+          gh run download "${win%% *}" -n acceptance-windows -D evidence/windows
+          gh run download "${lin%% *}" -n acceptance-ollama -D evidence/ollama
+          gh run download "${ohl%% *}" -n openhands-task -D evidence/openhands
           ls -R evidence
 
       - name: Aggregate release decision
