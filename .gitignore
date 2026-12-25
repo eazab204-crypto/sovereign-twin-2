@@ -39,3 +39,7 @@ secrets/
 Thumbs.db
 desktop.ini
 .env.local
+
+# Generated acceptance output (contains machine paths)
+acceptance-report.json
+acceptance-*.json
