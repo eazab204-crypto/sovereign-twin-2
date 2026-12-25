@@ -32,22 +32,20 @@ jobs:
 
       - name: Install Ollama
         shell: pwsh
+        timeout-minutes: 8
         run: |
           $ErrorActionPreference = "Stop"
-          try {
-            winget install --id Ollama.Ollama -e --silent --accept-package-agreements --accept-source-agreements
-          } catch {
-            Write-Host "winget failed, falling back to the direct installer"
-            Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile "$env:TEMP\OllamaSetup.exe"
-            Start-Process -FilePath "$env:TEMP\OllamaSetup.exe" -ArgumentList "/VERYSILENT","/NORESTART" -Wait
-          }
-          $ollama = Get-Command ollama -ErrorAction SilentlyContinue
-          if (-not $ollama) {
-            $candidate = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
-            if (Test-Path $candidate) { $env:PATH = "$env:LOCALAPPDATA\Programs\Ollama;$env:PATH" }
-            else { throw "ollama executable not found after install" }
-          }
-          ollama --version
+          # Direct installer, not winget: winget on this runner sat for 14 minutes
+          # on a source update and never produced a line of output. The vendor
+          # installer is a fixed download with a documented silent switch.
+          $installer = "$env:TEMP\OllamaSetup.exe"
+          Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $installer -UseBasicParsing
+          Get-Item $installer | Select-Object Length
+          Start-Process -FilePath $installer -ArgumentList "/VERYSILENT","/NORESTART","/SUPPRESSMSGBOXES" -Wait -NoNewWindow
+          $exe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
+          if (-not (Test-Path $exe)) { throw "ollama.exe not found at $exe after install" }
+          $env:PATH = "$env:LOCALAPPDATA\Programs\Ollama;$env:PATH"
+          & $exe --version
 
       - name: Start Ollama and pull a model
         shell: pwsh
