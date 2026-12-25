@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sovereign-twin"
+version = "2.0.0"
+description = "Sovereign Twin 2.0 - reuse-first foundation: one runtime, upstream engines, verifiable execution"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary - personal use" }
+authors = [{ name = "Esmail Azab", email = "eazab204@gmail.com" }]
+dependencies = [
+  "pydantic==2.14.4",
+  "tzdata==2026.6",
+  "httpx==0.29.0",
+  "jsonschema==4.26.0",
+  "structlog==26.1.0",
+  "python-ulid==4.0.1",
+  "langgraph==1.2.25",
+  "langgraph-checkpoint-sqlite==3.1.3",
+  "mcp==2.3.0",
+  "playwright==1.66.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "pytest-timeout==2.4.0"]
+# The software-engineering backend. Upstream requires Python >= 3.12.
+openhands = ["openhands-sdk>=1.73,<2", "openhands-tools>=1.73,<2"]
+
+[project.scripts]
+sovereign-twin = "sovereign_twin.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"sovereign_twin" = ["migrations/*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+  "integration: exercises a real upstream engine (may need network or browsers)",
+  "windows: Windows-specific behaviour",
+]

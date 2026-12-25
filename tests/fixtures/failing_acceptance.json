@@ -1,0 +1,23 @@
+{
+  "job": "negative-control",
+  "capabilities": [
+    {
+      "name": "single_runtime",
+      "status": "PASS",
+      "detail": "control",
+      "job": "negative-control",
+      "evidence": "fixture",
+      "required": true,
+      "group": "core"
+    },
+    {
+      "name": "model_gateway",
+      "status": "FAIL",
+      "detail": "deliberate failure: this fixture exists to prove the gate refuses it",
+      "job": "negative-control",
+      "evidence": "fixture",
+      "required": true,
+      "group": "core"
+    }
+  ]
+}

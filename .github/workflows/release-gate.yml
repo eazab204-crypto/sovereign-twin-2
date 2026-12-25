@@ -1,0 +1,98 @@
+name: Phase 0 release gate
+
+# Aggregates the evidence of the three required jobs into one decision.
+#
+# It runs on push to this branch and waits for the three jobs of the same commit
+# to finish, then collects their artifacts by commit SHA. A `workflow_run`
+# trigger would be the usual pattern, but GitHub only honours it for a workflow
+# file that exists on the default branch, and this branch must not touch `main`.
+
+on:
+  push:
+    branches: ["phase-0-reuse-first"]
+  workflow_dispatch:
+
+concurrency:
+  group: phase-0-release-gate
+  cancel-in-progress: true
+
+jobs:
+  aggregate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Wait for the three jobs of this commit, then collect their evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/windows evidence/ollama evidence/openhands
+
+          # Look the runs up by workflow file path: the display name of a
+          # workflow is not a stable key (a repository can rename it), the path is.
+          run_entry() {
+            gh run list --commit "$SHA" --workflow "$1" --limit 1 \
+              --json databaseId,status,conclusion --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"' \
+              2>/dev/null || true
+          }
+
+          win=""; lin=""; ohl=""
+          for attempt in $(seq 1 60); do
+            win=$(run_entry .github/workflows/windows.yml)
+            lin=$(run_entry .github/workflows/acceptance.yml)
+            ohl=$(run_entry .github/workflows/openhands.yml)
+            echo "attempt $attempt: windows=[$win] linux=[$lin] openhands=[$ohl]"
+            done_count=0
+            for entry in "$win" "$lin" "$ohl"; do
+              case "$entry" in *" completed "*) done_count=$((done_count + 1));; esac
+            done
+            if [ "$done_count" -eq 3 ]; then break; fi
+            sleep 30
+          done
+
+          for entry in "$win" "$lin" "$ohl"; do
+            case "$entry" in
+              *" completed success"*) ;;
+              "") echo "a required job has no run for this commit"; exit 1;;
+              *) echo "a required job did not succeed: $entry"; exit 1;;
+            esac
+          done
+
+          gh run download "${win%% *}" -n acceptance-windows -D evidence/windows
+          gh run download "${lin%% *}" -n acceptance-ollama -D evidence/ollama
+          gh run download "${ohl%% *}" -n openhands-task -D evidence/openhands
+          ls -R evidence
+
+      - name: Aggregate release decision
+        run: |
+          python -m sovereign_twin gate \
+            --report windows=evidence/windows/acceptance-windows.json \
+            --report ollama=evidence/ollama/acceptance-ollama.json \
+            --report openhands=evidence/openhands/openhands-report.json \
+            --require single_runtime,langgraph_orchestration,mcp_gateway,model_gateway,playwright,persistence_recovery,approval_and_default_deny,audit_and_receipts,end_to_end,windows_compatibility,ollama_inference,openhands \
+            | tee release-decision.json
+
+      - name: Upload the release decision
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-decision
+          path: release-decision.json
+          if-no-files-found: warn

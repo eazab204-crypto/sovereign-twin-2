@@ -1,0 +1,73 @@
+name: Phase 0 on Windows
+
+on:
+  push:
+    branches: ["phase-0-reuse-first"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      # A controlled provider over real HTTP: the gateway's real code path with
+      # no credential and no network, so this job can exercise it deterministically.
+      ST_PROVIDER_ORDER: "localtest"
+      ST_LOCALTEST_ENABLED: "true"
+      ST_MCP_CONFIG: "./config/mcp-servers.example.json"
+      ST_BROWSER_HEADLESS: "true"
+      ST_LOG_LEVEL: "WARNING"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Install Chromium for Playwright
+        run: python -m playwright install chromium
+
+      - name: Mandatory unit and integration tests
+        run: python -m pytest tests -q
+
+      - name: Provider contract (real HTTP, controlled provider)
+        run: python -m sovereign_twin providers --probe-inference --require-inference
+
+      - name: Mandatory acceptance scenario
+        shell: bash
+        run: |
+          python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-windows.json
+          code=$?
+          if [ "$code" -ne 0 ]; then echo "acceptance exited $code"; exit "$code"; fi
+
+      - name: Mandatory release gate for this job
+        run: |
+          python -m sovereign_twin gate --report unified=acceptance-windows.json `
+            --require single_runtime,langgraph_orchestration,mcp_gateway,model_gateway,playwright,persistence_recovery,approval_and_default_deny,audit_and_receipts,end_to_end,windows_compatibility
+
+      - name: Negative control (a deliberate mandatory failure must be rejected)
+        shell: pwsh
+        run: |
+          python -m sovereign_twin gate --report control=tests/fixtures/failing_acceptance.json --require model_gateway
+          if ($LASTEXITCODE -eq 0) { throw "the gate accepted a deliberately failing mandatory capability" }
+          Write-Host "negative control behaved correctly: gate exited $LASTEXITCODE"
+          # The expected non-zero code above is the point of this step, so the
+          # step itself must end with success rather than inheriting it.
+          exit 0
+
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-windows
+          path: |
+            acceptance-windows.json
+            data/effects.log
+          if-no-files-found: error

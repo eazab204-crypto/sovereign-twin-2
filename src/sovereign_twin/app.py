@@ -1,0 +1,221 @@
+"""Composition root.
+
+One function builds the whole runtime. Everything above it is a client of this
+object; nothing reaches around it. That is what makes "a single policy
+enforcement boundary" true rather than aspirational.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .artifacts import ArtifactStore
+from .config import Settings
+from .execution.executor import ToolExecutor
+from .execution.operations import OperationService
+from .execution.receipts import ReceiptService
+from .execution.recovery import RecoveryService
+from .ledger import EventLedger
+from .logging import configure_logging, get_logger
+from .mcp_gateway.config import load_configs
+from .mcp_gateway.gateway import MCPGateway
+from .migrations import migrate
+from .clock import iso
+from .native_tools import register_native_tools
+from .policy.approvals import ApprovalService
+from .policy.engine import PolicyEngine
+from .policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
+from .providers.base import ModelProvider
+from .providers.gateway import ModelGateway
+from .providers.gemini import GeminiProvider
+from .providers.groq import GroqProvider
+from .providers.localtest import LocalTestProvider
+from .providers.ollama import OllamaProvider
+from .providers.openrouter import OpenRouterProvider
+from .software.openhands_backend import OpenHandsBackend
+from .store import Database
+from .tasks import TaskService
+from .workflow.graph import SovereignWorkflow
+from .workflow.nodes import WorkflowNodes
+
+log = get_logger(__name__)
+
+
+@dataclass
+class Runtime:
+    settings: Settings
+    db: Database
+    ledger: EventLedger
+    tasks: TaskService
+    artifacts: ArtifactStore
+    registry: ToolRegistry
+    policy: PolicyEngine
+    approvals: ApprovalService
+    operations: OperationService
+    recovery: RecoveryService
+    receipts: ReceiptService
+    executor: ToolExecutor
+    gateway: ModelGateway | None
+    mcp: MCPGateway | None
+    openhands: OpenHandsBackend | None
+    nodes: WorkflowNodes
+    workflow: SovereignWorkflow
+    mcp_servers: list[dict] = field(default_factory=list)
+
+    def close(self) -> None:
+        if self.mcp is not None:
+            self.mcp.stop()
+        if self.gateway is not None:
+            for provider in self.gateway.providers.values():
+                closer = getattr(provider, "close", None)
+                if callable(closer):
+                    closer()
+        self.workflow.close()
+        self.db.close()
+
+    def __enter__(self) -> "Runtime":
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+    def describe(self) -> dict:
+        return {
+            "settings": self.settings.redacted(),
+            "tools": [spec.to_dict() for spec in self.registry.all()],
+            "mcp_servers": self.mcp_servers,
+            "providers": self.gateway.describe() if self.gateway else None,
+            "openhands": self.openhands.probe() if self.openhands else None,
+        }
+
+
+def _build_providers(settings: Settings) -> dict[str, ModelProvider]:
+    providers: dict[str, ModelProvider] = {}
+    if settings.gemini_api_key:
+        providers["gemini"] = GeminiProvider(
+            api_key=settings.gemini_api_key, model=settings.gemini_model,
+            base_url=settings.gemini_base_url, timeout_s=settings.gemini_timeout_s,
+        )
+    if settings.openrouter_api_key:
+        providers["openrouter"] = OpenRouterProvider(
+            api_key=settings.openrouter_api_key, model=settings.openrouter_model,
+            base_url=settings.openrouter_base_url, timeout_s=settings.gemini_timeout_s,
+        )
+    if settings.groq_api_key:
+        providers["groq"] = GroqProvider(
+            api_key=settings.groq_api_key, model=settings.groq_model,
+            base_url=settings.groq_base_url, timeout_s=settings.gemini_timeout_s,
+        )
+    if settings.localtest_enabled:
+        providers["localtest"] = LocalTestProvider(mode=settings.localtest_mode)
+    providers["ollama"] = OllamaProvider(
+        host=settings.ollama_host, model=settings.ollama_model, timeout_s=settings.ollama_timeout_s,
+    )
+    return providers
+
+
+def _register_mcp_tools(registry: ToolRegistry, gateway: MCPGateway, configs) -> None:
+    by_name = {c.name: c for c in configs}
+    for entry in gateway.tools():
+        server, tool = entry["server"], entry["name"]
+        config = by_name[server]
+        policy = config.policy_for(tool)
+        risk = Risk(policy.risk)
+        side_effect = SideEffect(policy.side_effect)
+        requires = policy.requires_approval if policy.requires_approval is not None else risk.rank >= Risk.HIGH.rank
+
+        def handler(_ctx, args, _server=server, _tool=tool):
+            return gateway.call(_server, _tool, args)
+
+        registry.register(ToolSpec(
+            name=f"mcp.{server}.{tool}",
+            description=entry["description"] or f"{tool} on MCP server {server}",
+            input_schema=entry["input_schema"],
+            risk=risk,
+            side_effect=side_effect,
+            requires_approval=requires,
+            source=f"mcp:{server}",
+            handler=handler,
+            tags=["mcp", "untrusted_output"],
+        ))
+
+
+def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
+                  build_gateway: bool = True) -> Runtime:
+    settings = settings or Settings.from_env()
+    settings.ensure_directories()
+    configure_logging(settings.log_level, json_output=settings.log_json)
+
+    db = Database(settings.db_path)
+    applied = migrate(db, now=iso())
+    if applied:
+        log.info("migrations.applied", versions=applied)
+
+    ledger = EventLedger(db)
+    tasks = TaskService(db, ledger)
+    artifacts = ArtifactStore(db, settings.artifacts_dir)
+    registry = ToolRegistry(db)
+    policy = PolicyEngine(registry, approvals_enabled=settings.approvals_enabled)
+    approvals = ApprovalService(db, ledger)
+    operations = OperationService(db, ledger)
+    recovery = RecoveryService(db, ledger, operations)
+    receipts = ReceiptService(db, ledger)
+    executor = ToolExecutor(registry=registry, policy=policy, operations=operations, approvals=approvals,
+                            ledger=ledger, tasks=tasks, artifacts=artifacts)
+
+    gateway: ModelGateway | None = None
+    if build_gateway:
+        def on_model_event(type_: str, payload: dict) -> None:
+            ledger.append(f"model.{type_}", actor="gateway", payload=payload)
+
+        gateway = ModelGateway(_build_providers(settings), settings.provider_order, on_event=on_model_event)
+
+    openhands = OpenHandsBackend(
+        mode=settings.openhands_mode,
+        workspace_dir=settings.openhands_workspace,
+        model=settings.gemini_model,
+        api_key=settings.gemini_api_key,
+        remote_host=settings.openhands_host,
+        remote_api_key=settings.openhands_api_key,
+        max_iterations=settings.openhands_max_iterations,
+    )
+
+    register_native_tools(
+        registry, artifacts=artifacts, gateway=gateway, openhands=openhands,
+        data_dir=settings.data_dir, browser_headless=settings.browser_headless,
+        browser_timeout_ms=settings.browser_timeout_ms,
+        allowed_software_root=settings.openhands_workspace,
+    )
+
+    mcp: MCPGateway | None = None
+    mcp_servers: list[dict] = []
+    configs = load_configs(settings.mcp_config_path) if settings.mcp_config_path else []
+    if configs and start_mcp:
+        mcp = MCPGateway(configs, tool_timeout_s=settings.mcp_tool_timeout_s)
+        statuses = mcp.start()
+        mcp_servers = [s.to_dict() for s in statuses]
+        for status in statuses:
+            db.execute(
+                "INSERT OR REPLACE INTO mcp_servers (server_id, name, transport, config, status, last_health,"
+                " registered_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"srv-{status.name}", status.name, status.transport, json.dumps({"tools": status.tools}),
+                 status.status, iso(), iso()),
+            )
+            ledger.append("mcp.server_registered" if status.status == "ready" else "mcp.server_failed",
+                          actor="kernel",
+                          payload={"server": status.name, "status": status.status,
+                                   "tools": [t["name"] for t in status.tools], "error": status.error})
+        _register_mcp_tools(registry, mcp, configs)
+
+    nodes = WorkflowNodes(tasks=tasks, registry=registry, policy=policy, executor=executor,
+                          operations=operations, approvals=approvals, ledger=ledger, gateway=gateway)
+    workflow = SovereignWorkflow(nodes=nodes, tasks=tasks, checkpoint_path=settings.checkpoint_path)
+
+    return Runtime(
+        settings=settings, db=db, ledger=ledger, tasks=tasks, artifacts=artifacts, registry=registry,
+        policy=policy, approvals=approvals, operations=operations, recovery=recovery, receipts=receipts,
+        executor=executor, gateway=gateway, mcp=mcp, openhands=openhands, nodes=nodes, workflow=workflow,
+        mcp_servers=mcp_servers,
+    )

@@ -1,0 +1,59 @@
+name: OpenHands bounded task
+
+# Proves the software-engineering backend on a real machine. The step is
+# allowed to fail: a failure is evidence too, and the log says which part of
+# the environment was missing.
+
+on:
+  push:
+    branches: ["phase-0-reuse-first"]
+  workflow_dispatch:
+
+jobs:
+  bounded-task:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install with the OpenHands extra
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e ".[openhands]"
+
+      - name: Probe the backend
+        run: python -m sovereign_twin openhands-probe
+
+      - name: Bounded software task (direct mode, mandatory)
+        env:
+          ST_GEMINI_API_KEY: ${{ secrets.ST_GEMINI_API_KEY }}
+          ST_OPENHANDS_MODE: "local"
+          ST_LOG_LEVEL: "WARNING"
+        run: |
+          python -m sovereign_twin openhands-task --max-iterations 15 `
+            --scope "${{ github.workspace }}\data\software\ci" `
+            --instruction "Create a file named NOTES.md in the current directory containing exactly one line: bounded task completed. Do not create or modify any other file. Then stop." `
+            --report-out openhands-report.json > openhands-task.json
+
+      - name: Mandatory release gate for this job
+        run: python -m sovereign_twin gate --report openhands=openhands-report.json --require openhands
+
+      - name: Show result
+        if: always()
+        run: Get-Content openhands-task.json -ErrorAction SilentlyContinue
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openhands-task
+          path: |
+            openhands-task.json
+            openhands-report.json
+          if-no-files-found: error

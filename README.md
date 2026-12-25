@@ -1,103 +1,87 @@
 # Sovereign Twin 2.0
 
-A private, local-first autonomous AI workforce. This repository is the kernel:
-the part that decides what may run, records what happened, and survives being
-interrupted.
+A local-first autonomous AI workforce. This repository is the **kernel**: the part
+that decides what may run, records what happened, and survives being interrupted.
+The engines that do the actual work are upstream projects, integrated rather than
+reimplemented.
 
-**Status: Phase 0 complete.** The foundation builds, persists, enforces its
-security defaults, detects integrity violations and produces verifiable
-execution records. 145 tests pass. See `docs/phase-0-acceptance.md` for the
-evidence and `docs/limitations.md` for what is deliberately not built yet.
+**Status: Phase 0 (reuse-first foundation).** LangGraph orchestrates workflows,
+the official MCP SDK provides tool transport, Playwright drives the browser,
+OpenHands is the software-engineering backend, and a provider gateway routes to
+free-tier cloud models with Ollama as the local fallback. Everything they do
+passes through one policy boundary and one append-only ledger.
 
-## What Phase 0 contains
+## What is here
 
-| Area | Module | What it does |
+| Area | Module | Reused from |
 |---|---|---|
-| Core contracts | `st/contracts/` | Typed, versioned, immutable schemas for tasks, actions, approvals, events, receipts and identifiers |
-| Event ledger | `st/store/events.py` | Append-only, hash-chained, gap-free audit log with tamper detection |
-| Persistence | `st/store/` | SQLite with WAL, explicit transactions, versioned migrations, backup and integrity checks |
-| Idempotent execution | `st/runtime/executor.py` | One logical operation runs at most once, even across retries and restarts |
-| Crash recovery | `st/runtime/recovery.py` | Interrupted operations are reconciled, or handed to a human, never blindly repeated |
-| Security foundation | `st/security/` | Deny by default, tool registry, permission ladder, approval validation, provenance and taint |
-| Kernel | `st/runtime/kernel.py` | The single authority: resolves tools, validates arguments, evaluates policy, then executes |
+| Workflow orchestration | `sovereign_twin/workflow/` | LangGraph 1.2.25 + `langgraph-checkpoint-sqlite` 3.1.3 |
+| Tool protocol | `sovereign_twin/mcp_gateway/` | `mcp` 2.3.0 (official Python SDK) |
+| Browser automation | `sovereign_twin/browser/` | Playwright 1.66.1 |
+| Software engineering | `sovereign_twin/software/` | OpenHands SDK 1.73.x (optional extra) |
+| Model routing | `sovereign_twin/providers/` | Gemini, OpenRouter, Groq REST APIs; Ollama HTTP API |
+| Schema validation | `sovereign_twin/policy/registry.py` | `jsonschema` 4.26.0 |
+| Logging | `sovereign_twin/logging.py` | `structlog` 26.1.0 |
+| Identifiers | `sovereign_twin/ids.py` | `python-ulid` 4.0.1 |
+| Task lifecycle, policy, approvals | `sovereign_twin/tasks.py`, `policy/` | ours: no upstream provides this shape |
+| Hash-chained audit ledger | `sovereign_twin/ledger.py` | ours: verified, see `docs/integration-register.md` |
+| At-most-once execution, recovery | `sovereign_twin/execution/` | ours: LangGraph replays nodes, which is wrong for side effects |
 
-Nothing in this milestone imports a model provider, a workflow engine, a browser
-or an MCP client. Those interfaces are defined; the integrations are Phase 1+.
-
-## Quick start
-
-Windows 10 or later, Python 3.12:
+## Quick start (Windows 10, Python 3.12)
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements-dev.txt
-python -m pytest tests -q
-python -m st.runtime.demo --db .\data\st.db
+python -m playwright install chromium
+Copy-Item .env.example .env      # then fill in your own values
+python -m sovereign_twin init
+python -m sovereign_twin providers
+python -m sovereign_twin acceptance
 ```
 
-Linux or macOS:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-dev.txt
-python -m pytest tests -q
-python -m st.runtime.demo --db ./data/st.db
-```
-
-The demo runs the acceptance scenario: it creates a project and a task, executes
-an operation, retries it, gets blocked by an approval, kills a child process in
-the middle of an irreversible transfer, restarts, reconciles, verifies the
-chain, detects a tampered event and prints an execution receipt. It prints the
-evidence as JSON.
-
-## Layout
-
-```
-st/
-  contracts/     immutable, versioned schemas and their validation
-  store/         SQLite, migrations, event ledger, operation records
-  security/      registry, policy engine, provenance, redaction, MCP boundary
-  runtime/       kernel, executor, recovery, receipts, demo
-tests/           145 tests across 15 files
-docs/            specifications, guides, registers and the acceptance report
-docs/architecture/  the approved architecture documents this milestone follows
-scripts/         one-command acceptance runs for PowerShell and POSIX shells
-```
+Linux and macOS are the same with `python3 -m venv`. See
+`docs/windows-install.md` for the full guide, including the WSL2 + Docker steps
+needed only for the isolated OpenHands mode.
 
 ## Rules the kernel enforces
 
 - No tool runs unless it is registered, its arguments validate against its
-  declared schema, and policy allows it.
-- A critical action needs an owner approval that is bound to the exact action
-  digest. Approvals cannot be reused for a different action.
-- Content that came from outside (a page, a file, an MCP server) marks the task
-  as tainted. A tainted task cannot spend, send or write without approval.
-- Every attempt is recorded before its side effect runs. If the process dies,
-  the operation is reconciled, not repeated.
-- Every event is hashed into a chain. Deleting, editing or reordering an event
-  is detected at the first divergence.
+  declared JSON Schema, and policy allows it. Unknown tools and unregistered MCP
+  servers are refused, not defaulted.
+- Anything at risk class `high` or above, or irreversible, needs an owner
+  approval bound to the exact action digest. Approvals are single-use.
+- A task that has read outside content is tainted; a tainted task cannot write,
+  send, spend or run an irreversible action without approval.
+- Every attempt is recorded before its side effect. If the process dies, the
+  operation is reconciled from evidence, never repeated.
+- Every event is hashed into a chain. Editing, deleting or reordering an event is
+  detected at the first divergence, and receipts bind a range of events to a
+  chain head.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| `docs/architecture-overview.md` | How the Phase 0 modules map onto the approved architecture |
-| `docs/contracts.md` | Core contracts, fields, invariants and lifecycle rules |
-| `docs/event-ledger.md` | Event envelope, hashing, verification and checkpoints |
-| `docs/persistence.md` | Schema, migrations, transactions, backup, concurrency |
-| `docs/idempotency-and-recovery.md` | Identifier design and crash reconciliation |
-| `docs/security.md` | Threat model, permission ladder, assumptions, limits |
-| `docs/dependencies.md` | Dependency and licence register |
-| `docs/windows-guide.md` | Windows installation, execution and known platform notes |
-| `docs/test-report.md` | Actual test results, commands and the defects they caught |
+| `docs/architecture.md` | The unified architecture and which component owns what |
+| `docs/integration-register.md` | Every upstream component: version, licence, module, method, modifications |
+| `docs/dependency-license-register.md` | Dependency and licence register |
+| `docs/model-providers.md` | Provider configuration and the models that were actually tested |
+| `docs/langgraph-integration.md` | Graph shape, checkpointing, interrupts, resumption |
+| `docs/mcp-gateway.md` | Registration, discovery, validation, invocation, deny-by-default |
+| `docs/openhands-adapter.md` | Both execution modes and what each one does and does not guarantee |
+| `docs/playwright-adapter.md` | Browser adapter and its boundaries |
+| `docs/persistence-recovery.md` | Checkpoints vs ledger, idempotency, crash reconciliation |
+| `docs/security-approval.md` | Threat model, risk ladder, taint, known limits |
+| `docs/windows-install.md` | Installation, environment, WSL2 + Docker for isolated mode |
+| `docs/acceptance-report.md` | The end-to-end run: what passed, what did not, with evidence |
+| `docs/performance.md` | Timing and memory measured during acceptance |
 | `docs/limitations.md` | Known limitations and unresolved risks |
-| `docs/phase-0-acceptance.md` | Acceptance criteria against evidence |
+| `docs/phase-0-report.md` | The combined Phase 0 report |
 
 ## Requirements
 
-Python 3.10 or later (3.12 recommended and the target), `pydantic` 2.14.4 and
-`tzdata`. No paid API, no subscription, no Docker, no WSL2, no administrator
-rights. The database is a single SQLite file.
+Python 3.10+ (3.12 is the target and what CI uses; the OpenHands extra needs
+3.12+). No paid service is used or enabled. No Docker or WSL2 unless the isolated
+OpenHands mode is selected. The database is a single SQLite file.
