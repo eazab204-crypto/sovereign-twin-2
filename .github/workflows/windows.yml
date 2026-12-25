@@ -1,0 +1,80 @@
+name: windows
+
+# Runs the Phase 0 acceptance checks on a real Windows machine, so the platform
+# claim is measured rather than asserted. No continue-on-error anywhere: a
+# failure on Windows turns the job red and stays visible.
+
+on:
+  push:
+    branches: [phase-0-foundation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  phase-0:
+    name: Phase 0 on Windows
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Show the environment
+        run: |
+          python -V
+          python -c "import sys, platform, sqlite3; print('platform', platform.platform()); print('sqlite', sqlite3.sqlite_version)"
+          git --version
+          git config --get core.autocrlf
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip list
+
+      - name: Run the test suite
+        run: |
+          python -m pytest tests -q --junit-xml=results.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Show the test summary
+        if: always()
+        run: |
+          if (Test-Path results.xml) {
+            python - <<'PY'
+import xml.etree.ElementTree as ET
+suite = ET.parse("results.xml").getroot()
+suite = suite.find("testsuite") if suite.tag == "testsuites" else suite
+a = suite.attrib
+print(f"tests={a['tests']} failures={a['failures']} errors={a['errors']} skipped={a['skipped']} time={a['time']}s")
+PY
+          } else {
+            Write-Host "results.xml was not produced"
+          }
+
+      - name: Run the acceptance scenario
+        run: |
+          python -m st.runtime.demo --db acceptance.db
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase-0-windows-evidence
+          path: |
+            results.xml
+            acceptance.db
+          if-no-files-found: warn
+          retention-days: 14
