@@ -281,6 +281,7 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
 
         # -- phase 4: verify everything ------------------------------------
         ledger = runtime.ledger.verify()
+        issued = runtime.receipts.issue(task_id=task_id)
         receipts = [runtime.receipts.verify(r["receipt_id"])
                     for r in runtime.db.query("SELECT receipt_id FROM receipts ORDER BY created_at")]
         artifacts = [runtime.artifacts.verify(r["artifact_id"])
@@ -299,7 +300,7 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
             "operations": [{"tool": o["tool_name"], "state": o["state"], "attempts": o["attempt_count"]}
                            for o in operations],
             "event_count": runtime.ledger.count(),
-            "receipt": runtime.receipts.issue(task_id=task_id),
+            "receipt": issued,
         }
     finally:
         runtime.close()
@@ -332,9 +333,10 @@ def _run_scenario(settings: Settings, evidence: dict, site, *, skip_openhands: b
                             else "no MCP step executed",
                             "phases.start.mcp_servers, phases.start.steps_completed"),
         "model_gateway": item(
-            "PASS" if gemini_health.get("available") else "FAIL",
-            f"gemini available={gemini_health.get('available')} model={settings.gemini_model}; "
-            f"local fallback configured={ollama_health.get('available')}",
+            "PASS" if (any(h.get("available") for h in provider_health.values())) else "FAIL",
+            "providers: " + ", ".join(
+                f"{name}={health.get('available')}" for name, health in provider_health.items()
+            ) + f"; gemini model={settings.gemini_model}",
             "provider_health"),
         "ollama_local": item(
             "PASS" if ollama_health.get("available") else "INCOMPLETE",

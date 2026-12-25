@@ -249,6 +249,21 @@ class WorkflowNodes:
             # Should not happen: the gate precedes execution. If it does, stop
             # rather than execute without the approval it asked for.
             return {"status": "approval_required", "error": str(exc)}
+        except SovereignError as exc:
+            # A failing tool fails the step and the task. It does not take the
+            # process down, because the run still owes the owner a record of
+            # what happened and what did not.
+            self.ledger.append("workflow.step_failed", task_id=task.task_id,
+                               payload={"step": pending["step"], "tool": step["tool"],
+                                        "error": f"{type(exc).__name__}: {exc}"})
+            return {
+                "results": (state.get("results") or []) + [{
+                    "step": pending["step"], "tool": step["tool"], "status": "failed",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }],
+                "step": pending["step"] + 1,
+                "status": "step_failed",
+            }
         return {
             "results": (state.get("results") or []) + [{
                 "step": pending["step"], "tool": step["tool"], "status": "executed",
@@ -337,7 +352,7 @@ class WorkflowNodes:
         return "execute" if state.get("approved") else "finalize"
 
     def route_after_execute(self, state: WorkflowState) -> str:
-        if state.get("status") in {"denied", "approval_required"}:
+        if state.get("status") in {"denied", "approval_required", "step_failed"}:
             return "finalize"
         return "verify"
 

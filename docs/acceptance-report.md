@@ -1,20 +1,20 @@
 # Acceptance report
 
-Run at 2026-12-25T11:20:02.353332Z on Linux-7.3.4-x86_64-with-glibc2.35, Python 3.10.12, 1 CPU(s). Total wall time 12.0 s, peak RSS 143.8 MB.
+Run at 2026-12-25T11:25:25.985752Z on Linux-7.3.4-x86_64-with-glibc2.35, Python 3.10.12, 1 CPU(s). Wall time 8.2 s, peak RSS 143.8 MB.
 
-This file is generated from the JSON the run produced (`acceptance-report.json`), not written by hand.
+Generated from the JSON the run produced (`acceptance-report.json`), not written by hand.
 
 ## Definition of done
 
 | Item | Status | Evidence |
 |---|---|---|
 | `approval_and_default_deny` | **PASS** | high-risk action paused for an owner decision; unregistered tools are refused by the registry |
-| `audit_and_receipts` | **PASS** | ledger verified over 54 events; 0 receipt(s) verified |
+| `audit_and_receipts` | **PASS** | ledger verified over 54 events; 1 receipt(s) verified |
 | `end_to_end` | **PASS** | final task status done |
 | `langgraph_orchestration` | **PASS** | planned by provided; interrupted for approval; resumed in a separate process |
 | `limitations_documented` | **PASS** | known limitations and unresolved risks recorded |
 | `mcp_gateway` | **PASS** | discovered and invoked a tool over the official MCP SDK |
-| `model_gateway` | **PASS** | gemini available=True model=gemini-flash-lite-latest; local fallback configured=False |
+| `model_gateway` | **PASS** | providers: gemini=True, openrouter=True, groq=True, ollama=False; gemini model=gemini-flash-lite-latest |
 | `ollama_local` | **INCOMPLETE** | unreachable at http://127.0.0.1:11434: ConnectError |
 | `openhands` | **INCOMPLETE** | mode=local available=False detail=openhands-sdk is not installed (pip install '.[openhands]') |
 | `persistence_recovery` | **PASS** | workflow resumed from a checkpoint in a new process; uncertain operation reconciled from evidence without repeating the effect |
@@ -22,42 +22,24 @@ This file is generated from the JSON the run produced (`acceptance-report.json`)
 | `single_runtime` | **PASS** | one composition root builds every service; one CLI entry point |
 | `windows_compatibility` | **INCOMPLETE** | this run executed on Linux 7.3.4; Windows evidence comes from the windows-2022 CI job |
 
-Overall: **INCOMPLETE** - 10 of 13 items passed.
+Overall: **INCOMPLETE** — 10 of 13 items passed, 3 incomplete for environmental reasons stated below.
 
-## What actually ran
+## What ran
 
-### Phase 1 - start (process 1)
+**Phase 1, process 1.** Task `tsk_01MAPF5QY6AJY3QEJZ4G3XF19J`, plan source `provided`. MCP: workspace=ready (4 tools). Steps executed:
+- `model.complete` → executed, verified=True
+- `mcp.workspace.write_note` → executed, verified=True
+- `browser.extract` → executed, verified=True
 
-- Task `tsk_01MAPEVVYFH3Q7RGHM30CEH1VT`, plan source `provided`.
-- MCP servers: workspace=ready (4 tools).
-- Steps executed:
-  - `model.complete` -> executed, verified=True
-  - `mcp.workspace.write_note` -> executed, verified=True
-  - `browser.extract` -> executed, verified=True
-- Paused on approval `apr_01MAPEW03KC40R2PYEXNPVPZE1` for `demo.record_effect` at risk `high`.
-- Interrupt payload digest: `3b6201ad00aaadcc...`
+Paused on approval `apr_01MAPF5RVBPGR0C17YR7ZFCZCB` for `demo.record_effect` at risk `high` (digest `dfdb98c756c0f35e…`).
 
-### Phase 2 - resume (a different process)
+**Phase 2, a different process.** Exit 0 after 3.59 s, final status `done`, 4 step(s) executed, verified=True, tainted=True. The run continued from the checkpoint written by process 1; nothing was re-planned.
 
-- Exit 0 after 3.55 s, final status `done`.
-- Steps executed 4, verified=True, tainted=True.
-- The workflow continued from the LangGraph checkpoint written by process 1; nothing was re-planned.
+**Phase 3, crash and recovery.** A child process performed an irreversible effect and exited 9 before recording the outcome. Effect lines after the crash: 1. Recovery records: 1, resolved: 1. Replay cached=True, same operation=True, effect lines afterwards: 1 (duplicate effect: False).
 
-### Phase 3 - crash and recovery
+**Phase 4, verification.** Ledger ok=True over 54 events (head `b4092b07e5d21cde…`), receipts verified: 1 (all ok: True), artifacts verified: 1 (all ok: True), task status `done`, tainted=True from `tool:browser.extract`.
 
-- A child process performed an irreversible effect and exited 9 before recording the outcome.
-- Effect lines present after the crash: 1.
-- Recovery records found: 1; resolved: 1.
-- Replay of the same logical operation: cached=True, same_operation=True.
-- Effect lines after the replay: 1 (duplicate effect: False).
-
-### Phase 4 - verification
-
-- Ledger: ok=True over 54 events, head `e0b949b09d2ce419...`.
-- Receipts verified: 0, all ok: None.
-- Artifacts verified: 1, all ok: True.
-- Task status `done`, tainted=True from `tool:browser.extract`.
-- Operations: model.complete=committed/1 attempt(s), mcp.workspace.write_note=committed/1 attempt(s), browser.extract=committed/1 attempt(s), demo.record_effect=committed/1 attempt(s).
+Operations: `model.complete`=committed/1 attempt(s), `mcp.workspace.write_note`=committed/1 attempt(s), `browser.extract`=committed/1 attempt(s), `demo.record_effect`=committed/1 attempt(s).
 
 ## What did not pass, and why
 
@@ -70,5 +52,10 @@ Overall: **INCOMPLETE** - 10 of 13 items passed.
 | Provider | Available | Detail |
 |---|---|---|
 | gemini | True | 50 models listed; configured model present |
+| groq | True | 11 models; configured model present |
 | ollama | False | unreachable at http://127.0.0.1:11434: ConnectError |
 | openrouter | True | 452 models; configured model present |
+
+## Windows
+
+This run is not Windows evidence. The `windows-2022` workflow in `.github/workflows/windows.yml` runs the same test suite and acceptance scenario on Windows Server 2022 with Python 3.12; its result is the Windows evidence for this phase.

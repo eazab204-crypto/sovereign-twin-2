@@ -76,7 +76,7 @@ class Settings:
             return p if p.is_absolute() else (base / p)
 
         data_dir = path("ST_DATA_DIR", "./data")
-        order_raw = _env(env, "ST_PROVIDER_ORDER", "openrouter,groq,gemini,ollama") or "openrouter,groq,gemini,ollama"
+        order_raw = _env(env, "ST_PROVIDER_ORDER", "groq,openrouter,gemini,ollama") or "groq,openrouter,gemini,ollama"
         order = tuple(part.strip() for part in order_raw.split(",") if part.strip())
         if not order:
             raise ConfigurationError("ST_PROVIDER_ORDER is empty; at least one provider must be configured")
@@ -100,7 +100,7 @@ class Settings:
             openrouter_base_url=(_env(env, "ST_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
                                  or "https://openrouter.ai/api/v1").rstrip("/"),
             groq_api_key=_env(env, "ST_GROQ_API_KEY"),
-            groq_model=_env(env, "ST_GROQ_MODEL", "llama-3.3-70b-versatile") or "llama-3.3-70b-versatile",
+            groq_model=_env(env, "ST_GROQ_MODEL", "qwen/qwen3.8-27b") or "qwen/qwen3.8-27b",
             groq_base_url=(_env(env, "ST_GROQ_BASE_URL", "https://api.groq.com/openai/v1")
                            or "https://api.groq.com/openai/v1").rstrip("/"),
             ollama_host=(_env(env, "ST_OLLAMA_HOST", "http://127.0.0.1:11434") or "http://127.0.0.1:11434").rstrip("/"),
