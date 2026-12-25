@@ -170,6 +170,29 @@ def cmd_crash_child(args) -> int:
     return 0
 
 
+def cmd_openhands_task(args) -> int:
+    """Run one bounded software task directly through the adapter.
+
+    Used by CI and by the owner to check the backend on a real machine without
+    going through a full workflow.
+    """
+    from .software.openhands_backend import OpenHandsBackend, probe_environment
+
+    settings = _settings(args)
+    backend = OpenHandsBackend(mode=settings.openhands_mode, workspace_dir=settings.openhands_workspace,
+                               model=settings.gemini_model, api_key=settings.gemini_api_key,
+                               remote_host=settings.openhands_host, remote_api_key=settings.openhands_api_key,
+                               max_iterations=args.max_iterations)
+    probe = probe_environment().to_dict()
+    try:
+        result = backend.run_bounded_task(args.instruction, scope_dir=args.scope)
+    except SovereignError as exc:
+        _print({"probe": probe, "ok": False, "error": type(exc).__name__, "message": str(exc)})
+        return 3
+    _print({"probe": probe, "ok": bool(result.get("created_files")), "result": result})
+    return 0 if result.get("created_files") else 3
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="sovereign-twin", description="Sovereign Twin 2.0 runtime")
     parser.add_argument("--data-dir", help="override ST_DATA_DIR")
@@ -215,6 +238,12 @@ def build_parser() -> argparse.ArgumentParser:
     acceptance.set_defaults(func=cmd_acceptance)
 
     sub.add_parser("openhands-probe", help="report whether OpenHands can run here").set_defaults(func=cmd_openhands_probe)
+
+    oh_task = sub.add_parser("openhands-task", help="run one bounded software task through OpenHands")
+    oh_task.add_argument("--instruction", required=True)
+    oh_task.add_argument("--scope", default=None)
+    oh_task.add_argument("--max-iterations", type=int, default=20)
+    oh_task.set_defaults(func=cmd_openhands_task)
 
     crash = sub.add_parser("crash-child", help=argparse.SUPPRESS)
     crash.add_argument("--value", default="acceptance-effect")
