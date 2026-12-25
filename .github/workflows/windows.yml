@@ -1,0 +1,55 @@
+name: Phase 0 on Windows
+
+on:
+  push:
+    branches: ["phase-0-reuse-first"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Install Chromium for Playwright
+        run: python -m playwright install chromium
+
+      - name: Unit and integration tests
+        run: python -m pytest tests -q -m "not acceptance"
+
+      - name: Environment probe
+        run: |
+          python -m sovereign_twin init
+          python -m sovereign_twin tools
+          python -m sovereign_twin openhands-probe
+
+      - name: Acceptance scenario (no model key in CI)
+        env:
+          ST_PROVIDER_ORDER: "ollama"
+          ST_BROWSER_HEADLESS: "true"
+          ST_MCP_CONFIG: "./config/mcp-servers.example.json"
+        run: |
+          python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-windows.json
+        continue-on-error: true
+
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-windows
+          path: |
+            acceptance-windows.json
+            data/effects.log
+          if-no-files-found: warn

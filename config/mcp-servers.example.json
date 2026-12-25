@@ -1,0 +1,22 @@
+{
+  "servers": [
+    {
+      "name": "workspace",
+      "transport": "stdio",
+      "command": "{python}",
+      "args": [
+        "-m",
+        "sovereign_twin.mcp_gateway.servers.workspace_tools",
+        "--notes-dir",
+        "./data/notes"
+      ],
+      "allowed_tools": ["write_note", "read_note", "list_notes", "sha256_file"],
+      "tools": {
+        "write_note": {"risk": "medium", "side_effect": "write", "requires_approval": false},
+        "read_note": {"risk": "low", "side_effect": "read", "requires_approval": false},
+        "list_notes": {"risk": "low", "side_effect": "read", "requires_approval": false},
+        "sha256_file": {"risk": "low", "side_effect": "read", "requires_approval": false}
+      }
+    }
+  ]
+}

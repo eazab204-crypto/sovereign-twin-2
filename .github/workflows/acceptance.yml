@@ -1,0 +1,61 @@
+name: Phase 0 acceptance (Linux, with Ollama)
+
+on:
+  push:
+    branches: ["phase-0-reuse-first"]
+  workflow_dispatch:
+
+jobs:
+  ollama:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e .
+          python -m playwright install --with-deps chromium
+
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:11434/api/tags > /dev/null; then break; fi
+            sleep 2
+          done
+          ollama pull qwen2.5:0.5b
+          ollama list
+
+      - name: Tests including integration
+        run: python -m pytest tests -q
+
+      - name: Provider health
+        env:
+          ST_PROVIDER_ORDER: "ollama"
+          ST_OLLAMA_MODEL: "qwen2.5:0.5b"
+        run: python -m sovereign_twin providers
+
+      - name: Acceptance scenario against local Ollama
+        env:
+          ST_PROVIDER_ORDER: "ollama"
+          ST_OLLAMA_MODEL: "qwen2.5:0.5b"
+          ST_MCP_CONFIG: "./config/mcp-servers.example.json"
+        run: python -m sovereign_twin acceptance --skip-openhands --json-out acceptance-ollama.json
+        continue-on-error: true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-ollama
+          path: acceptance-ollama.json
+          if-no-files-found: warn
