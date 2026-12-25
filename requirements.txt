@@ -1,0 +1,10 @@
+# Runtime dependencies for the Phase 0 foundation.
+# Deliberately minimal: the foundation needs explicit schemas, validation and a
+# timezone database, and nothing else. LangGraph, MCP, Playwright and Ollama are
+# Phase 1+ and are not imported anywhere in this milestone.
+pydantic==2.14.4
+
+# Windows has no system IANA timezone database, so zoneinfo needs this package
+# there. It is harmless on Linux and macOS. Without it, opening a kernel with a
+# local timezone raises a clear ContractViolation instead of a stack trace.
+tzdata==2026.6
