@@ -16,7 +16,7 @@ This report is updated at every task boundary. Every claim below names its evide
 |---|---|---|
 | T0 - Playwright Windows 10 measurement | **PASS at E3, capability `OPERATIONAL`** | the owner's run on 26 December 2026, 22:00 EET; `docs/phase1-test-evidence.md` section 2.1 |
 | T1 - Dependencies and configuration | **PASS** | commit `86ff345`; `docs/phase1-test-evidence.md` |
-| T2 - Native pywinauto smoke test | **Harness ready, NOT RUN on the owner's machine** | `scripts/phase1/t2_pywinauto_smoke.py` (commit `6e84d7e`) |
+| T2 - Native pywinauto smoke test | **PASS at E3, five of five** | the owner's run on 26 December 2026, 22:06 EET; `docs/phase1-test-evidence.md` section 3.1 |
 | T3 to T10, T5-A | **NOT STARTED** | blocked by the T2 gate |
 
 ## 2. Files added
@@ -80,15 +80,14 @@ Nothing was vendored, wrapped or replaced at T1. No upstream code was copied int
 
 | Test | Why | What closes it |
 |---|---|---|
-| T2's five checks on Windows 10 Pro 22H2 | needs the owner's machine, and pywinauto cannot be installed on Linux | his run of `t2_pywinauto_smoke.py` |
 | The Phase 0 suite on Windows | needs the owner's machine | his run of `python -m pytest tests -q` |
 | Everything from T3 onward | blocked by the T2 gate, by the contract's own rule | T2 PASS |
 
 ## 9. Known limitations
 
 1. **T1 cannot be verified as a Windows install from here.** The five pins resolve on PyPI and carry Windows wheels (pywin32 and Pillow) or are pure Python (pywinauto, comtypes), but that is metadata, not evidence that they install and import on his machine. T2's first check is exactly that evidence.
-2. **The `host` group has never been installed on Windows.** Its first install is step 1 of the T2 sequence.
-3. **The T2 harness has never run on Windows.** Its Linux run exercises only the failure paths.
+2. **The host extras installed cleanly on Windows** (pywinauto 0.6.9, pywin32 312, comtypes 1.5.1, psutil 7.2.2, Pillow 13.0.0), proven by T2's first check.
+3. **T2 ran in an elevated session.** That is a stated limit: it does not establish behaviour in a non-elevated session, and the Host Agent is designed not to need elevation.
 4. **T0 is measured, and it passed:** every one of its ten steps on his Windows 10 build 19045, with the capability recorded as `OPERATIONAL`. That is a statement about practical compatibility on his machine, not about Playwright's official Windows 10 support, which the probe cannot establish.
 
 ## 10. Evidence references

@@ -123,9 +123,25 @@ Environment as reported by the harness: `python 3.12.10 | playwright 1.66.1 | ch
 | Result | five FAIL, `ModuleNotFoundError: No module named 'pywinauto'`, `VERDICT: FAIL` |
 | Exit code | 1 |
 | Evidence level | **E1 only** - it proves the harness fails honestly instead of crashing |
-| On Windows 10 Pro 22H2 | **NOT RUN** - awaiting the owner's run |
+| On Windows 10 Pro 22H2 | **PASS, E3** - the owner's run, 26 December 2026, 22:06 EET |
 
 The five checks are import and versions, both-backend discovery, UIA tree and a known control read, keyboard and mouse interaction with a verified result, and bounded timeout and error handling with an unresponsive child process confirmed dead.
+
+### 3.1 The owner's E3 run
+
+Environment as reported by the harness: `python 3.12.10 | Windows-10-10.0.19045-SP0 | build 19045 | dpi 96 | elevated True`; `pywinauto 0.6.9, pywin32 312, comtypes 1.5.1, psutil 7.2.2`.
+
+| Check | Result | Detail |
+|---|---|---|
+| 1 import and versions | PASS | all four pinned versions resolved exactly as pinned |
+| 2 backend discovery | PASS | win32 saw 183 windows, uia saw 10; 1 only in uia, 5 only in win32 |
+| 3 UIA tree and control read | PASS | 6 text controls and 2 buttons read; version line `Version 22H2 (OS Build 19045.4412)` |
+| 4 keyboard and mouse | PASS | typed `T2 smoke 200511`, read back matches; the mouse click closed the dialog |
+| 5 bounded timeout and errors | PASS | `ProcessNotFoundError` in 2.0 s; destroyed element raised `COMError`; the unresponsive child (pid 22004) did not answer within 5 s and was killed and confirmed dead |
+
+**VERDICT: PASS.** Five genuine results on real hardware.
+
+**The stated limit, recorded rather than smoothed over:** the run was **elevated**, so it does not establish behaviour in a non-elevated session. The Host Agent is designed not to require elevation, and nothing here proves it behaves identically without it. The non-elevated case stays unproven until a run records it.
 
 ## 4. The Phase 0 suite on the owner's machine
 
@@ -142,6 +158,5 @@ The command is `pytest`, not `unittest`. `python -m unittest discover -s tests -
 
 | Item | Status | Closes with |
 |---|---|---|
-| T2's five checks | NOT RUN | the owner's run, artifact `artifacts/t2/t2-evidence.json` |
 | Phase 0 suite on Windows | NOT RUN | the owner's `python -m pytest tests -q` |
 | T3 onward | NOT STARTED | T2 PASS, then the graph in the plan |
