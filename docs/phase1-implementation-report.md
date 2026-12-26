@@ -1,6 +1,6 @@
 # Phase 1 — Implementation Report
 
-Branch `phase-0-reuse-first`, 26 commits from the Phase 0 baseline `7e924d7`.
+Branch `phase-0-reuse-first`, 50 commits from the Phase 0 baseline `7e924d7`.
 Every commit is authored as the owner; nothing is authored as an agent.
 
 This report says what was built, at which evidence class, and what was not built.
