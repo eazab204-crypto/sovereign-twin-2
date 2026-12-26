@@ -83,6 +83,22 @@ needs the owner, so it is marked manual rather than weakened). The plan's N1
 wording assumed injected input would be reported; the filter is the design, and
 the test now proves the filter.
 
+**The fifth native run** was 11 passed, 7 failed, 4 skipped: the spawn, the guard,
+containment and the probe now work against real Windows. All seven failures had
+one cause, and it was the test application, not the host: it was Tkinter, and Tk
+exposes nothing to Windows accessibility, so `read_tree` returned a single node
+with an empty name. The application is now a real Win32 window (`RegisterClass`,
+`CreateWindowEx`, a real `BUTTON`, a real `EDIT`, and a second window for the
+dialog), which is what both backends can enumerate and what T2 already proved with
+Notepad. The reader was not changed. The Tk finding is recorded as a limitation of
+the host, because it is one.
+
+Three native tests were also rewritten where an `expect` block could not express
+the claim: the dialog is destroyed by its own button, so the assertion is that the
+window is gone and the application recorded the confirmation; typing is asserted
+through the application's own echo of the field; the physical click asserts that
+the "idle" label is gone.
+
 **The fourth native run** was 4 passed, 1 failed, 3 skipped, 14 errors, and all
 fourteen were the same new error in the new spawn:
 `ValueError: invalid literal for int() with base 10: b' \x04\x00\x00\x00\x00\x00\x00'`

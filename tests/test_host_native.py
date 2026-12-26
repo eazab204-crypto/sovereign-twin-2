@@ -183,6 +183,12 @@ def window_ref_for(session, title_contains=test_app.TITLE) -> str:
     raise AssertionError(f"no window containing {title_contains!r} is open")
 
 
+def names_in(session, window_ref) -> set[str]:
+    """Every element name currently in the window, from a fresh read."""
+    tree, _ = call(session, wt.READ_TREE, {"window_ref": window_ref})
+    return {node["name"] for node in tree["nodes"] if node["name"]}
+
+
 def find_element(session, window_ref, name):
     tree, _ = call(session, wt.READ_TREE, {"window_ref": window_ref})
     for node in tree["nodes"]:
@@ -282,27 +288,38 @@ def test_act_opens_and_confirms_the_dialog(session, app_process):
         except AssertionError:
             time.sleep(0.2)
     assert dialog_ref, "the dialog window opened"
+
     yes = find_element(session, dialog_ref, test_app.DIALOG_YES)
-    result, verification = call(session, wt.ACT, {
-        "window_ref": dialog_ref,
-        "steps": [{"action": "invoke", "ref": yes}],
-        "expect": {"element_absent": test_app.DIALOG_YES},
-    })
-    assert verification["ok"] is True, verification
+    call(session, wt.ACT, {"window_ref": dialog_ref,
+                           "steps": [{"action": "invoke", "ref": yes}]})
+
+    # The dialog is destroyed by its own button, so the assertion is that it is
+    # gone and that the main window recorded the confirmation. An `expect` block
+    # cannot express "this window no longer exists".
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        titles = [w.title for w in session["surface"].backend.list_windows()]
+        if not any(test_app.DIALOG_TITLE in title for title in titles):
+            break
+        time.sleep(0.2)
+    else:
+        pytest.fail("the dialog window did not close")
+    assert "confirmed" in names_in(session, ref), names_in(session, ref)
 
 
 @needs_windows
 def test_act_types_into_the_field(session, app_process):
     ref = window_ref_for(session)
     tree, _ = call(session, wt.READ_TREE, {"window_ref": ref})
-    edit = next(node for node in tree["nodes"] if node["control_type"] in ("Edit", "Text"))
-    result, verification = call(session, wt.ACT, {
-        "window_ref": ref,
-        "steps": [{"action": "type", "ref": edit["ref"], "text": "native"}],
-        "expect": {"element_value_equals": {edit["name"]: "native"}},
-    })
-    assert result["effect"] in ("confirmed", "unknown"), result["effect_reason"]
-    assert verification["ok"] is True, verification
+    edit = next(node for node in tree["nodes"] if node["control_type"] == "Edit")
+    call(session, wt.ACT, {"window_ref": ref,
+                           "steps": [{"action": "type", "ref": edit["ref"], "text": "native"}]})
+    # The application echoes the field into its own label when the button is
+    # pressed, so the text that arrived is what the application says it is.
+    ok_button = find_element(session, ref, test_app.BUTTON_NAME)
+    call(session, wt.ACT, {"window_ref": ref,
+                           "steps": [{"action": "invoke", "ref": ok_button}]})
+    assert "pressed:native" in names_in(session, ref), names_in(session, ref)
 
 
 @needs_windows
@@ -312,7 +329,8 @@ def test_act_clicks_the_button_physically(session, app_process):
     result, verification = call(session, wt.ACT, {
         "window_ref": ref,
         "steps": [{"action": "click", "ref": ok_button, "physical": True}],
-        "expect": {"window_title_contains": test_app.TITLE},
+        # The label reads "idle" until the button is really pressed.
+        "expect": {"element_absent": test_app.RESULT_IDLE},
     })
     assert result["sent"] == 1
     assert verification["ok"] is True, verification

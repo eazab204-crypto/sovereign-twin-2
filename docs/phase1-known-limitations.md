@@ -110,6 +110,24 @@ notice, and the hand-written detector is the fallback. Neither has been measured
 against a real desktop here. N1 to N5 are the only tests that can settle it, and
 they are E3 only.
 
+## 8a. The host cannot drive a Tk application
+
+Found on the fifth native run, and it is a limit of the host rather than a defect
+in it. Tkinter draws its widgets itself: one top-level HWND, no child HWNDs, no
+UI Automation or MSAA providers. `read_tree` on a Tk window returns one node with
+an empty name, and no element inside it can be enumerated by any backend.
+
+The consequence is concrete: **the host can drive Win32 controls and cannot drive
+a Tk application.** A user who wants a Tk app automated cannot have it, and no
+change to the reader would help — the information is not exposed to Windows at
+all. The controlled test application was rewritten as a real Win32 window for
+exactly this reason, and the reader was left alone.
+
+The same question applies to any application built on a toolkit that draws its own
+controls (Qt can expose accessibility if its plugins are present; Electron and
+browsers expose theirs through their own layers). Phase 1 does not test any of
+them, so it does not claim any of them.
+
 ## 9. The elevated-session limit
 
 T2's native smoke ran in an **elevated** session. The design forbids elevation and
