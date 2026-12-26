@@ -127,6 +127,54 @@ _HOOK_FACTORY = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
 HOOKPROC = _HOOK_FACTORY(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 
 #: The event classes this module can report. Nothing else crosses the callback.
+#: Win32 declarations, made once. Without them ctypes assumes a 32-bit int for
+#: every return value, which truncates a 64-bit module handle and makes
+#: ``SetWindowsHookExW`` fail with error 126 (module not found) on a machine where
+#: nothing is missing at all. The first native run hit exactly that.
+LRESULT = ctypes.c_ssize_t
+HHOOK = ctypes.c_void_p
+#: The hook procedure type. ``WINFUNCTYPE`` exists only on Windows, and this
+#: module is imported on Linux by the suite that checks it refuses to construct
+#: there, so the type is chosen per platform rather than assumed.
+HOOKPROC = (ctypes.WINFUNCTYPE if sys.platform.startswith("win") else ctypes.CFUNCTYPE)(
+    LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
+_api: tuple | None = None
+
+
+def _win32():
+    """user32 and kernel32, with their signatures declared."""
+    global _api
+    if _api is None:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+        kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+        kernel32.GetCurrentThreadId.argtypes = []
+
+        user32.SetWindowsHookExW.restype = HHOOK
+        user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, ctypes.c_void_p,
+                                             wintypes.DWORD]
+        user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+        user32.UnhookWindowsHookEx.argtypes = [HHOOK]
+        user32.CallNextHookEx.restype = LRESULT
+        user32.CallNextHookEx.argtypes = [HHOOK, ctypes.c_int, wintypes.WPARAM,
+                                          wintypes.LPARAM]
+        user32.GetMessageW.restype = wintypes.BOOL
+        user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND,
+                                       wintypes.UINT, wintypes.UINT]
+        user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        user32.DispatchMessageW.restype = LRESULT
+        user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        user32.PostThreadMessageW.restype = wintypes.BOOL
+        user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT,
+                                              wintypes.WPARAM, wintypes.LPARAM]
+        _api = (user32, kernel32)
+    return _api
+
+
 EVENT_CLASSES = ("key", "mouse", "wheel")
 
 
@@ -204,8 +252,7 @@ class PresenceObserver:
             pass
 
     def _run(self) -> None:
-        user32 = ctypes.windll.user32
-        kernel32 = ctypes.windll.kernel32
+        user32, kernel32 = _win32()
         self._thread_id = kernel32.GetCurrentThreadId()
         try:
             module = kernel32.GetModuleHandleW(None)
@@ -213,12 +260,12 @@ class PresenceObserver:
             mouse = self._make_callback("mouse")
             self._keyboard_hook = user32.SetWindowsHookExW(WH_KEYBOARD_LL, keyboard, module, 0)
             if not self._keyboard_hook:
-                raise ctypes.WinError()
+                raise ctypes.WinError(ctypes.get_last_error())
             self._mouse_hook = user32.SetWindowsHookExW(WH_MOUSE_LL, mouse, module, 0)
             if not self._mouse_hook:
-                raise ctypes.WinError()
+                raise ctypes.WinError(ctypes.get_last_error())
             self._ready.set()
-            message = MSG()
+            message = wintypes.MSG()
             while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
                 user32.TranslateMessage(ctypes.byref(message))
                 user32.DispatchMessageW(ctypes.byref(message))
@@ -236,12 +283,17 @@ class PresenceObserver:
             self._mouse_hook = None
 
     def _call_next(self, hook: object, code: int, wparam: int, lparam: int) -> int:
-        return ctypes.windll.user32.CallNextHookEx(hook, code, wparam, lparam)
+        user32, _ = _win32()
+        return user32.CallNextHookEx(hook, code, wparam, lparam)
 
     def _make_callback(self, kind: str) -> object:
+        # The callback object is kept on the instance: a ctypes callback that is
+        # garbage collected while Windows still holds the hook is a crash, not a
+        # missing event.
         def keyboard(code: int, wparam: int, lparam: int) -> int:
             if code == HC_ACTION and wparam in (WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP):
-                payload = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+                payload = ctypes.cast(ctypes.c_void_p(lparam),
+                                      ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 # The only field read: whether Windows marked this as injected.
                 if not (payload.flags & INJECTED_FLAGS_KEY):
                     if wparam in (WM_KEYDOWN, WM_SYSKEYDOWN):
@@ -250,7 +302,8 @@ class PresenceObserver:
 
         def mouse(code: int, wparam: int, lparam: int) -> int:
             if code == HC_ACTION:
-                payload = ctypes.cast(lparam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
+                payload = ctypes.cast(ctypes.c_void_p(lparam),
+                                      ctypes.POINTER(MSLLHOOKSTRUCT)).contents
                 if not (payload.flags & INJECTED_FLAGS_MOUSE):
                     if wparam in (WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN,
                                   WM_XBUTTONDOWN):

@@ -313,3 +313,46 @@ def test_importing_the_seam_does_not_require_a_windows_module():
         assert seam.PywinautoBackend.available() is True
     else:
         assert not windows_modules & set(sys.modules)
+
+
+# -- the responsiveness probe (what the first native run caught) -----------
+
+def test_a_healthy_window_passes_the_probe(monkeypatch):
+    """The probe asks Windows whether it answered, not what the message returned.
+
+    WM_NULL is defined to return 0. Reading the message result therefore marked
+    every healthy window as hung, which is exactly what the first native run
+    reported for six tests.
+    """
+    import sovereign_twin.host.windows_backend as backend_module
+
+    monkeypatch.setattr(backend_module, "send_message_timeout",
+                        lambda handle, timeout: (True, "answered within 750 ms"))
+    backend_module.PywinautoBackend()._probe_responsive(101)
+
+
+def test_a_hung_window_fails_the_probe(monkeypatch):
+    import sovereign_twin.host.windows_backend as backend_module
+
+    monkeypatch.setattr(backend_module, "send_message_timeout",
+                        lambda handle, timeout: (False, "no answer within 750 ms"))
+    with pytest.raises(ApplicationUnresponsive):
+        backend_module.PywinautoBackend()._probe_responsive(101)
+
+
+def test_a_platform_without_the_probe_does_not_refuse_the_window(monkeypatch):
+    import sovereign_twin.host.windows_backend as backend_module
+
+    monkeypatch.setattr(backend_module, "send_message_timeout",
+                        lambda handle, timeout: (None, "no Windows message API here"))
+    backend_module.PywinautoBackend()._probe_responsive(101)
+
+
+def test_the_probe_reports_its_reason_when_it_fails(monkeypatch):
+    import sovereign_twin.host.windows_backend as backend_module
+
+    monkeypatch.setattr(backend_module, "send_message_timeout",
+                        lambda handle, timeout: (False, "no answer within 750 ms"))
+    with pytest.raises(ApplicationUnresponsive) as excinfo:
+        backend_module.PywinautoBackend()._probe_responsive(101)
+    assert "750" in excinfo.value.detail.get("detail", "")

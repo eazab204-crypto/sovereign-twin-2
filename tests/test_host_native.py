@@ -96,9 +96,18 @@ def app_process(desktop):
 
 @pytest.fixture()
 def db(tmp_path):
+    """A database of this test's own, with no session record in it at all.
+
+    A quarantined session left by an earlier test would make every later test
+    fail with `DesktopSuspect` and hide the real cause, so the fixture deletes
+    both host rows before handing the database over. That is explicit, not
+    accidental: a fresh session is a precondition of every test in this file.
+    """
     database = Database(tmp_path / "native.db")
     migrate(database, now="2026-12-26T20:00:00+00:00")
     migrate_host(database, now="2026-12-26T20:00:00+00:00")
+    database.execute("DELETE FROM host_session")
+    database.execute("DELETE FROM host_desktop_lease")
     return database
 
 
@@ -124,6 +133,12 @@ def session(db, desktop, tmp_path):
                          ledger=ledger, worker=worker, clock=time.monotonic,
                          sleep=time.sleep, now=lambda: datetime.now(timezone.utc).isoformat())
     guard.start(worker=worker)
+    if guard.state != "idle":
+        pytest.fail(
+            "the session did not start idle: "
+            f"state={guard.state} containment={guard.containment} "
+            f"detail={guard._record.detail}"  # noqa: SLF001 - the detail is the diagnosis
+        )
     guard.acquire_lease(task.task_id)
 
     artifacts = ArtifactStore(db, tmp_path / "artifacts")
@@ -184,6 +199,17 @@ def test_list_windows_finds_the_test_app(session, app_process):
     titles = [window["title"] for window in result["windows"]]
     assert any(test_app.TITLE in title for title in titles), titles
     assert verification["ok"] is True
+
+
+@needs_windows
+def test_a_healthy_window_answers_the_responsiveness_probe(session, app_process):
+    """The probe must pass on a window that is plainly alive.
+
+    This is the test whose absence let every window look hung on the first
+    native run: the probe was reading the message result, and WM_NULL returns 0.
+    """
+    _, window = app_process
+    session["surface"].backend._probe_responsive(window.handle)  # noqa: SLF001
 
 
 @needs_windows
@@ -311,7 +337,7 @@ def test_close_window_with_unsaved_state_needs_approval(session):
 
 
 @needs_windows
-def test_receipt_verifies_after_an_action(session):
+def test_receipt_verifies_after_an_action(session, app_process):
     from sovereign_twin.app import build_runtime
 
     # The receipt path belongs to the runtime, so the runtime is what runs it.

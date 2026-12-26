@@ -152,6 +152,41 @@ class NullBackend:
         self._refuse()
 
 
+def send_message_timeout(window_handle: int, timeout_ms: int) -> tuple[bool | None, str]:
+    """Ask a window whether it is answering. Returns (answered, detail).
+
+    ``answered`` is True when Windows reported success, False when the window did
+    not answer in time, and None when this platform has no such API. The detail
+    string carries the API's own error code, because "the window is hung" and "the
+    call was refused" are different facts and the second one is not the window's
+    fault.
+    """
+    if not sys.platform.startswith("win"):
+        return None, "no Windows message API on this platform"
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+        user32.SendMessageTimeoutW.argtypes = [
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_ssize_t),
+        ]
+        SMTO_ABORTIFHUNG = 0x0002
+        WM_NULL = 0x0000
+        result = ctypes.c_ssize_t(0)
+        answered = user32.SendMessageTimeoutW(
+            wintypes.HWND(window_handle), WM_NULL, 0, 0, SMTO_ABORTIFHUNG,
+            int(timeout_ms), ctypes.byref(result),
+        )
+        if answered:
+            return True, f"answered within {timeout_ms} ms"
+        return False, f"no answer within {timeout_ms} ms (win32 error {ctypes.get_last_error()})"
+    except Exception as exc:  # pragma: no cover - defensive
+        return None, f"the probe could not run: {exc!r}"
+
+
 def select_match(candidates: Sequence[ElementIdentity], wanted: ElementIdentity,
                  window_handle: int) -> ElementIdentity:
     """Pick the one element a reference names, or refuse.
@@ -295,30 +330,24 @@ class PywinautoBackend:
     def _probe_responsive(self, window_handle: int) -> None:
         """Refuse to work against a window that does not answer.
 
-        Uses the Win32 ``SendMessageTimeout`` with ``SMTO_ABORTIFHUNG`` rather
-        than a hand-rolled call, and only on the win32 backend, which is the one
-        that has a message queue to ask about.
+        The probe asks Windows, not pywinauto. ``SendMessageTimeout`` returns
+        non-zero when the window answered in time and zero when it did not; the
+        *message result* is deliberately not consulted, because ``WM_NULL`` is
+        defined to return 0 and a healthy window would therefore look exactly
+        like a hung one. That mistake made every window look unresponsive on the
+        first native run, which is why this function is shaped this way and why a
+        healthy window is now a test.
         """
-        try:
-            from pywinauto import Desktop, win32defines
-
-            wrapper = Desktop(backend="win32").window(handle=int(window_handle))
-            answer = wrapper.send_message_timeout(
-                win32defines.WM_NULL, timeout=RESPONSIVE_PROBE_MS,
-                timeoutflags=win32defines.SMTO_ABORTIFHUNG,
-            )
-            if answer in (0, -1):
-                raise ApplicationUnresponsive(
-                    "the window did not answer the responsiveness probe",
-                    handle=int(window_handle),
-                )
-        except ApplicationUnresponsive:
-            raise
-        except Exception:
-            # The probe is a safety net, not a gate on platforms where the call
-            # is unavailable. A failure here does not by itself prove the window
-            # is unresponsive, so the read proceeds.
+        answered, detail = send_message_timeout(int(window_handle), RESPONSIVE_PROBE_MS)
+        if answered is None:
+            # No Windows API here at all: the probe is a safety net, and its
+            # absence proves nothing about the window.
             return
+        if not answered:
+            raise ApplicationUnresponsive(
+                "the window did not answer the responsiveness probe",
+                handle=int(window_handle), detail=detail,
+            )
 
     # -- the six methods --------------------------------------------------
 

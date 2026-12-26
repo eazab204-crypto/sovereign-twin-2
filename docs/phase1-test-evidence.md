@@ -38,7 +38,22 @@ this project that was produced by the host's own suite rather than by a harness.
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
 
-**Before it, the first Windows run failed six assertions.** The owner
+**The native suite ran for the first time on Windows and found four real defects.**
+18 tests: 5 passed, 10 failed, 3 skipped. Every failure traced to one of four
+causes, all of them in this project's own code, and each is now fixed with the
+test that would have caught it:
+
+| Cause | What was wrong | Fix |
+|---|---|---|
+| The responsiveness probe | it read the *message result* of `WM_NULL`, which is defined to return 0, so every healthy window looked hung. Six tests died on it | the probe now asks `SendMessageTimeout` whether the window answered and ignores the result; `test_a_healthy_window_passes_the_probe` and a native test against a live Tk window pin it |
+| A quarantined session leaking between tests | one failed action quarantined the session, and the next test inherited it | the fixture deletes both host rows before handing the database over and fails loudly if the session does not start idle |
+| The receipt test never started the application | it built the runtime but not the app, so there was no window to act on | the test now takes the app fixture |
+| The vendored observer could not install its hooks | ctypes assumed a 32-bit return type, so the 64-bit module handle was truncated and `SetWindowsHookExW` failed with error 126 — and the payload was cast from a Python int, which raises inside the callback and silently swallows the input it exists to report | every Win32 signature is declared once, the callbacks are `WINFUNCTYPE` objects kept alive on the instance, and the payload is cast through `c_void_p` |
+
+None of the four was papered over: no test was skipped, loosened or deleted to
+get green, and the probe keeps its refusal for a window that really is hung.
+
+**Before the E2 run, an earlier Windows run failed six assertions.** The owner
 ran the host suite on Windows 10 Pro 22H2 on 26 December 2026: **361 passed, 6
 failed, 2 skipped, 18 deselected**. All six failures were test defects, not
 product defects, and each one is recorded here rather than hidden behind a clean

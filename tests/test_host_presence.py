@@ -371,3 +371,21 @@ def test_the_vendored_subset_reads_no_key_identity():
     for removed in ("ObservedKey", "ObservedMouseMove", "ObservedMouseButton",
                     "ObservedMouseScroll", "_key_identity", "key_char"):
         assert removed not in names, f"the cut still references {removed}"
+
+
+def test_the_vendored_observer_declares_its_win32_signatures():
+    """The bug that stopped the hooks installing on the first native run.
+
+    ctypes assumes a 32-bit int for a function's return value unless it is told
+    otherwise, so a 64-bit module handle comes back truncated and
+    ``SetWindowsHookExW`` fails with error 126 on a machine where nothing is
+    missing. There is no user32 here to ask, so what can be checked off Windows is
+    that the declarations are written down at all.
+    """
+    source = (HOST_DIR / "_vendor" / "openadapt_input" / "windows.py").read_text(encoding="utf-8")
+    assert "kernel32.GetModuleHandleW.restype = ctypes.c_void_p" in source
+    assert "user32.SetWindowsHookExW.restype = HHOOK" in source
+    assert "user32.CallNextHookEx.restype = LRESULT" in source
+    # The hook payload is a pointer: casting the Python int directly raises, and a
+    # raising callback silently swallows the input it was supposed to report.
+    assert "ctypes.cast(ctypes.c_void_p(lparam)" in source
