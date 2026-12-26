@@ -448,3 +448,43 @@ def test_a_reference_from_another_length_is_still_refused(registry):
     with pytest.raises(PolicyDenied):
         registry.validate_arguments(wt.ACT, {"window_ref": "w" + "a" * 10,
                                              "steps": [{"action": "click", "ref": "r" + "a" * 5}]})
+
+
+# -- the worker's answer is read, not assumed ------------------------------
+#
+# Seventh native run: host.windows_act dispatched and never read the reply, so a
+# refusal inside the child left the parent reporting "sent" and the caller
+# learning nothing. These two tests are the round trip that was missing.
+
+class AnsweringWorker(FakeWorker):
+    def __init__(self, answer: dict) -> None:
+        super().__init__()
+        self.answer = answer
+        self.reads = 0
+
+    def receive(self, timeout_s=None):
+        self.reads += 1
+        return dict(self.answer)
+
+
+def test_a_worker_refusal_reaches_the_caller(registry, context, guard):
+    tree = call(registry, wt.READ_TREE, {"window_ref": wt.window_ref(WINDOW)}, context)
+    ref = tree["nodes"][0]["ref"]
+    guard.worker = AnsweringWorker({"ok": False, "error": "StaleRef",
+                                    "message": "the element is gone"})
+    with pytest.raises(HostUnavailable) as excinfo:
+        call(registry, wt.ACT, {"window_ref": wt.window_ref(WINDOW),
+                                "steps": [{"action": "click", "ref": ref}]}, context)
+    assert "StaleRef" in str(excinfo.value)
+    assert "the element is gone" in str(excinfo.value)
+    assert excinfo.value.detail["answer"]["error"] == "StaleRef"
+
+
+def test_a_worker_answer_is_recorded_in_the_result(registry, context, guard):
+    tree = call(registry, wt.READ_TREE, {"window_ref": wt.window_ref(WINDOW)}, context)
+    ref = tree["nodes"][0]["ref"]
+    guard.worker = AnsweringWorker({"ok": True, "result": {"performed": True}})
+    result = call(registry, wt.ACT, {"window_ref": wt.window_ref(WINDOW),
+                                     "steps": [{"action": "click", "ref": ref}]}, context)
+    assert result["answers"] == [{"ok": True, "result": {"performed": True}}]
+    assert guard.worker.reads == 1, "one answer per step"

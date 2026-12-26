@@ -412,7 +412,7 @@ def _collect_answers(surface: HostSurface, sent: int) -> list[dict]:
         if answer.get("ok") is False:
             raise HostUnavailable(
                 f"the worker refused the action: {answer.get('error')}: {answer.get('message')}",
-                detail={"answer": answer, "answers": answers},
+                answer=answer, answers=answers,
             )
     return answers
 

@@ -93,11 +93,22 @@ failures were test assumptions rather than new design defects. What each one was
 | `test_receipt_verifies_after_an_action` | **the test**. It built a runtime over a different database and created a task the lease had never heard of. The guard refused it, correctly: one lease, one holder. The test now uses the session's database and acts as the session's task |
 | `test_killed_action_quarantines_the_session` | **the test**. It applied a deadline to an idle session, which the guard refuses, correctly. It now dispatches an action through the guard's own interface and lands the deadline on a busy session |
 
-One real defect was found while answering those: `host.windows_act` dispatched to
-the worker and never read the answer, so a refusal inside the child — a stale
-reference, an unresponsive window, an action it does not implement — left the
-parent reporting "sent" and the caller learning nothing. The handler now reads one
-answer per step and raises a `HostUnavailable` carrying the worker's own error.
+### The worst defect of the night
+
+`host.windows_act` dispatched to the worker and never read the answer. A refusal
+inside the child — a stale reference, an unresponsive window, an action the
+provider does not implement — left the parent reporting `"sent": 1` and the caller
+learning nothing. The host would have looked like it acted when it had not, which
+is precisely the failure the guard, the verifiers and the whole plausible-but-wrong
+argument exist to prevent, and it sat one layer below all of them.
+
+**What would have caught it at E1:** a refusal round-trip test — a fake worker
+that answers `{"ok": false}` and an assertion that the tool raises with the
+worker's own error. That test now exists; it did not before, because the fake
+worker in the E1 tests only recorded what it was sent and never answered.
+
+The handler now reads one answer per step and raises a `HostUnavailable` carrying
+the worker's error.
 
 The schema finding deserves its own paragraph, because it is the strongest
 argument in this document for running the code where it runs. `host.windows_act`
