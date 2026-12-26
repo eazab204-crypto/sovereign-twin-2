@@ -83,11 +83,33 @@ class PywinautoJobController:
         # refused by construction rather than by convention.
         if self.creation_arguments()["inherit"]:
             raise HostUnavailable("refusing to create an inheritable job object")
-        self._job = win32job.CreateJobObject(None, None)
+        try:
+            self._job = self._create_job(win32job)
+        except TypeError as exc:
+            # pywin32 refuses None where it wants a string, and the refusal is a
+            # bare TypeError that says nothing about the job object. It happened
+            # on the first native run, so it is translated rather than passed on.
+            raise HostUnavailable(
+                "the job object could not be created: pywin32 needs a string name "
+                f"({exc})"
+            ) from exc
         info = win32job.QueryInformationJobObject(self._job, win32job.JobObjectExtendedLimitInformation)
         info["BasicLimitInformation"]["LimitFlags"] = LIMIT_FLAGS
         win32job.SetInformationJobObject(self._job, win32job.JobObjectExtendedLimitInformation, info)
         self.closed = False
+
+    @staticmethod
+    def _create_job(win32job: Any) -> Any:
+        """Create an unnamed job object.
+
+        ``CreateJobObject`` takes an optional name, and pywin32's wrapper requires
+        a *string* for it: passing ``None`` raises
+        ``TypeError('None is not a valid string in this context')`` before any
+        Win32 call happens. The empty string is how an unnamed job is asked for,
+        and unnamed is what the security rule wants - a named job would be
+        reachable by name from another process.
+        """
+        return win32job.CreateJobObject(None, "")
 
     def attach_process_handle(self, process_handle: Any) -> None:
         """Give the controller the process handle the worker was created with."""

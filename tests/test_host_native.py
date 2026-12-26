@@ -202,6 +202,22 @@ def test_list_windows_finds_the_test_app(session, app_process):
 
 
 @needs_windows
+def test_containment_is_established_against_a_real_job_object():
+    """The job object has to exist for real, not only in a fake.
+
+    Containment was green at E1 for weeks and had never run against pywin32. The
+    first native run showed what that hid: CreateJobObject was called with None
+    for the name and pywin32 refused it before any Win32 call happened, so no
+    host test could start a session at all.
+    """
+    jobs = PywinautoJobController()
+    jobs.create()
+    assert jobs._job is not None, "the job object was created"  # noqa: SLF001
+    assert jobs.active_count() == 0, "a fresh job holds no processes"
+    jobs.close()
+
+
+@needs_windows
 def test_a_healthy_window_answers_the_responsiveness_probe(session, app_process):
     """The probe must pass on a window that is plainly alive.
 
@@ -384,7 +400,15 @@ def session_settings():
 # -- N1 to N5: the detector, which only the owner's machine can settle ----
 
 @needs_windows
-def test_win32_detects_injected_input():
+def test_win32_ignores_injected_input():
+    """Injected input must not count as the owner being at the machine.
+
+    This is the property the detector exists for: the agent's own synthetic
+    keystrokes are flagged LLKHF_INJECTED by Windows, and if they counted as
+    activity the agent could revoke or refresh its own grant. The earlier version
+    of this test asserted the opposite - that injected input was reported - which
+    is the behaviour the filter is there to prevent.
+    """
     from sovereign_twin.host.presence import build_presence_adapter
 
     adapter = build_presence_adapter("observer")
@@ -395,12 +419,30 @@ def test_win32_detects_injected_input():
         user32 = ctypes.windll.user32
         user32.keybd_event(0x41, 0, 0, 0)          # 'A' down
         user32.keybd_event(0x41, 0, 2, 0)          # 'A' up
-        deadline = time.time() + 1.0
+        time.sleep(1.5)
+        assert adapter.last_event_at() is None, \
+            "injected input was reported as owner activity"
+        assert adapter.events() == (), adapter.events()
+    finally:
+        adapter.stop()
+
+
+@needs_windows
+@needs_owner
+def test_win32_reports_real_input():
+    """The other half: a key pressed by hand is reported, within a second."""
+    from sovereign_twin.host.presence import build_presence_adapter
+
+    adapter = build_presence_adapter("observer")
+    adapter.start()
+    try:
+        print("Press any key on the keyboard now.")
+        deadline = time.time() + 60
         while time.time() < deadline:
             if adapter.last_event_at() is not None:
                 return
-            time.sleep(0.05)
-        pytest.fail("no input was reported within 1 s of a synthetic keystroke")
+            time.sleep(0.1)
+        pytest.fail("a key pressed by hand was not reported within 60 s")
     finally:
         adapter.stop()
 

@@ -38,6 +38,23 @@ this project that was produced by the host's own suite rather than by a harness.
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
 
+**T5's containment had never run natively.** This is worth stating on its own,
+because it is the pattern a reviewer should see rather than a footnote. The job
+object, the suspended spawn and the confirmed kill were green at E1 for the whole
+build, and the first native run showed that `CreateJobObject` was being called
+with `None` for the job's name, which pywin32 refuses with
+`TypeError('None is not a valid string in this context')` before any Win32 call
+happens. Every host test failed with "containment could not be established". The
+E1 tests stub the controller, so nothing in them could have caught it. It is now
+called with the empty string (which is how an unnamed job is asked for), the
+refusal is translated into a `HostUnavailable` that says what happened, and
+`test_containment_is_established_against_a_real_job_object` runs it against
+pywin32 on Windows.
+
+This is the second E1-green path to fail on first contact tonight: the first was
+the responsiveness probe. Both were found by running the code where it actually
+runs, which is the only thing that could have found them.
+
 **The native suite ran for the first time on Windows and found four real defects.**
 18 tests: 5 passed, 10 failed, 3 skipped. Every failure traced to one of four
 causes, all of them in this project's own code, and each is now fixed with the
@@ -52,6 +69,19 @@ test that would have caught it:
 
 None of the four was papered over: no test was skipped, loosened or deleted to
 get green, and the probe keeps its refusal for a window that really is hung.
+
+**The second native run** was 2 passed, 1 failed, 2 skipped, 14 errors. The 14
+errors were the containment defect above. The failure was
+`test_win32_detects_injected_input`, and it was the test that was wrong: it
+injected input with `keybd_event` and expected the observer to report it, while
+the observer exists to ignore exactly that - injected keystrokes carry
+`LLKHF_INJECTED`, and counting them as owner activity would let the agent revoke
+or refresh its own grant. It is now two tests: `test_win32_ignores_injected_input`
+(injected input is not reported, checked without anyone touching the machine) and
+`test_win32_reports_real_input` (a key pressed by hand is reported, and that one
+needs the owner, so it is marked manual rather than weakened). The plan's N1
+wording assumed injected input would be reported; the filter is the design, and
+the test now proves the filter.
 
 **Before the E2 run, an earlier Windows run failed six assertions.** The owner
 ran the host suite on Windows 10 Pro 22H2 on 26 December 2026: **361 passed, 6
