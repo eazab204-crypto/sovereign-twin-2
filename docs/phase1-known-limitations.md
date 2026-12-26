@@ -90,6 +90,16 @@ provider and mapped from the tool surface, and their mapping is tested at E1. Th
 pywinauto actually performs them against a real control is T9's evidence, and T9
 has not run.
 
+## 7a. The plan's N1 wording contradicts the detector's design
+
+N1 in the plan says a harness injects a keystroke and "the source reports input
+within 1 s". The detector filters injected input on purpose: a synthetic keystroke
+carries `LLKHF_INJECTED`, and if it counted as owner activity the agent could
+revoke or refresh its own grant with its own actions. The tests follow the design,
+not the sentence: injected input is not reported, and real input is. If the plan's
+wording is what the owner meant, the filter is what has to change, and that is a
+design decision rather than a test fix.
+
 ## 8. The activity detector is unproven on a real desktop
 
 The vendored OpenAdapt observer is wired in presence-only, with its licence and
