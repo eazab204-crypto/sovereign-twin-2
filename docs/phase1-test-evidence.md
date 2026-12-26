@@ -83,6 +83,17 @@ needs the owner, so it is marked manual rather than weakened). The plan's N1
 wording assumed injected input would be reported; the filter is the design, and
 the test now proves the filter.
 
+The schema finding deserves its own paragraph, because it is the strongest
+argument in this document for running the code where it runs. `host.windows_act`
+refused a reference that `host.windows_read_tree` had just issued: the schema
+allowed 6 to 12 hex characters and the implementation issues 16. Both sides were
+written by the same hand, both were green at E1, and every E1 test that exercised
+the tool called the handler directly and so never passed an argument through the
+validator. In production the first real action would have failed with
+`arguments failed validation`, and nothing in the suite would have predicted it.
+An interface refusing its own output is not a crash; it is a contract that was
+never checked against itself.
+
 **The sixth native run** was 12 passed, 6 failed, 4 skipped. The tree read returns
 real controls now (Button "OK", Edit "Note"), so the Win32 application and the
 reader both work. Two causes, both fixed:
