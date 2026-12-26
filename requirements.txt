@@ -10,3 +10,12 @@ langgraph==1.2.25
 langgraph-checkpoint-sqlite==3.1.3
 mcp==2.3.0
 playwright==1.66.1
+
+# --- Phase 1 Windows Host Agent (T1). Appended block; no line above changed.
+# Windows-only packages carry an environment marker so `pip install -r
+# requirements-dev.txt` on Linux keeps working exactly as before.
+pywinauto==0.6.9; sys_platform == "win32"
+Pillow==13.0.0
+pywin32==312; sys_platform == "win32"
+comtypes==1.5.1; sys_platform == "win32"
+psutil==7.2.2
