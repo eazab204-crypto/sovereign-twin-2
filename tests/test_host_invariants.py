@@ -25,59 +25,48 @@ from sovereign_twin.store import Database
 
 TESTS_DIR = Path("tests")
 
-#: Invariant -> the tests that measure it. Every name must exist.
+#: Invariant -> the tests that measure it. The names are the canonical inventory
+#: from the Revision 9 plan (section 5.1 invariant table), spelled exactly.
 INVARIANT_TESTS: dict[str, tuple[str, ...]] = {
-    "I1 one request in flight": (
-        "test_dispatch_refuses_a_second_request_while_busy",
+    "I1 one request in flight": ("test_no_second_action_while_busy",),
+    "I2 confirmed dead before continuing": (
+        "test_child_that_ignores_terminate_is_killed",
+        "test_kill_confirmed_before_next_dispatch",
     ),
-    "I2 confirmed termination before continuing": (
-        "test_terminate_job_removes_worker_and_descendant",
-        "test_no_dispatch_while_containment_unverified",
-        "test_no_dispatch_while_termination_unverified",
-    ),
-    "I3 an unknown outcome is never re-executed": (
-        "test_unknown_effect_is_not_retried",
-        "test_unknown_outcome_is_never_re_executed",
-    ),
-    "I4 every abandonment is recorded": (
-        "test_killed_action_leaves_recovery_record",
-    ),
-    "I5 recovery requires evidence": (
-        "test_recovery_requires_evidence",
-    ),
+    "I3 unknown outcome never re-executed": ("test_unknown_effect_is_not_retried",),
+    "I4 every abandonment recorded": ("test_killed_action_leaves_recovery_record",),
+    "I5 recovery needs evidence": ("test_session_requires_resolution_before_idle",),
     "I6 one lease holder": (
-        "test_dispatch_requires_a_lease",
-        "test_dispatch_refuses_a_foreign_lease_holder",
-        "test_only_one_lease_holder_at_a_time",
+        "test_two_tasks_cannot_hold_lease",
+        "test_orphaned_lease_released",
     ),
-    "I7 no dispatch in an unsafe state": (
-        "test_dispatch_refuses_a_second_request_while_busy",
-        "test_no_dispatch_while_containment_unverified",
-    ),
-    "I8 a deadline ends dead or quarantined": (
-        "test_timeout_always_ends_dead_or_quarantined",
-        "test_failed_termination_leaves_session_quarantined",
-    ),
-    "I9 a batch stops on a desktop change": (
-        "test_batch_stops_on_desktop_change",
-        "test_a_batch_is_capped_at_eight_steps",
-    ),
+    "I7 no dispatch in unsafe states": ("test_no_dispatch_in_unsafe_states",),
+    "I8 deadline ends dead or quarantined": ("test_timeout_always_ends_dead_or_quarantined",),
+    "I9 batch stops on desktop change": ("test_batch_stops_on_desktop_change",),
     "I10 no physical action without a live grant": (
-        "test_dispatch_requires_a_live_grant",
-        "test_a_dispatch_without_a_grant_is_refused",
+        "test_no_action_without_grant",
+        "test_inactivity_never_creates_a_grant",
+        "test_only_the_owner_command_writes_availability",
     ),
-    "I11 activity is subtractive only": (
-        "test_every_signal_revokes",
-        "test_activity_never_grants",
+    "I11 activity is subtractive only": ("test_each_signal_revokes", "test_activity_never_grants"),
+    "I12 grant expires; revocation survives a restart": (
+        "test_grant_expires",
+        "test_revocation_survives_restart",
     ),
-    "I12 grant expiry and durable revocation": (
-        "test_expiry_is_evaluated_at_every_dispatch_not_cached",
-        "test_revocation_survives_a_restart",
-    ),
-    "I13 exactly two background exemptions": (
+    "I13 background exemption is exactly two tools": (
         "test_exempt_set_is_exactly_the_two_read_tools",
         "test_every_host_tool_is_classified",
     ),
+}
+
+#: The evidence each invariant owes. E1 is what these tests are; E2 is Windows CI
+#: or a controlled Windows integration run, and nothing in this repository has
+#: produced it yet.
+INVARIANT_EVIDENCE: dict[str, tuple[str, ...]] = {
+    "I1": ("E1", "E2"),
+    "I2": ("E1", "E2"),
+    "I8": ("E1", "E2"),
+    "I9": ("E1", "E2"),
 }
 
 
@@ -92,6 +81,17 @@ def _defined_tests() -> set[str]:
 
 def test_all_thirteen_invariants_are_mapped():
     assert len(INVARIANT_TESTS) == 13
+
+
+def test_each_invariant_has_at_least_one_test():
+    empty = [name for name, tests in INVARIANT_TESTS.items() if not tests]
+    assert empty == []
+
+
+def test_exactly_four_invariants_owe_windows_evidence():
+    assert set(INVARIANT_EVIDENCE) == {"I1", "I2", "I8", "I9"}
+    for name, levels in INVARIANT_EVIDENCE.items():
+        assert levels == ("E1", "E2"), name
 
 
 def test_every_named_invariant_test_exists():
@@ -196,7 +196,7 @@ def test_unknown_outcome_is_never_re_executed(guard):
 
 # -- I5: recovery requires evidence --------------------------------------
 
-def test_recovery_requires_evidence(guard):
+def test_session_requires_resolution_before_idle(guard):
     g, worker, _ = guard
     g.dispatch("op-1", {"action": "click"}, holder="task-1")
     g.jobs.active = 0
@@ -209,15 +209,6 @@ def test_recovery_requires_evidence(guard):
         g.resolve_recovery("   ")           # blank is not evidence
     g.resolve_recovery("the click landed; the receipt was written")
     g.recover(worker=Worker())
-
-
-# -- I6: one lease holder ------------------------------------------------
-
-def test_only_one_lease_holder_at_a_time(guard):
-    g, _, _ = guard
-    with pytest.raises(PolicyDenied):
-        g.acquire_lease("task-2")
-    assert g.lease_holder == "task-1"
 
 
 # -- I9: a batch stops on a desktop change -------------------------------

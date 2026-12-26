@@ -8,6 +8,7 @@ never granted, expired, revoked, revoked after expiry, and a restart in between.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -96,7 +97,7 @@ def test_a_service_cannot_be_built_with_a_nonpositive_ttl(db, clock):
 
 # -- expiry ---------------------------------------------------------------
 
-def test_a_grant_expires_without_being_touched(db, clock):
+def test_grant_expires(db, clock):
     service = _service(db, clock, ttl_s=60)
     service.grant()
     clock.advance(59)
@@ -154,7 +155,7 @@ def test_revoking_before_any_grant_still_leaves_it_dead(db, clock):
         service.require_live()
 
 
-def test_revocation_survives_a_restart(db, clock):
+def test_revocation_survives_restart(db, clock):
     first = _service(db, clock)
     first.grant()
     first.revoke("owner closed the laptop")
@@ -186,7 +187,7 @@ def test_a_new_grant_is_a_new_decision_and_clears_the_revocation(db, clock):
     assert renewed.revoke_reason is None
 
 
-def test_nothing_extends_a_grant_implicitly(db, clock):
+def test_inactivity_never_creates_a_grant(db, clock):
     service = _service(db, clock, ttl_s=30)
     service.grant()
     original = service.status().expires_at
@@ -207,3 +208,16 @@ def test_the_status_is_a_value_not_a_live_view(db, clock):
     # The old value still says what was true when it was read.
     assert status.live is True
     assert service.status().live is False
+
+
+# -- I10: the only writer is the owner's command --------------------------
+
+def test_only_the_owner_command_writes_availability():
+    """Every writer of the availability table is enumerated: the set is one file."""
+    root = Path(__file__).resolve().parents[1] / "src" / "sovereign_twin"
+    writers = {
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if "host_desktop_availability" in path.read_text(encoding="utf-8")
+    }
+    assert writers == {"host/availability.py"}, writers

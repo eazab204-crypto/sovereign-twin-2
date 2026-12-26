@@ -21,6 +21,7 @@ Windows. Nothing in this module imports pywin32.
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol, runtime_checkable
@@ -47,6 +48,7 @@ EXIT_CODE_TIMEOUT = 124
 #: Ledger event types. They are the record the owner reads after the fact.
 EV_SESSION = "host.session"
 EV_LEASE = "host.lease"
+EV_LEASE_ORPHANED = "host.lease.orphaned"
 
 
 @runtime_checkable
@@ -127,6 +129,60 @@ class SessionStore:
 
 
 @dataclass(frozen=True)
+class LeaseRecord:
+    holder: str
+    acquired_at: str
+    owner_pid: int | None
+    heartbeat_at: str | None
+
+
+class LeaseStore:
+    """The durable desktop lease. One row, because there is one desktop.
+
+    The row, not a dictionary, is what enforces a single holder: ``id`` is
+    pinned to 1 by a CHECK constraint, so a second live row cannot exist.
+    """
+
+    def __init__(self, db: Any) -> None:
+        self.db = db
+
+    def load(self) -> LeaseRecord | None:
+        row = self.db.query_one(
+            "SELECT holder, acquired_at, heartbeat_at, owner_pid "
+            "FROM host_desktop_lease WHERE id = 1"
+        )
+        if row is None or not row["holder"]:
+            return None
+        return LeaseRecord(holder=row["holder"], acquired_at=row["acquired_at"] or "",
+                           owner_pid=row["owner_pid"], heartbeat_at=row["heartbeat_at"])
+
+    def save(self, holder: str, *, now: str, owner_pid: int) -> None:
+        with self.db.transaction():
+            self.db.execute(
+                "INSERT INTO host_desktop_lease (id, holder, acquired_at, heartbeat_at, owner_pid) "
+                "VALUES (1, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET holder = excluded.holder, "
+                "acquired_at = excluded.acquired_at, heartbeat_at = excluded.heartbeat_at, "
+                "owner_pid = excluded.owner_pid",
+                (holder, now, now, owner_pid),
+            )
+
+    def heartbeat(self, holder: str, *, now: str) -> None:
+        with self.db.transaction():
+            self.db.execute(
+                "UPDATE host_desktop_lease SET heartbeat_at = ? WHERE id = 1 AND holder = ?",
+                (now, holder),
+            )
+
+    def clear(self) -> None:
+        with self.db.transaction():
+            self.db.execute(
+                "UPDATE host_desktop_lease SET holder = NULL, acquired_at = NULL, "
+                "heartbeat_at = NULL, owner_pid = NULL WHERE id = 1"
+            )
+
+
+@dataclass(frozen=True)
 class TerminationOutcome:
     verified: bool
     state: str
@@ -168,7 +224,10 @@ class WindowsGuard:
         self.verify_timeout_s = verify_timeout_s
         self.verify_poll_s = verify_poll_s
         self._record = store.load()
-        self._lease_holder: str | None = None
+        self.leases = LeaseStore(store.db)
+        lease = self.leases.load()
+        self._lease_holder: str | None = lease.holder if lease else None
+        self._lease_owner_pid: int | None = lease.owner_pid if lease else None
         self._job_open = self._record.containment == CONTAINMENT_JOB
         self._recovery_evidence: str | None = None
 
@@ -206,6 +265,7 @@ class WindowsGuard:
         A session that starts without a verified job is quarantined from the
         start: there is no idle state without containment.
         """
+        self.release_orphan(reason="the session started and the previous holder is gone")
         if self._record.state == QUARANTINED:
             # Quarantine is durable: only a restart of the agent, after the
             # cause is understood, may leave it, and that is a new process
@@ -238,16 +298,37 @@ class WindowsGuard:
             raise ValueError("a lease needs a holder")
         if self._lease_holder is not None and self._lease_holder != holder:
             raise PolicyDenied(f"the desktop lease is held by {self._lease_holder}")
+        self.leases.save(holder, now=self._now(), owner_pid=os.getpid())
         self._lease_holder = holder
+        self._lease_owner_pid = os.getpid()
         self.ledger.append(f"{EV_LEASE}.acquired", payload={"holder": holder})
 
-    def release_lease(self, holder: str) -> None:
+    def release_lease(self, holder: str, *, reason: str | None = None) -> None:
         if self._lease_holder is None:
             return
         if self._lease_holder != holder:
             raise PolicyDenied(f"only {self._lease_holder} may release this lease")
+        self._drop_lease(event=f"{EV_LEASE}.released", holder=holder, reason=reason)
+
+    def release_orphan(self, *, reason: str = "the holding process is gone") -> str | None:
+        """Release a lease left by a process that no longer exists (I6).
+
+        A live holder is never released here; only recovery may take a lease
+        away, and only from a process that is not this one.
+        """
+        if self._lease_holder is None:
+            return None
+        if self._lease_owner_pid == os.getpid():
+            return None
+        holder = self._lease_holder
+        self._drop_lease(event=EV_LEASE_ORPHANED, holder=holder, reason=reason)
+        return holder
+
+    def _drop_lease(self, *, event: str, holder: str, reason: str | None) -> None:
+        self.leases.clear()
         self._lease_holder = None
-        self.ledger.append(f"{EV_LEASE}.released", payload={"holder": holder})
+        self._lease_owner_pid = None
+        self.ledger.append(event, payload={"holder": holder, "reason": reason})
 
     @property
     def lease_holder(self) -> str | None:
@@ -419,6 +500,7 @@ class WindowsGuard:
                 "recovery needs evidence: call resolve_recovery() with what the "
                 "interrupted operation actually did"
             )
+        self.release_orphan(reason="recovery for an orphaned holder")
         if worker is not None:
             self.worker = worker
         try:

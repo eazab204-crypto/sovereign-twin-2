@@ -217,7 +217,7 @@ def test_activity_never_grants(db):
         assert not hasattr(watcher, name), f"the watcher must have no {name}() path"
 
 
-def test_every_signal_revokes(db, availability):
+def test_each_signal_revokes(db, availability):
     signals = [
         SessionSignal(lambda: "session reason"),
         ForegroundSignal(lambda: "foreground reason"),

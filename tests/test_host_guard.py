@@ -9,6 +9,8 @@ kernel behaves this way - is T9's job, and nothing here claims it.
 
 from __future__ import annotations
 
+import os
+import sqlite3
 import sys
 
 import pytest
@@ -340,7 +342,7 @@ def test_failed_termination_leaves_session_quarantined(db, availability, ledger,
     assert ledger.of("host.session.quarantine")
 
 
-def test_no_dispatch_while_termination_unverified(db, availability, ledger, clock):
+def test_kill_confirmed_before_next_dispatch(db, availability, ledger, clock):
     guard, jobs, worker = ready_guard(db, availability, ledger, clock)
     dispatch(guard)
     jobs.active_series = [1]
@@ -422,7 +424,7 @@ def test_dispatch_refuses_a_foreign_lease_holder(db, availability, ledger, clock
     assert worker.sent == []
 
 
-def test_dispatch_requires_a_live_grant(db, availability, ledger, clock):
+def test_no_action_without_grant(db, availability, ledger, clock):
     guard, jobs, worker = ready_guard(db, availability, ledger, clock)
     availability.revoke("the owner locked the screen")
     with pytest.raises(PolicyDenied):
@@ -430,7 +432,7 @@ def test_dispatch_requires_a_live_grant(db, availability, ledger, clock):
     assert worker.sent == []
 
 
-def test_dispatch_refuses_a_second_request_while_busy(db, availability, ledger, clock):
+def test_no_second_action_while_busy(db, availability, ledger, clock):
     guard, jobs, worker = ready_guard(db, availability, ledger, clock)
     dispatch(guard, "op-1")
     with pytest.raises(DesktopSuspect):
@@ -523,3 +525,61 @@ def test_a_suspended_spawn_refuses_off_windows():
 
     with pytest.raises(HostUnavailable):
         PywinautoProcessLauncher().spawn(["notepad.exe"])
+
+
+# -- I6: one lease holder, and the orphan ---------------------------------
+
+def test_two_tasks_cannot_hold_lease(db, availability, ledger, clock):
+    guard = ready_guard(db, availability, ledger, clock)[0]
+    row = db.query_one("SELECT holder, owner_pid FROM host_desktop_lease WHERE id = 1")
+    assert row["holder"] == "task-1"
+    assert row["owner_pid"] == os.getpid()
+    with pytest.raises(PolicyDenied):
+        guard.acquire_lease("task-2")
+    # The row is the constraint: id is pinned to 1, so a second live lease
+    # cannot be written at all.
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute(
+            "INSERT INTO host_desktop_lease (id, holder, acquired_at, heartbeat_at) "
+            "VALUES (2, 'task-2', 'x', 'x')"
+        )
+    assert guard.lease_holder == "task-1"
+
+
+def test_orphaned_lease_released(db, availability, ledger, clock):
+    first = ready_guard(db, availability, ledger, clock)[0]
+    assert first.lease_holder == "task-1"
+    # The process that held the lease is gone: the same row, another pid.
+    first.leases.save("task-1", now="2026-12-26T20:00:00+00:00", owner_pid=os.getpid() + 1)
+
+    fresh = WindowsGuard(store=SessionStore(db), availability=availability,
+                         jobs=FakeJobs(), ledger=ledger, clock=clock, sleep=clock.sleep,
+                         now=lambda: "2026-12-26T20:00:00+00:00")
+    assert fresh.lease_holder == "task-1", "the lease survives a restart"
+    fresh.start(worker=FakeWorker())          # recovery releases the orphan
+    assert fresh.lease_holder is None
+    assert "host.lease.orphaned" in ledger.types()
+    assert db.query_one("SELECT holder FROM host_desktop_lease WHERE id = 1")["holder"] is None
+    fresh.acquire_lease("task-2")
+    assert fresh.lease_holder == "task-2"
+
+
+# -- I7: no dispatch in an unsafe state -----------------------------------
+
+@pytest.mark.parametrize("state", [SUSPECT, RECOVERING, QUARANTINED])
+def test_no_dispatch_in_unsafe_states(db, availability, ledger, clock, state):
+    guard, jobs, worker = ready_guard(db, availability, ledger, clock)
+    guard._transition(state)
+    with pytest.raises(DesktopSuspect):
+        dispatch(guard)
+    assert worker.sent == []
+
+
+def test_no_second_action_while_suspect(db, availability, ledger, clock):
+    guard, jobs, worker = ready_guard(db, availability, ledger, clock)
+    dispatch(guard)
+    guard.on_deadline("op-1")
+    assert guard.state in (RECOVERING, QUARANTINED)
+    with pytest.raises(DesktopSuspect):
+        dispatch(guard, "op-2")
+    assert len(worker.sent) == 1
