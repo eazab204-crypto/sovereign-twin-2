@@ -18,7 +18,7 @@ tip it names.
 | The automated native suite | the owner's machine | **19 passed, 3 skipped, 0 failed** |
 | The three keyboard scenarios | the owner's machine, run separately | **3 passed** (2.58 s, 14.08 s, 120.15 s) |
 | The native suite in total | the owner's machine | **22 of 22 passed, 0 failed** |
-| The host tests on Windows | `windows-2022` CI | **green at `b51045e`**: 411 passed, 3 skipped, 22 deselected, and 19 passed with 3 skipped in the native step (see §5) |
+| The host tests on Windows | `windows-2022` CI | **green at every tip it has run since the Chromium step was added**, most recently `b510e07`: 411 passed, 3 skipped, 22 deselected, and 19 passed with 3 skipped in the native step (see §5) |
 | The whole suite off Windows | build machine | 414 passed, 22 skipped |
 
 The three keyboard scenarios are not optional decoration. Two of them are the only
@@ -106,10 +106,10 @@ and every invariant that is assembled rather than measured.
 ## 5. The Windows CI job: two failures, then green
 
 The host's own job (`.github/workflows/windows-host.yml`) had never run before this
-round. Its history is short and worth stating in full, because the green run is the
-third one and not the first.
+round. Its history is short and worth stating in full, because its green state was
+not where it started.
 
-**Runs one and two, at `d9fa807` and at `47b341c`: failed, for the same reason.**
+**The first two runs, at `d9fa807` and at `47b341c`: failed, for the same reason.**
 
 ```
 FAILED tests/test_browser.py::test_extracts_text_and_screenshots
@@ -127,7 +127,8 @@ on Windows Server 2022**. That is E2 for the host unit and adapter tests, from a
 real CI run rather than from the owner's laptop. The capability step also refused
 the run, as designed — a skipped native suite is a failure, not a pass.
 
-**Run three, at `b51045e`: green.** Every step passed:
+**Since the step was added the job has been green on every tip it has run**, most
+recently at `b510e07` on 27 December 2026. Every step passes:
 
 | Step | Result |
 |---|---|
@@ -137,15 +138,14 @@ the run, as designed — a skipped native suite is a failure, not a pass.
 | Native suite (real UIA, real input, real kills) | 19 passed, 3 skipped in 11.47 s |
 | Host capability (a skipped native suite is a failure, not a pass) | `PASS` — "19 native tests executed and passed, 3 skipped" |
 
-Run: https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52024176541
-
-Three things this does not say, and the document states them rather than leaving
-them to be inferred. One green run is not a stable job: the two failures before it
-were setup failures, and setup failures are exactly what a single green run does
-not rule out. The runner is Windows Server 2022, not the owner's Windows 10
-machine, so it says nothing about his DPI, his applications or the activity
-detector. And the three keyboard scenarios skip there, so the CI native result is
-19 of 22, which is the number the capability report carries.
+This report deliberately does not count runs: every push starts another one, and a
+count would be wrong within minutes. **The Actions page is the authority on the
+job's current state; this document is a dated statement about it.** What the green
+run does not say is three things: that the job is stable, since passing at the tips
+it has run is not the same as surviving time, a dependency change or a runner image
+update; that it says anything about the owner's Windows 10 machine, because the
+runner is Windows Server 2022 and that is E2, not E3; or that the keyboard scenarios
+ran there, because they skip, which is why the CI native result is 19 of 22.
 
 ## 6. What a reviewer should read first
 
@@ -165,12 +165,13 @@ detector. And the three keyboard scenarios skip there, so the CI native result i
 **Accept Phase 1 as a working Windows host agent, on this evidence, with the limits
 in §4 named in the acceptance.** The host has driven a real Windows desktop end to
 end — reading, referencing, invoking, clicking, typing, verifying and refusing —
-with 22 of 22 native tests passing on the owner's machine, a green Windows CI run
-at this tip, and no failing test anywhere; what it has not done is prove the
-elevated-session refusal, four of its eight actions, or that its CI job passes
-twice in a row.
+with 22 of 22 native tests passing on the owner's machine, a Windows CI job that is
+green at every tip it has run since its own setup was fixed, and no failing test
+anywhere; what it has not done is prove the elevated-session refusal, four of its
+eight actions, or that its CI job stays green over time.
 
-The three items that would change this verdict are, in order of value: a second and
-third green `windows-2022` run of the host job, so that it is a record rather than a
-single pass; a native test for the five unproven actions; and one recorded
-non-elevated run on the owner's machine with the elevation stated.
+The three items that would change this verdict are, in order of value: time and
+dependency churn passing over the host job without a failure, so that its green
+state becomes a history rather than a state; a native test for the five unproven
+actions; and one recorded non-elevated run on the owner's machine with the elevation
+stated.

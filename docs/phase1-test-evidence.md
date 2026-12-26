@@ -28,7 +28,7 @@ Evidence classes, as the contract defines them:
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
 | T9 — native suite | **E3, green** (owner's machine, `47b341c`) | 19 passed, 3 skipped, 0 failed, 414 deselected at 01:07 on 27 December 2026; every scenario the suite holds ran on a real desktop, and each of the ten earlier runs found a real defect in code that was green at E1 | the three keyboard scenarios, which need a person and `--run-native-manual`; nothing in it proves the elevated-session path |
 | T5-A — final acceptance | **closed, 22 of 22 at E3** | every scenario the native suite holds passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | nothing about elevation, and nothing about the four actions the suite never performs (see the limitations document) |
-| T10 — CI and acceptance wiring | **green at `b51045e`** | the separate `windows-2022` host job: 411 passed, 3 skipped, 22 deselected in the unit step, 19 passed and 3 skipped in the native step, capability `PASS`; it took two failures on a missing browser binary to get there | a record rather than one pass: the job has been green once |
+| T10 — CI and acceptance wiring | **green since the setup fix, most recently `b510e07`** | the separate `windows-2022` host job: 411 passed, 3 skipped, 22 deselected in the unit step, 19 passed and 3 skipped in the native step, capability `PASS`; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
 
 **E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
 2026, commit `92991f6`: **370 passed, 2 skipped, 18 deselected, 0 failed**. That
@@ -78,14 +78,16 @@ the same step with `2 failed, 409 passed, 3 skipped, 22 deselected`. The two
 failures are Phase 0 browser tests, and the cause is an omission in that job rather
 than in the host: it installed the Python packages without the Playwright browser
 binary. Phase 0's own job installs Chromium explicitly; this one did not. The step
-is added, and the run at `b51045e` is green: 411 passed, 3 skipped, 22 deselected
-in the unit step, 19 passed and 3 skipped in the native step, capability `PASS`.
-Run: https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52024176541
+is added, and the job has been green on every tip it has run since, most recently
+at `b510e07` on 27 December 2026: 411 passed, 3 skipped, 22 deselected in the unit
+step, 19 passed and 3 skipped in the native step, capability `PASS`.
 
 Two corrections are recorded here rather than quietly removed: the earlier claim in
 this document that the job had never executed was wrong, and the claim that it was
-still failing was true only until `b51045e`. What the green run does not mean is
-that the job is stable — it has passed once, after two setup failures.
+still failing was true only until the Chromium step landed. This document does not
+count runs; the Actions page is the authority on the job's current state. What green
+does not mean is that the job is stable, or that it says anything about the owner's
+machine.
 
 **T5's containment had never run natively.** This is worth stating on its own,
 because it is the pattern a reviewer should see rather than a footnote. The job

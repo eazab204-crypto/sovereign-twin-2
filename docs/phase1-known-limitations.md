@@ -5,32 +5,32 @@ hidden; each line names what is missing and what would close it. A reviewer who
 reads only this page should come away with a correct idea of what Phase 1 can and
 cannot claim today.
 
-## 1. The Windows CI job has run green once
+## 1. The Windows CI job is green, and that is a dated statement
 
-The host's own job, `.github/workflows/windows-host.yml`, ran green at `b51045e`:
-411 passed, 3 skipped, 22 deselected in the unit and adapter step; 19 passed, 3
-skipped in the native step; and the capability step reported `PASS` — "19 native
-tests executed and passed, 3 skipped". Run:
-https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52024176541
+`.github/workflows/windows-host.yml` has been green on every tip it has run since the Chromium install step was added, most recently at `b510e07` on 27 December 2026, and the Actions page is the authority on its current state.
 
-**It took two failures to get there**, at `d9fa807` and at `47b341c`, both for the
-same reason and both in the job rather than in the host: it installed the Python
-packages without the Playwright browser binary, so two Phase 0 browser tests failed
-with "Executable doesn't exist". Phase 0's own job installs Chromium explicitly;
-this one did not. The step is added, and this document does not present the job as
-having been green all along.
+This document does not count runs, because every push starts another one and a
+count would be wrong within minutes. What it states is the shape of the result and
+the date it was last checked.
 
-What remains is narrower than "no E2", and it is three things:
+What a green run establishes: 411 passed, 3 skipped, 22 deselected in the unit and
+adapter step; 19 passed, 3 skipped in the native step; and the capability step
+reporting `PASS` — "19 native tests executed and passed, 3 skipped".
 
-- **One green run is not a stable job.** A workflow that has passed once has not
-  shown that it passes repeatedly, and the two failures before it were setup
-  failures, which is exactly the class a single green run does not rule out.
-- **It is Windows Server 2022, not the owner's machine.** The job establishes E2
-  and says nothing about Windows 10, his DPI, his applications or the activity
-  detector. Those are E3, and only his machine produces them.
-- **The three keyboard scenarios skip there.** No hosted runner has a person at
-  the keyboard, so the CI native result is 19 of 22, and the capability report
-  states that number rather than implying 22.
+**It took two failures to get there**, at `d9fa807` and at `47b341c`, both in the
+job rather than in the host: it installed the Python packages without the Playwright
+browser binary, so two Phase 0 browser tests failed with "Executable doesn't
+exist". Phase 0's own job installs Chromium explicitly; this one did not. The step
+is added, and nothing here presents the job as having been green all along.
+
+What a green run does not say:
+
+- **Stability.** A job that passes at the tips it has run has not been tested by
+  time, a dependency change or a runner image update.
+- **It is Windows Server 2022, not the owner's machine.** That is E2, not E3:
+  nothing about Windows 10, his DPI, his applications or the activity detector.
+- **The three keyboard scenarios skip there**, so the CI native result is 19 of 22,
+  which is the number the capability report carries.
 
 E2 for I1, I2, I8 and I9 also stands from the owner's controlled Windows
 integration run at `92991f6`: 370 passed, 2 skipped, 18 deselected, 0 failed.

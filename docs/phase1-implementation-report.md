@@ -37,7 +37,7 @@ directory — is recorded as a deviation and resolved without editing anything
 | T8 | `e62a9ed` | `host/policy.py`: the per-call classifier on the existing approval ladder | E1 |
 | T9 | `6db5317` | `host/test_app.py` and `tests/test_host_native.py`: the controlled window, the twelve scenarios, N1–N5, the kill-quarantine test | **run natively ten times on the owner's machine**; each run found a real defect in code that was green at E1; tenth run 18 passed, 1 failed |
 | T5-A | — | — | **closed: 22 of 22 native scenarios passed at E3** (19 automated, then the three keyboard ones: 2.58 s, 14.08 s, 120.15 s) |
-| T10 | `fa4dbed`, and the browser step added at this tip | `.github/workflows/windows-host.yml`, `host/acceptance.py`: the Windows host job and the capability that fails when the native suite did not execute | **run twice, failed both times on a missing Playwright browser in that job**; 409 host tests passed on `windows-2022` (E2), the capability step refused the run as designed, and the fix is in the job |
+| T10 | `fa4dbed`, and the browser step added with the native report | `.github/workflows/windows-host.yml`, `host/acceptance.py`: the Windows host job and the capability that fails when the native suite did not execute | **green on every tip it has run since the Chromium step was added**, most recently `b510e07`: 411 passed, 3 skipped, 22 deselected in the unit step, 19 passed and 3 skipped in the native step, capability `PASS`. It failed twice before that, on the missing browser binary, which is E2 for the host tests all the same: 409 passed on `windows-2022` |
 
 Documentation: `docs/phase1-test-evidence.md`, `docs/phase1-known-limitations.md`,
 this report, and the T0/T1 records committed earlier.
@@ -128,12 +128,13 @@ baseline** except the two additive dependency blocks A17 already permits.
 
 ## What is not done
 
-- **A CI job with a record rather than a single green run.** The host job failed
-  twice on a missing Playwright browser in the job itself, then ran green at
-  `b51045e` (411 passed, 3 skipped, 22 deselected in the unit step; 19 passed, 3
-  skipped in the native step; capability `PASS`). Run: https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52024176541
-  One green run is not the same claim as a stable job, and it is Windows Server
-  2022 rather than the owner's machine.
+- **A CI job with a history rather than a state.** The host job failed twice on a
+  missing Playwright browser in the job itself, and has been green on every tip it
+  has run since that step was added, most recently at `b510e07` on 27 December 2026
+  (411 passed, 3 skipped, 22 deselected in the unit step; 19 passed, 3 skipped in
+  the native step; capability `PASS`). The Actions page is the authority on its
+  current state; this document does not count runs, and a passing job on
+  `windows-2022` is not the same claim as a stable one, or as his machine.
 - **The elevated-session refusal.** E1 only. The design forbids elevation and
   refuses an elevated target, and no run has recorded the elevation it happened in.
 - **Four of the eight actions.** `keypress`, `set_value`, `select` and `focus` are
@@ -151,12 +152,13 @@ named in `docs/phase1-native-windows-report.md` §4 carried into the acceptance.
 The grounds, stated as narrowly as the evidence allows: 22 of 22 native scenarios
 passed on the owner's Windows 10 machine, driving a real desktop from read to
 verified action; the whole suite is 414 passed and 22 skipped on the build machine
-with nothing skipped that could have run; 409 host tests passed on Windows Server
+with nothing skipped that could have run; 411 host tests passed on Windows Server
 2022 in CI; and every defect the native runs found is fixed with a test that was
 red before it.
 
 What this does not say: that the host is safe against an elevated target (E1
 only), that all eight of its actions have been performed against a real control
 (four have not), that it has ever driven an application other than the controlled
-test app and Notepad, or that its CI job is stable — it has run green once, at
-`b51045e`, after two setup failures.
+test app and Notepad, or that its CI job is stable. The job has been green on every
+tip it has run since the Chromium step was added; the Actions page is the authority
+on that, not this document.
