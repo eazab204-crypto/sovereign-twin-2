@@ -1,104 +1,101 @@
-# Phase 1 implementation report
+# Phase 1 — Implementation Report
 
-**Project:** Sovereign Twin 2.0
-**Phase:** Phase 1 - Windows Host Agent
-**Branch:** `phase-0-reuse-first`, baseline commit `7e924d7` (tree `7feae0c`, identical to `main` at `816f1f9`)
-**Contract:** Phase 1 Full Implementation Execution Contract, Revision 9
-**Status:** T0 harness delivered and waiting on the owner's machine; T1 complete; T2 harness delivered and waiting on the owner's machine. T3 not started, because the contract forbids starting it before T2 passes.
+Branch `phase-0-reuse-first`, 26 commits from the Phase 0 baseline `7e924d7`.
+Every commit is authored as the owner; nothing is authored as an agent.
 
-This report is updated at every task boundary. Every claim below names its evidence; anything not run is marked NOT RUN rather than left implied.
+This report says what was built, at which evidence class, and what was not built.
+It is deliberately boring about claims: where a thing has not run, it says so.
 
----
+## The shape of the work
 
-## 1. Task status
+```
+T0 probe -> T1 settings -> T2 smoke (E3, owner) -> T3 seam -> T4 refs
+      -> T5 worker/guard/availability/activity -> T5-I gate
+      -> T6 five tools + entry point -> T7 verifiers -> T8 classifier
+      -> T9 native suite -> T5-A (open) -> T10 CI
+```
 
-| Task | Status | Evidence |
-|---|---|---|
-| T0 - Playwright Windows 10 measurement | **PASS at E3, capability `OPERATIONAL`** | the owner's run on 26 December 2026, 22:00 EET; `docs/phase1-test-evidence.md` section 2.1 |
-| T1 - Dependencies and configuration | **PASS** | commit `86ff345`; `docs/phase1-test-evidence.md` |
-| T2 - Native pywinauto smoke test | **PASS at E3, five of five** | the owner's run on 26 December 2026, 22:06 EET; `docs/phase1-test-evidence.md` section 3.1 |
-| T3 to T10, T5-A | **NOT STARTED** | blocked by the T2 gate |
+Phase 0 is untouched. The host is a package under `src/sovereign_twin/host/`
+with its own entry point, its own schema directory and its own settings class.
+The one place where the host could have reached into Phase 0 — the migration
+directory — is recorded as a deviation and resolved without editing anything
+(see the limitations document).
 
-## 2. Files added
+## Task by task
 
-| Path | Task | What it is |
-|---|---|---|
-| `src/sovereign_twin/host/__init__.py` | T1 | The host package. Imports nothing Windows-only. |
-| `src/sovereign_twin/host/config.py` | T1 | Frozen `HostSettings`, `from_env`, `redacted`. |
-| `src/sovereign_twin/host/.env.example` | T1 | The four host variables, documented. |
-| `tests/test_host_config.py` | T1 | 27 tests. |
-| `scripts/phase1/t0_playwright_probe.py` | T0 | The T0 measurement harness. |
-| `scripts/phase1/t2_pywinauto_smoke.py` | T2 | The T2 gate harness. |
+| Task | Commit | What it added | Evidence |
+|---|---|---|---|
+| T0 | `92c83f9` | `scripts/phase1/t0_playwright_probe.py`: ten steps that measure the inherited Playwright risk on his machine | E1 + **E3** (`b6b0663`) |
+| T1 | `a9c3cc5` | `host/config.py`: settings off by default; the five approved pins with `sys_platform=="win32"` markers; licence rows; 18 tests | E1 |
+| T2 | `a248de7`, `4b4d751` | `scripts/phase1/t2_pywinauto_smoke.py`: win32/uia enumeration, typing, a hung child killed and confirmed dead | E1 + **E3** (`1bfb21f`) |
+| T3 | `a85af5a` | `host/windows_backend.py`, `host/errors.py`: the six-method provider seam, the error taxonomy, the read path, refusal off Windows | E1 |
+| T4 | `941c432` | `host/windows_refs.py`: refs as hashes of the element, staleness refused before input, refs scoped to a task | E1 |
+| T5 | `e49d991` … `02fe755` | availability grant, host schema, guard and job controller, the eighteen containment tests, worker protocol, presence-only activity, suspended spawn | E1 |
+| T5-I | `8a5a2ad`, `8468ea9`, `da1dba2` | the closed exempt set, the durable lease row, the canonical test names, and the assembly that maps all thirteen invariants to the tests that measure them | E1 |
+| T6 | `e29d826` | `host/windows_tools.py`, `host/cli.py`, `host/__main__.py`: five ToolSpecs, the separate entry point, `admit()` so act and launch share one gate | E1 |
+| T7 | `5b9ffce` | five verifiers, the `effect: "unknown"` shape, the baseline comparison, the pre-action screenshot | E1 |
+| T8 | `e62a9ed` | `host/policy.py`: the per-call classifier on the existing approval ladder | E1 |
+| T9 | `6db5317` | `host/test_app.py` and `tests/test_host_native.py`: the controlled window, the twelve scenarios, N1–N5, the kill-quarantine test | **written, not run** |
+| T5-A | — | — | **blocked on E3** |
+| T10 | `fa4dbed` | `.github/workflows/windows-host.yml`, `host/acceptance.py`: the Windows host job and the capability that fails when the native suite did not execute | written, not run |
 
-## 3. Files modified
+Documentation: `docs/phase1-test-evidence.md`, `docs/phase1-known-limitations.md`,
+this report, and the T0/T1 records committed earlier.
 
-Three, all additive. The diff against `7e924d7` is 37 added lines and no removed or changed line.
+## What the design asked for, and what was done
 
-| Path | Change | Why it is inside A17 |
-|---|---|---|
-| `pyproject.toml` | one new `host` optional-dependency group | A17 permits exactly one additive host group |
-| `requirements.txt` | one appended block of five pins | A17 permits exactly one additive block |
-| `docs/dependency-license-register.md` | five rows plus a section header | A17 permits additive rows in the documentation registers |
+**The Runtime stays the sole authority.** Every host action is a registered
+ToolSpec, so it passes the same `PolicyEngine`, the same `ToolExecutor`, the same
+approval ladder and the same ledger as every Phase 0 tool. The host adds a
+classifier in front of the engine by subclassing it; it does not add a second
+decision path.
 
-**Nothing else under `src/sovereign_twin/`, `tests/`, `.env.example`, `config/` or `.github/` changed.** Verified with `git diff --name-only 7e924d7 -- src/sovereign_twin tests .env.example config .github` excluding the new `host/` directory: empty output.
+**One desktop, one action at a time.** The guard holds at most one outstanding
+request, refuses rather than queues, terminates the whole job on a deadline, and
+will not leave `suspect` until the child is confirmed dead. Recovery requires
+recorded evidence; quarantine is durable.
 
-## 4. Reused components
+**The owner's desktop is lent, not taken.** The availability grant is a row, not a
+flag in memory; the only writer is the owner command; expiry is evaluated at every
+dispatch; activity can revoke and never grant; exactly two read tools are exempt.
+The lease is a row too, with the holding pid recorded, so a lease left by a dead
+process is released by recovery as a ledger event instead of blocking the desktop
+forever.
 
-| Component | Used for | Where |
-|---|---|---|
-| Phase 0 `Settings` and `ConfigurationError` | the host settings reuse the same error taxonomy and the same environment idiom, without editing either | `host/config.py` |
-| Phase 0 `pyproject.toml` and `requirements.txt` structure | the pins land in the two approved manifests | both manifests |
-| Playwright 1.66.1 (already a Phase 0 dependency) | T0 measures the existing integration, and the probe drives the same library the runtime uses | `t0_playwright_probe.py` |
+**A successful call is not a verified outcome.** Each tool has a verifier that
+asks the desktop, not the provider. An action that leaves the desktop unchanged is
+`effect_unknown`, fails verification, and is never retried. A post-condition that
+was already true proves nothing, and the handler records the baseline so the
+verifier can say so.
 
-Nothing was vendored, wrapped or replaced at T1. No upstream code was copied into the repository.
+**Nothing new was pulled in.** The five approved pins only, all Windows-only in
+the metadata. The vendored OpenAdapt observer is presence-only, carries its
+upstream licence and a NOTICE, and is used through a narrow adapter; the
+hand-written detector remains the fallback.
 
-## 5. Custom code, and why it was necessary
+## Deviations, all recorded
 
-| Code | Why it could not be reused |
-|---|---|
-| `HostSettings` | A17 forbids editing Phase 0 `Settings`, so the host needs its own frozen dataclass. It is 120 lines, of which the validation is the part that matters. |
-| The two harnesses | No upstream component answers "does this work on this machine". Both are measurement and evidence tools, not product code. |
+1. The host migration lives at `host/migrations/0001_host_session.sql`, not at the
+   plan's `migrations/0002_host_session.sql`, because Phase 0's own migration test
+   pins the applied list to `["0001_initial"]`.
+2. The test app is reached at `python -m sovereign_twin.host.test_app`, not
+   `python -m sovereign_twin host-test-app`, because the latter needs a Phase 0
+   `cli.py` edit.
+3. The T8 classifier lives in `host/policy.py` rather than `host/windows_tools.py`,
+   because the decision belongs to the policy engine.
+4. T10's gate registration cannot be done without editing a protected Phase 0
+   file; the host produces its own gate-shaped report instead, and the decision is
+   open with the owner.
+5. `close_window` needs an approval for every window, not only document windows.
 
-## 6. Security decisions made at T1
+## What is not done
 
-1. **Off by default.** `ST_HOST_ENABLED` defaults to false, and an empty value means unset, not true.
-2. **Unknown values are rejected, not defaulted.** A typo in `ST_HOST_PRESENCE_SOURCE` raises `ConfigurationError` rather than silently choosing which activity detector runs.
-3. **An unusable verification window is rejected.** A non-positive timeout, a non-positive poll, or a poll at or above the timeout all raise. A zero window would quarantine on every timeout and look like a containment bug.
-4. **No secret is added, and `redacted()` says so.** Any secret added later must appear there as a boolean, never as a value.
-5. **The Linux install path is preserved.** The three Windows-only pins carry `sys_platform == "win32"` markers in both manifests, so `pip install -r requirements-dev.txt` on Linux behaves exactly as it did before T1. Without the markers, A17's protection of Phase 0 would be defeated by a broken install rather than by an edit.
-
-## 7. Tests executed
-
-| Command | Environment | Result |
-|---|---|---|
-| `python -m pytest tests -q` | Linux, Python 3.12.16, clean venv, no Windows package installed | **109 passed, 0 failed** in 12.58 s |
-| `python -m pytest tests/test_host_config.py -q` | same | 27 passed |
-| `python scripts/phase1/t0_playwright_probe.py` | same, Chromium 161.0.8219.4 | ten steps PASS, `CAPABILITY: OPERATIONAL`. **This is harness validation at E1, not an E3 measurement, and it is not a Windows 10 claim.** |
-| `python scripts/phase1/t2_pywinauto_smoke.py` | same | five FAIL with `ModuleNotFoundError: No module named 'pywinauto'`, `VERDICT: FAIL`. Expected without Windows: it proves the harness degrades honestly rather than crashing. |
-
-## 8. Tests not executed
-
-| Test | Why | What closes it |
-|---|---|---|
-| The Phase 0 suite on Windows | needs the owner's machine | his run of `python -m pytest tests -q` |
-| Everything from T3 onward | blocked by the T2 gate, by the contract's own rule | T2 PASS |
-
-## 9. Known limitations
-
-1. **T1 cannot be verified as a Windows install from here.** The five pins resolve on PyPI and carry Windows wheels (pywin32 and Pillow) or are pure Python (pywinauto, comtypes), but that is metadata, not evidence that they install and import on his machine. T2's first check is exactly that evidence.
-2. **The host extras installed cleanly on Windows** (pywinauto 0.6.9, pywin32 312, comtypes 1.5.1, psutil 7.2.2, Pillow 13.0.0), proven by T2's first check.
-3. **T2 ran in an elevated session.** That is a stated limit: it does not establish behaviour in a non-elevated session, and the Host Agent is designed not to need elevation.
-4. **T0 is measured, and it passed:** every one of its ten steps on his Windows 10 build 19045, with the capability recorded as `OPERATIONAL`. That is a statement about practical compatibility on his machine, not about Playwright's official Windows 10 support, which the probe cannot establish.
-
-## 10. Evidence references
-
-| Evidence | Path or identifier |
-|---|---|
-| Baseline commit | `7e924d7` (tree `7feae0c`) |
-| T0 harness commit | `06330ca` |
-| T1 commit | `86ff345` |
-| T2 harness commit | `6e84d7e` |
-| Test evidence | `docs/phase1-test-evidence.md` |
-| Boundary verification | section 3 above, command recorded |
-| T0 artifact | `artifacts\t0\t0-evidence.json` on his machine; the pasted block is recorded in `docs/phase1-test-evidence.md` section 2.1 |
-| T2 artifact, when he runs it | `artifacts/t2/t2-evidence.json` |
+- **E2** for I1, I2, I8, I9. The workflow exists; it has not run.
+- **T9's native run** and therefore **T5-A**. The suite is written; it has not run.
+- The **suspended piped spawn**. Refused with a reason rather than half-built.
+- `docs/phase1-native-windows-report.md`, which by definition cannot be written
+  before the native run happens.
+- The release recommendation. It cannot be made honestly yet: the contract's own
+  gate requires native evidence that does not exist. The honest current state is
+  **NOT ACCEPTED — pending E2 and E3**, not because anything failed, but because
+  the evidence the contract requires has not been produced.

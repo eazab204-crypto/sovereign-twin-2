@@ -1,0 +1,111 @@
+# Phase 1 — Known Limitations
+
+Everything below is a real limit, stated as it is. None of it is a defect being
+hidden; each line names what is missing and what would close it. A reviewer who
+reads only this page should come away with a correct idea of what Phase 1 can and
+cannot claim today.
+
+## 1. No E2 evidence exists
+
+The contract requires E2 — Windows CI or a controlled Windows integration run —
+for I1, I2, I8 and I9. Nothing in this repository has produced it.
+
+- **What is missing:** a run of the host tests on `windows-2022`.
+- **What would close it:** the new `.github/workflows/windows-host.yml` job, once
+  it has run and its log is recorded. It is written, not run.
+- **Why it cannot be faked:** the job object, the suspended spawn and the
+  confirmed kill are Windows-only; Linux cannot produce that evidence and no
+  amount of fakes turns E1 into E2.
+
+## 2. T9 has not run, so T5-A is open
+
+`tests/test_host_native.py` exists, collects 18 tests, and has never executed
+anywhere. The first native run should be expected to need corrections: the
+accessibility names the controlled test app exposes through UIA are the one thing
+that could not be checked from here.
+
+T5-A requires N1 to N5 recorded at E3 on the owner's machine. Until that happens,
+Phase 1 is not accepted, and no document here says otherwise.
+
+## 3. The suspended piped spawn is refused, not built
+
+`host/worker_process.py` can attach to a child that already has pipes, and the
+tests prove the line protocol, the deadline and the dead-child path against a real
+process. It cannot start that child suspended: `CreateProcess` needs inheritable
+pipe handles passed at creation, and `subprocess.Popen` exposes no thread handle
+to resume, so it cannot stand in.
+
+`spawn_suspended` therefore raises `HostUnavailable` with that reason. The
+consequence is precise: the native suite proves the protocol, the guard and the
+kill path, but **not** the suspension ordering. That ordering remains E1 evidence
+from T5 (the launcher's flags and the assignment order are unit-tested).
+
+## 4. The host migration lives in a different directory than the plan says
+
+The plan puts the host schema at `src/sovereign_twin/migrations/0002_host_session.sql`.
+Phase 0's `migrations.py` globs that directory, and Phase 0's own test
+`test_migrations_apply_once_and_detect_edits` asserts that the applied list is
+exactly `["0001_initial"]`. Adding a file there fails a Phase 0 test that A17
+forbids editing.
+
+So the host owns its schema at `src/sovereign_twin/host/migrations/`, applied by
+its own runner, only when the host is enabled. Same additive effect, no Phase 0
+file touched.
+
+**Consequence worth stating:** `host/migrations` is not in the package data, and
+A17 allows exactly one `pyproject.toml` change (the dependency group). A wheel
+built from this tree would not carry the host migrations. Running from the source
+tree is unaffected; a packaged install would need one more permitted change.
+
+## 5. The test application's entry point differs from the plan
+
+The plan says `python -m sovereign_twin host-test-app`. That subcommand would
+have to be added to the Phase 0 `cli.py`, which A17 forbids. The application is at
+`python -m sovereign_twin.host.test_app` instead. Same program, same window.
+
+## 6. T10 cannot register its capability in the Phase 0 gate
+
+The plan's T10 lists `src/sovereign_twin/acceptance/scenario.py` and
+`acceptance/gate.py`. Both are Phase 0 files under A17's byte-identical rule, so
+the `windows_host_agent` capability cannot be added to the gate's list without
+violating the contract.
+
+What exists instead: `src/sovereign_twin/host/acceptance.py` produces a
+gate-shaped report for that capability and fails when the native suite did not
+execute. The open decision — authorize a narrow additive edit, or read the host
+report beside the Phase 0 gate — belongs to the owner.
+
+## 7. Five provider actions are written but natively unproven
+
+`invoke`, `set_value`, `select`, `focus` and `close_window` are implemented in the
+provider and mapped from the tool surface, and their mapping is tested at E1. That
+pywinauto actually performs them against a real control is T9's evidence, and T9
+has not run.
+
+## 8. The activity detector is unproven on a real desktop
+
+The vendored OpenAdapt observer is wired in presence-only, with its licence and
+notice, and the hand-written detector is the fallback. Neither has been measured
+against a real desktop here. N1 to N5 are the only tests that can settle it, and
+they are E3 only.
+
+## 9. The elevated-session limit
+
+T2's native smoke ran in an **elevated** session. The design forbids elevation and
+has no path to it, and the integrity boundary is supposed to refuse an elevated
+target — but a non-elevated run of the host has not been recorded, so the refusal
+of an elevated target is E1 only.
+
+## 10. One deliberate conservatism in the classifier
+
+The design says `close_window` needs an approval "on a document window". The
+classifier requires it for **every** window, because deciding what counts as a
+document from a title is a guess, and a guess that under-approves closes someone's
+unsaved work. The tool description says so, so a planner can avoid it.
+
+## 11. There is no sandbox
+
+An owner decision, recorded in the design: no WSL2, no container. The approval
+ladder, the executable allowlist and the session safety machinery are the only
+barrier between the model and the desktop. That is the design, and it is worth
+saying out loud in any document that claims the host is safe to run.
