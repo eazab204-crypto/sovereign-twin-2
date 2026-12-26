@@ -180,6 +180,36 @@ def check_2(result: dict[str, object]) -> tuple[bool, str, str | None]:
         return False, "", f"{type(exc).__name__}: {exc}"
 
 
+def _find_text_control(dlg):
+    """The first usable text control in a window.
+
+    Classic Notepad exposes an Edit control; some builds surface it as a
+    Document. Both are tried, and the failure names what was tried rather than
+    guessing.
+    """
+    tried: list[str] = []
+    for control_type in ("Edit", "Document"):
+        tried.append(control_type)
+        try:
+            control = dlg.child_window(control_type=control_type)
+            if control.exists(timeout=2):
+                return control
+        except Exception:
+            continue
+    raise RuntimeError(f"no text control found; tried {', '.join(tried)}")
+
+
+def _read_text(control) -> str:
+    for getter in ("get_value", "window_text"):
+        try:
+            value = getattr(control, getter)()
+        except Exception:
+            continue
+        if value:
+            return str(value)
+    return ""
+
+
 def _start_winver() -> subprocess.Popen:
     exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "winver.exe"
     if exe.exists():
@@ -249,15 +279,11 @@ def check_4(result: dict[str, object]) -> tuple[bool, str, str | None]:
         notepad = Application(backend="uia").start("notepad.exe", timeout=15)
         dlg = notepad.top_window()
         dlg.wait("ready", timeout=15)
-        edit = dlg.child_window(control_type="Edit")
+        edit = _find_text_control(dlg)
         edit.wait("ready", timeout=15)
         payload = "T2 smoke " + datetime.now(timezone.utc).strftime("%H%M%S")
         edit.type_keys(payload, with_spaces=True)
-        read_back = ""
-        try:
-            read_back = edit.get_value()
-        except Exception:
-            read_back = edit.window_text()
+        read_back = _read_text(edit)
         match = payload in (read_back or "")
         notes.append(f"typed {payload!r}, read back {read_back!r}, match={match}")
         if not match:
@@ -342,7 +368,7 @@ def check_5(result: dict[str, object]) -> tuple[bool, str, str | None]:
         app = Application(backend="uia").start("notepad.exe", timeout=15)
         dlg = app.top_window()
         dlg.wait("ready", timeout=15)
-        edit = dlg.child_window(control_type="Edit")
+        edit = _find_text_control(dlg)
         edit.wait("ready", timeout=10)
         app.kill()
         time.sleep(1.0)
