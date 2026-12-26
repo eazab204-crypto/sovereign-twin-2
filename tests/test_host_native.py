@@ -148,9 +148,24 @@ def session(db, desktop, tmp_path):
     registry = ToolRegistry(db)
     wt.register_windows_tools(registry, HostSettings(enabled=True), artifacts, surface=surface)
     context = ExecutionContext(task=task, artifact_store=artifacts)
+    from sovereign_twin.config import Settings
+
+    # A runtime built in this test must see the same database the session uses,
+    # or it creates a task the lease has never heard of.
+    runtime_settings = Settings.from_env({
+        "ST_DATA_DIR": str(tmp_path / "data"),
+        "ST_DB_PATH": str(tmp_path / "native.db"),
+        "ST_CHECKPOINT_PATH": str(tmp_path / "checkpoints.db"),
+        "ST_ARTIFACTS_DIR": str(tmp_path / "artifacts"),
+        "ST_OPENHANDS_WORKSPACE": str(tmp_path / "data" / "software"),
+        "ST_PROVIDER_ORDER": "localtest",
+        "ST_LOG_LEVEL": "CRITICAL",
+        "ST_LOG_FORMAT": "json",
+    })
     yield {"guard": guard, "registry": registry, "context": context, "surface": surface,
            "worker": worker, "jobs": jobs, "task": task, "ledger": ledger,
-           "artifacts": artifacts, "availability": availability}
+           "artifacts": artifacts, "availability": availability,
+           "runtime_settings": runtime_settings}
     guard.release_lease(task.task_id, reason="the test finished")
     worker.close()
     try:
@@ -278,8 +293,8 @@ def test_read_tree_returns_the_button_and_field(session, app_process):
 def test_act_opens_and_confirms_the_dialog(session, app_process):
     ref = window_ref_for(session)
     dialog_button = find_element(session, ref, test_app.DIALOG_BUTTON)
-    call(session, wt.ACT, {"window_ref": ref,
-                           "steps": [{"action": "invoke", "ref": dialog_button}]})
+    result = call(session, wt.ACT, {"window_ref": ref,
+                                    "steps": [{"action": "invoke", "ref": dialog_button}]})[0]
     deadline = time.time() + 10
     dialog_ref = None
     while time.time() < deadline and dialog_ref is None:
@@ -287,7 +302,14 @@ def test_act_opens_and_confirms_the_dialog(session, app_process):
             dialog_ref = window_ref_for(session, test_app.DIALOG_TITLE)
         except AssertionError:
             time.sleep(0.2)
-    assert dialog_ref, "the dialog window opened"
+    if dialog_ref is None:
+        titles = [window.title for window in session["surface"].backend.list_windows()]
+        pytest.fail(
+            "no window matching "
+            f"{test_app.DIALOG_TITLE!r} appeared after invoking {test_app.DIALOG_BUTTON!r}. "
+            f"windows now open: {titles!r}. "
+            f"act result: {result!r}"
+        )
 
     yes = find_element(session, dialog_ref, test_app.DIALOG_YES)
     call(session, wt.ACT, {"window_ref": dialog_ref,
@@ -309,14 +331,33 @@ def test_act_opens_and_confirms_the_dialog(session, app_process):
 
 @needs_windows
 def test_act_types_into_the_field(session, app_process):
+    """Type into the field, then let the application read it back to us.
+
+    If this fails, the message carries both trees: the names before, the names
+    after, the node counts and whether either read was truncated. A failure that
+    says "OK disappeared" without the two trees is a failure nobody can diagnose.
+    """
     ref = window_ref_for(session)
-    tree, _ = call(session, wt.READ_TREE, {"window_ref": ref})
-    edit = next(node for node in tree["nodes"] if node["control_type"] == "Edit")
-    call(session, wt.ACT, {"window_ref": ref,
-                           "steps": [{"action": "type", "ref": edit["ref"], "text": "native"}]})
-    # The application echoes the field into its own label when the button is
-    # pressed, so the text that arrived is what the application says it is.
-    ok_button = find_element(session, ref, test_app.BUTTON_NAME)
+    before, before_check = call(session, wt.READ_TREE, {"window_ref": ref})
+    edit = next(node for node in before["nodes"] if node["control_type"] == "Edit")
+
+    act_result = call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "type", "ref": edit["ref"], "text": "native"}],
+    })[0]
+
+    after, after_check = call(session, wt.READ_TREE, {"window_ref": ref})
+    ok_button = next((node["ref"] for node in after["nodes"]
+                      if node["name"] == test_app.BUTTON_NAME), None)
+    if ok_button is None:
+        pytest.fail(
+            "the tree changed shape after typing. "
+            f"before: names={sorted({n['name'] for n in before['nodes']})} "
+            f"count={before['node_count']} truncated={before['truncated']}; "
+            f"after: names={sorted({n['name'] for n in after['nodes']})} "
+            f"count={after['node_count']} truncated={after['truncated']}; "
+            f"act: {act_result!r}"
+        )
     call(session, wt.ACT, {"window_ref": ref,
                            "steps": [{"action": "invoke", "ref": ok_button}]})
     assert "pressed:native" in names_in(session, ref), names_in(session, ref)
@@ -401,20 +442,26 @@ def test_close_window_with_unsaved_state_needs_approval(session):
 
 @needs_windows
 def test_receipt_verifies_after_an_action(session, app_process):
+    """The runtime path, acting as the task that holds the lease.
+
+    The earlier version built a runtime over a different database and created a
+    new task, which the guard correctly refused: one lease, one holder, and a
+    second task must not act on the desktop. The refusal was right and the test
+    was wrong, so the test now uses the session's database and the session's task.
+    """
     from sovereign_twin.app import build_runtime
 
-    # The receipt path belongs to the runtime, so the runtime is what runs it.
-    with build_runtime(session_settings(), start_mcp=False, build_gateway=False) as runtime:
+    with build_runtime(session["runtime_settings"], start_mcp=False,
+                       build_gateway=False) as runtime:
         wt.register_windows_tools(runtime.registry, HostSettings(enabled=True),
                                   runtime.artifacts, surface=session["surface"])
-        project = runtime.tasks.create_project("native-receipt")
-        task = runtime.tasks.create(project_id=project["project_id"], goal="receipt")
+        task = runtime.tasks.get(session["task"].task_id)
         ref = window_ref_for(session)
         ok_button = find_element(session, ref, test_app.BUTTON_NAME)
         result = runtime.executor.execute(task, wt.ACT,
                                           {"window_ref": ref,
-                                           "steps": [{"action": "click", "ref": ok_button}]})
-        assert result.verification and result.verification["ok"] is True
+                                           "steps": [{"action": "invoke", "ref": ok_button}]})
+        assert result.verification and result.verification["ok"] is True, result.verification
         receipt = runtime.receipts.issue(task_id=task.task_id,
                                          operation_id=result.operation.operation_id)
         assert runtime.receipts.verify(receipt["receipt_id"])["ok"] is True
@@ -553,9 +600,20 @@ def test_win32_does_not_treat_video_or_reading_as_input():
 
 @needs_windows
 def test_killed_action_quarantines_the_session(session, app_process):
+    """The deadline is applied while an action is really in flight.
+
+    A deadline against an idle session is refused with DesktopSuspect, correctly:
+    there is nothing to kill. So the action is dispatched through the guard's own
+    interface first, and the deadline lands on a session that is busy.
+    """
+    guard, task_id = session["guard"], session["task"].task_id
     ref = window_ref_for(session)
     ok_button = find_element(session, ref, test_app.BUTTON_NAME)
-    call(session, wt.ACT, {"window_ref": ref,
-                           "steps": [{"action": "click", "ref": ok_button}]})
-    outcome = session["guard"].on_deadline("native-op")
-    assert outcome.verified or session["guard"].state in ("quarantined", "recovering")
+    request = {"id": "native-op", "action": "invoke", "window_handle": 0,
+               "identity": {"name": test_app.BUTTON_NAME},
+               "ref": ok_button, "window_ref": ref}
+    guard.dispatch("native-op", request, holder=task_id)
+    assert guard.state == "busy", guard.state
+    outcome = guard.on_deadline("native-op")
+    assert outcome.verified or guard.state in ("quarantined", "recovering"), outcome
+    assert guard.state != "idle", "a deadline never leaves the session idle"

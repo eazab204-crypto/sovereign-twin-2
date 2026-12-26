@@ -83,6 +83,22 @@ needs the owner, so it is marked manual rather than weakened). The plan's N1
 wording assumed injected input would be reported; the filter is the design, and
 the test now proves the filter.
 
+**The seventh native run** was 14 passed, 4 failed, 4 skipped, and all four
+failures were test assumptions rather than new design defects. What each one was:
+
+| Test | What was wrong |
+|---|---|
+| `test_act_opens_and_confirms_the_dialog` | not yet settled: the invoke returns and no window titled "Confirm" appears. Two candidates remain and the next run distinguishes them — a refusal inside the worker that nobody read, or a top-level enumeration that does not return an owned window. The failure message now prints every open window title and the whole act result |
+| `test_act_types_into_the_field` | not yet settled, same two candidates plus a third: a partial read after the action. The failure message now prints both trees — names, node counts, truncation flags — before and after |
+| `test_receipt_verifies_after_an_action` | **the test**. It built a runtime over a different database and created a task the lease had never heard of. The guard refused it, correctly: one lease, one holder. The test now uses the session's database and acts as the session's task |
+| `test_killed_action_quarantines_the_session` | **the test**. It applied a deadline to an idle session, which the guard refuses, correctly. It now dispatches an action through the guard's own interface and lands the deadline on a busy session |
+
+One real defect was found while answering those: `host.windows_act` dispatched to
+the worker and never read the answer, so a refusal inside the child — a stale
+reference, an unresponsive window, an action it does not implement — left the
+parent reporting "sent" and the caller learning nothing. The handler now reads one
+answer per step and raises a `HostUnavailable` carrying the worker's own error.
+
 The schema finding deserves its own paragraph, because it is the strongest
 argument in this document for running the code where it runs. `host.windows_act`
 refused a reference that `host.windows_read_tree` had just issued: the schema

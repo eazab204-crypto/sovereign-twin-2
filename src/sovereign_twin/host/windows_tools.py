@@ -372,6 +372,7 @@ def _handler_act(surface: HostSurface, context: ExecutionContext, arguments: dic
         holder=context.task_id, fingerprint=fingerprint,
     )
 
+    answers = _collect_answers(surface, sent)
     post = observe(surface, window.handle, expect)
     effect, reason = _effect_of(baseline, post, expect)
     return {
@@ -386,8 +387,34 @@ def _handler_act(surface: HostSurface, context: ExecutionContext, arguments: dic
         "effect_reason": reason,
         "baseline": baseline.as_dict() if baseline else None,
         "post": post.as_dict(),
+        "answers": answers,
         "pre_action_screenshot": pre_artifact.to_dict(),
     }
+
+
+def _collect_answers(surface: HostSurface, sent: int) -> list[dict]:
+    """Read what the worker said about each step, when the worker can be asked.
+
+    A dispatch that nobody reads is a fire-and-forget: a refusal inside the child
+    (a stale reference, an unresponsive window, an action it does not implement)
+    would leave the parent reporting "sent" and the caller learning nothing. The
+    worker's own answer is therefore read back and a refusal is raised, so the
+    failure names the reason instead of surfacing later as a mystery.
+    """
+    worker = getattr(getattr(surface, "guard", None), "worker", None)
+    receive = getattr(worker, "receive", None)
+    if receive is None or sent == 0:
+        return []
+    answers: list[dict] = []
+    for _ in range(sent):
+        answer = receive()
+        answers.append(answer)
+        if answer.get("ok") is False:
+            raise HostUnavailable(
+                f"the worker refused the action: {answer.get('error')}: {answer.get('message')}",
+                detail={"answer": answer, "answers": answers},
+            )
+    return answers
 
 
 def _handler_launch(surface: HostSurface, context: ExecutionContext, arguments: dict) -> dict:
