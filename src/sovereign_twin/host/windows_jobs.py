@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .errors import HostUnavailable
+from .worker_process import handle_value
 
 #: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE. The only limit the design sets.
 KILL_ON_JOB_CLOSE = 0x00002000
@@ -135,13 +136,13 @@ class PywinautoJobController:
             raise HostUnavailable(
                 "assignment needs the process handle from CreateProcess, not a pid"
             )
-        win32job.AssignProcessToJobObject(self._job, self._process_handle)
+        win32job.AssignProcessToJobObject(self._job, handle_value(self._process_handle))
 
     def verify_assignment(self, pid: int) -> bool:
         win32job = self._require()
         if self._job is None or self._process_handle is None:
             return False
-        return bool(win32job.IsProcessInJob(self._process_handle, self._job))
+        return bool(win32job.IsProcessInJob(handle_value(self._process_handle), self._job))
 
     def terminate(self, exit_code: int) -> None:
         win32job = self._require()
@@ -166,7 +167,8 @@ class PywinautoJobController:
 
         if self._process_handle is None:
             return False
-        result = win32event.WaitForSingleObject(self._process_handle, int(timeout_s * 1000))
+        result = win32event.WaitForSingleObject(handle_value(self._process_handle),
+                                                int(timeout_s * 1000))
         return result == win32event.WAIT_OBJECT_0
 
     def exit_code(self) -> int | None:
@@ -174,7 +176,7 @@ class PywinautoJobController:
         try:
             import win32process
 
-            return int(win32process.GetExitCodeProcess(self._process_handle))
+            return int(win32process.GetExitCodeProcess(handle_value(self._process_handle)))
         except Exception:
             return None
 

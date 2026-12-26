@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import queue
+import struct
 import subprocess
 import sys
 import threading
@@ -36,6 +37,36 @@ from typing import Any, IO
 from .errors import HostUnavailable, HostTimeout
 
 DEFAULT_RESPONSE_TIMEOUT_S = 30.0
+
+def handle_value(handle: Any) -> int:
+    """A Win32 handle as a plain Python int.
+
+    Handles arrive in three shapes: a ctypes HANDLE instance, a bare int, and -
+    the shape that caused the fourth native run - the raw eight bytes of the
+    handle read back out of a struct or a buffer. ``int()`` on those bytes is a
+    ValueError, so the conversion is explicit here and nowhere else.
+    """
+    if isinstance(handle, bool):
+        raise HostUnavailable("a boolean is not a handle")
+    if isinstance(handle, int):
+        return handle
+    if isinstance(handle, (bytes, bytearray, memoryview)):
+        raw = bytes(handle)
+        if len(raw) < 8:
+            raise HostUnavailable(f"a handle needs eight bytes, got {len(raw)}")
+        return struct.unpack("<Q", raw[:8])[0]
+    value = getattr(handle, "value", None)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, bytes):
+        return handle_value(value)
+    try:
+        return int(handle)
+    except (TypeError, ValueError) as exc:
+        raise HostUnavailable(f"{type(handle).__name__} is not a handle: {exc}") from exc
+
+
+
 
 #: Windows creation flags. No breakaway bit: the child must not be able to leave
 #: the job object, which is what makes termination of the job meaningful.
@@ -111,13 +142,16 @@ class Win32ProcessApi:
         stdout_read, stdout_write = one_pipe()
         # The parent's ends must not be inherited by anything else it starts.
         for handle in (stdin_write, stdout_read):
-            if not self.kernel32.SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0):
+            if not self.kernel32.SetHandleInformation(handle_value(handle),
+                                                      HANDLE_FLAG_INHERIT, 0):
                 raise HostUnavailable(
                     "the parent end of a worker pipe could not be made non-inheritable "
                     f"(win32 error {ctypes.get_last_error()})"
                 )
-        return {"child_stdin": stdin_read, "parent_stdin": stdin_write,
-                "parent_stdout": stdout_read, "child_stdout": stdout_write}
+        # Every handle leaves this function as an int, so nothing downstream has
+        # to guess what shape it is holding.
+        return {"child_stdin": handle_value(stdin_read), "parent_stdin": handle_value(stdin_write),
+                "parent_stdout": handle_value(stdout_read), "child_stdout": handle_value(stdout_write)}
 
     # -- the process ------------------------------------------------------
 
@@ -145,9 +179,9 @@ class Win32ProcessApi:
         startup = STARTUPINFOW()
         startup.cb = ctypes.sizeof(STARTUPINFOW)
         startup.dwFlags = STARTF_USESTDHANDLES
-        startup.hStdInput = handles["child_stdin"]
-        startup.hStdOutput = handles["child_stdout"]
-        startup.hStdError = handles["child_stdout"]
+        startup.hStdInput = wintypes.HANDLE(handle_value(handles["child_stdin"]))
+        startup.hStdOutput = wintypes.HANDLE(handle_value(handles["child_stdout"]))
+        startup.hStdError = wintypes.HANDLE(handle_value(handles["child_stdout"]))
         information = PROCESS_INFORMATION()
         line = ctypes.create_unicode_buffer(subprocess.list2cmdline(command))
         flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT
@@ -160,22 +194,24 @@ class Win32ProcessApi:
                 "the worker process could not be created "
                 f"(win32 error {ctypes.get_last_error()})"
             )
+        # The process and thread handles are ints from here on: they are passed to
+        # pywin32 and to ResumeThread, and neither should have to unpack bytes.
         return {"pid": int(information.dwProcessId),
-                "process_handle": information.hProcess,
-                "thread_handle": information.hThread}
+                "process_handle": handle_value(information.hProcess),
+                "thread_handle": handle_value(information.hThread)}
 
     def resume(self, thread_handle: Any) -> None:
-        if self.kernel32.ResumeThread(thread_handle) == 0xFFFFFFFF:
+        if self.kernel32.ResumeThread(handle_value(thread_handle)) == 0xFFFFFFFF:
             raise HostUnavailable(
                 f"the worker could not be resumed (win32 error {self.ctypes.get_last_error()})"
             )
 
     def terminate(self, process_handle: Any, exit_code: int = 1) -> None:
-        self.kernel32.TerminateProcess(process_handle, int(exit_code))
+        self.kernel32.TerminateProcess(handle_value(process_handle), int(exit_code))
 
     def close(self, handle: Any) -> None:
         try:
-            self.kernel32.CloseHandle(handle)
+            self.kernel32.CloseHandle(handle_value(handle))
         except Exception:
             pass
 
@@ -189,7 +225,7 @@ class Win32ProcessApi:
         if mode == "w":
             flags = os.O_WRONLY
         try:
-            descriptor = msvcrt.open_osfhandle(int(handle), flags)
+            descriptor = msvcrt.open_osfhandle(handle_value(handle), flags)
         except OSError as exc:
             raise HostUnavailable(f"a worker pipe could not be used: {exc}") from exc
         return os.fdopen(descriptor, mode, encoding="utf-8", newline="\n", buffering=1)
@@ -335,6 +371,11 @@ def spawn_suspended(command: list[str], *, jobs: Any, api: Win32ProcessApi | Non
     created: dict[str, Any] | None = None
     try:
         created = api.create_suspended(command, handles)
+        # Normalised here as well as inside the API class: whatever shape an
+        # implementation hands back, nothing downstream sees bytes.
+        created = {**created,
+                   "process_handle": handle_value(created["process_handle"]),
+                   "thread_handle": handle_value(created["thread_handle"])}
         spawned = SpawnedWorker(pid=created["pid"], process_handle=created["process_handle"],
                                 thread_handle=created["thread_handle"], api=api)
         jobs.attach_process_handle(created["process_handle"])

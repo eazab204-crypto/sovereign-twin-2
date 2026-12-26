@@ -83,6 +83,16 @@ needs the owner, so it is marked manual rather than weakened). The plan's N1
 wording assumed injected input would be reported; the filter is the design, and
 the test now proves the filter.
 
+**The fourth native run** was 4 passed, 1 failed, 3 skipped, 14 errors, and all
+fourteen were the same new error in the new spawn:
+`ValueError: invalid literal for int() with base 10: b' \x04\x00\x00\x00\x00\x00\x00'`
+— an eight-byte little-endian HANDLE being parsed as text. Handles now cross the
+boundary as plain ints in one place, `handle_value()`, which accepts an int, a
+ctypes handle, or eight bytes and unpacks the bytes with `struct.unpack("<Q", ...)`.
+Every consumer - the job object, `ResumeThread`, `TerminateProcess`, `CloseHandle`,
+`open_osfhandle` - is given an int, and six tests pin the shapes, including a spawn
+whose API hands back raw bytes.
+
 **The third native run** was 4 passed, 3 skipped, 14 errors, and all fourteen were
 one legible refusal: `assignment needs the process handle from CreateProcess, not
 a pid`. The containment path was right; the *spawn* was the gap, because the test

@@ -113,15 +113,17 @@ class FakeApi:
 
     def create_pipes(self):
         self.calls.append("create_pipes")
-        return {"child_stdin": "cin", "parent_stdin": "pin",
-                "parent_stdout": "pout", "child_stdout": "cout"}
+        # Real handles are ints; the fake returns ints so the boundary conversion
+        # is exercised on the same shapes the real API produces.
+        return {"child_stdin": 11, "parent_stdin": 12,
+                "parent_stdout": 13, "child_stdout": 14}
 
     def create_suspended(self, command, handles):
         self.calls.append("create_suspended")
-        assert handles["child_stdin"] == "cin" and handles["child_stdout"] == "cout"
+        assert handles["child_stdin"] == 11 and handles["child_stdout"] == 14
         if self.create_error:
             raise self.create_error
-        return {"pid": 4242, "process_handle": "ph", "thread_handle": "th"}
+        return {"pid": 4242, "process_handle": 0x100, "thread_handle": 0x101}
 
     def resume(self, thread_handle):
         self.calls.append("resume")
@@ -167,7 +169,7 @@ def test_the_spawn_assigns_before_it_resumes(monkeypatch):
     assert api.calls[:3] == ["create_pipes", "create_suspended", "stream:w"] or \
         api.calls[:2] == ["create_pipes", "create_suspended"]
     assert jobs.calls == ["attach", "assign", "verify"], "assignment is verified before resume"
-    assert jobs.handle == "ph", "the process handle, not the pid"
+    assert jobs.handle == 0x100, "the process handle, not the pid"
     assert api.resumed is True
     worker.close()
 
@@ -187,7 +189,7 @@ def test_every_handle_is_closed_when_creation_fails(monkeypatch):
     api = FakeApi(create_error=HostUnavailable("no process"))
     with pytest.raises(HostUnavailable):
         worker_process.spawn_suspended(["python", "-c", "pass"], jobs=FakeJobs(), api=api)
-    assert set(api.closed) == {"cin", "pin", "pout", "cout"}
+    assert set(api.closed) == {11, 12, 13, 14}
     assert api.resumed is False
 
 
@@ -197,7 +199,7 @@ def test_a_failing_assign_closes_the_process_handles(monkeypatch):
     jobs = FakeJobs(assign_error=HostUnavailable("the job refused the process"))
     with pytest.raises(HostUnavailable):
         worker_process.spawn_suspended(["python", "-c", "pass"], jobs=jobs, api=api)
-    assert "ph" in api.closed and "th" in api.closed
+    assert 0x100 in api.closed and 0x101 in api.closed
     assert api.terminated is True
     assert api.resumed is False
 
@@ -219,3 +221,53 @@ def test_the_spawn_refuses_off_windows():
     with pytest.raises(HostUnavailable) as excinfo:
         worker_process.spawn_suspended(["python", "-c", "pass"], jobs=FakeJobs(), api=FakeApi())
     assert "Windows" in str(excinfo.value)
+
+
+# -- handles cross the boundary as ints, never as bytes --------------------
+#
+# The fourth native run: ValueError: invalid literal for int() with base 10:
+# b' \x04\x00\x00\x00\x00\x00\x00'. That is an eight-byte little-endian HANDLE
+# being parsed as text. Every handle is now converted in one place, and these
+# tests pin the shapes it has to accept.
+
+def test_a_handle_read_back_as_bytes_becomes_an_int():
+    assert worker_process.handle_value(b" \x04\x00\x00\x00\x00\x00\x00") == 0x420
+
+
+def test_a_handle_that_is_already_an_int_is_left_alone():
+    assert worker_process.handle_value(1056) == 1056
+
+
+def test_a_ctypes_style_handle_is_unwrapped():
+    class Handle:
+        value = 1056
+
+    assert worker_process.handle_value(Handle()) == 1056
+
+
+def test_a_handle_that_is_too_short_to_be_one_is_refused():
+    with pytest.raises(HostUnavailable):
+        worker_process.handle_value(b"\x01\x02")
+
+
+def test_a_boolean_is_not_a_handle():
+    with pytest.raises(HostUnavailable):
+        worker_process.handle_value(True)
+
+
+def test_the_spawn_returns_int_handles_even_when_the_api_hands_back_bytes(monkeypatch):
+    monkeypatch.setattr(worker_process.sys, "platform", "win32")
+
+    class ByteApi(FakeApi):
+        def create_suspended(self, command, handles):
+            created = super().create_suspended(command, handles)
+            return {**created,
+                    "process_handle": b"\x20\x04\x00\x00\x00\x00\x00\x00",
+                    "thread_handle": b"\x21\x04\x00\x00\x00\x00\x00\x00"}
+
+    api, jobs = ByteApi(), FakeJobs()
+    worker = worker_process.spawn_suspended(["python", "-c", "pass"], jobs=jobs, api=api)
+    assert worker.spawned.process_handle == 0x420
+    assert worker.spawned.thread_handle == 0x421
+    assert jobs.handle == 0x420, "the job object was given an int, not bytes"
+    worker.close()
