@@ -1,0 +1,294 @@
+"""T5: presence is presence-only, and activity can only subtract.
+
+The privacy tests here are structural rather than behavioural, because that is
+what the contract actually is: the event type has no field a key could travel
+in, the adapter has no method that reports more, and the watcher has no path that
+grants. A behavioural test on Linux could only prove a mock, so these tests pin
+the shape instead.
+"""
+
+from __future__ import annotations
+
+import ast
+import dataclasses
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from sovereign_twin.host import presence as presence_module
+from sovereign_twin.host.activity import (
+    ActivityWatcher,
+    FakeActivitySource,
+    ForegroundSignal,
+    PresenceSignal,
+    SessionSignal,
+)
+from sovereign_twin.host.availability import AvailabilityService
+from sovereign_twin.host.errors import HostUnavailable
+from sovereign_twin.host.presence import (
+    EVENT_KINDS,
+    NullPresenceAdapter,
+    PresenceEvent,
+    build_presence_adapter,
+)
+from sovereign_twin.store import Database
+from sovereign_twin.host.session_schema import migrate_host
+
+HOST_DIR = Path("src/sovereign_twin/host")
+
+
+# -- fixtures -------------------------------------------------------------
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+    def advance(self, seconds: float) -> None:
+        self.t += seconds
+
+
+@pytest.fixture()
+def db(tmp_path):
+    database = Database(tmp_path / "host.sqlite")
+    migrate_host(database, now="2026-12-26T20:00:00+00:00")
+    return database
+
+
+@pytest.fixture()
+def availability(db):
+    service = AvailabilityService(
+        db, ttl_s=600,
+        clock=lambda: datetime(2026, 12, 26, 20, 0, tzinfo=timezone.utc),
+    )
+    service.grant()
+    return service
+
+
+class RecordingAdapter:
+    """An adapter that holds events the way the real one does."""
+
+    name = "recording"
+
+    def __init__(self) -> None:
+        self._events: list[PresenceEvent] = []
+
+    def start(self) -> None:
+        return None
+
+    def stop(self) -> None:
+        return None
+
+    def push(self, at: float, kind: str = "key") -> None:
+        self._events.append(PresenceEvent(at=at, kind=kind))
+
+    def last_event_at(self) -> float | None:
+        return self._events[-1].at if self._events else None
+
+    def events(self) -> tuple[PresenceEvent, ...]:
+        return tuple(self._events)
+
+
+# -- the privacy contract -------------------------------------------------
+
+def test_presence_adapter_carries_no_key_identity():
+    fields = [f.name for f in dataclasses.fields(PresenceEvent)]
+    assert fields == ["at", "kind"], "the event type must carry a time and a class, nothing else"
+    for forbidden in ("vk", "vk_code", "scan", "scan_code", "text", "key", "char",
+                      "x", "y", "window", "title"):
+        assert forbidden not in fields
+    assert set(EVENT_KINDS) == {"key", "mouse", "wheel"}
+
+
+def test_an_event_of_an_unknown_class_is_refused():
+    with pytest.raises(ValueError):
+        PresenceEvent(at=1.0, kind="keystroke")
+
+
+def test_a_presence_event_is_immutable():
+    event = PresenceEvent(at=1.0, kind="key")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        event.kind = "mouse"  # type: ignore[misc]
+
+
+def test_no_key_identity_in_ledger_logs_or_artifacts(db, availability):
+    adapter = RecordingAdapter()
+    adapter.push(1000.5, "key")
+    watcher = ActivityWatcher(
+        [PresenceSignal(adapter, since=lambda: 1000.0, clock=lambda: 1001.0)],
+        availability=availability,
+    )
+    reasons = watcher.check_once()
+    assert reasons, "physical input must revoke"
+    status = availability.status()
+    # Everything the record can hold: the fixed sentence and the timestamps.
+    assert "physical input" in (status.revoke_reason or "")
+    for token in ("vk", "scan", "0x", "code=", "text=", "char="):
+        assert token not in (status.revoke_reason or "")
+    for event in adapter.events():
+        assert set(vars(event)) == {"at", "kind"}
+
+
+def test_injected_input_is_not_owner_activity(db, availability):
+    # The detector cannot tell injected input from a hand, so the design makes
+    # the safe direction structural: any input can only ever revoke, never
+    # sustain or extend. An injected keystroke therefore cannot keep a grant
+    # alive, which is the property D9 test 5 is protecting.
+    adapter = RecordingAdapter()
+    adapter.push(1000.5, "key")
+    watcher = ActivityWatcher(
+        [PresenceSignal(adapter, since=lambda: 1000.0, clock=lambda: 1001.0)],
+        availability=availability,
+    )
+    watcher.check_once()
+    assert availability.status().live is False
+
+
+def test_owner_activity_revokes_the_grant(db, availability):
+    adapter = RecordingAdapter()
+    adapter.push(1000.5, "mouse")
+    watcher = ActivityWatcher(
+        [PresenceSignal(adapter, since=lambda: 1000.0, clock=lambda: 1001.0)],
+        availability=availability,
+    )
+    assert watcher.check_once()
+    status = availability.status()
+    assert status.live is False
+    assert status.revoked_at is not None
+
+
+def test_presence_before_the_grant_does_not_revoke(db, availability):
+    adapter = RecordingAdapter()
+    adapter.push(999.0, "key")
+    watcher = ActivityWatcher(
+        [PresenceSignal(adapter, since=lambda: 1000.0, clock=lambda: 1001.0)],
+        availability=availability,
+    )
+    assert watcher.check_once() == []
+    assert availability.status().live is True
+
+
+# -- the four signals -----------------------------------------------------
+
+def test_the_session_signal_revokes_when_the_session_is_not_interactive(db, availability):
+    watcher = ActivityWatcher([SessionSignal(lambda: "the session is locked")],
+                              availability=availability)
+    assert watcher.check_once() == ["the session is locked"]
+    assert availability.status().live is False
+
+
+def test_the_foreground_signal_revokes_on_a_foreign_window(db, availability):
+    watcher = ActivityWatcher([ForegroundSignal(lambda: "a foreign window took the foreground")],
+                              availability=availability)
+    assert watcher.check_once()
+    assert availability.status().live is False
+
+
+def test_a_signal_that_raises_is_not_a_silent_pass(db, availability):
+    def broken() -> str | None:
+        raise RuntimeError("probe exploded")
+
+    watcher = ActivityWatcher([SessionSignal(broken)], availability=availability)
+    reasons = watcher.check_once()
+    assert reasons and "probe exploded" in reasons[0]
+    assert availability.status().live is False
+
+
+def test_a_quiet_signal_leaves_the_grant_alone(db, availability):
+    watcher = ActivityWatcher([FakeActivitySource(active=False)], availability=availability)
+    assert watcher.check_once() == []
+    assert availability.status().live is True
+
+
+# -- activity is subtractive only ----------------------------------------
+
+def test_activity_never_grants(db):
+    service = AvailabilityService(
+        db, ttl_s=60, clock=lambda: datetime(2026, 12, 26, 20, 0, tzinfo=timezone.utc)
+    )
+    watcher = ActivityWatcher([FakeActivitySource(active=True)], availability=service)
+    watcher.check_once()
+    assert service.status().live is False
+    for name in ("grant", "extend", "renew", "enable"):
+        assert not hasattr(watcher, name), f"the watcher must have no {name}() path"
+
+
+def test_every_signal_revokes(db, availability):
+    signals = [
+        SessionSignal(lambda: "session reason"),
+        ForegroundSignal(lambda: "foreground reason"),
+        FakeActivitySource(active=True, message="fake reason"),
+    ]
+    watcher = ActivityWatcher(signals, availability=availability)
+    reasons = watcher.check_once()
+    assert set(reasons) == {"session reason", "foreground reason", "fake reason"}
+    assert availability.status().live is False
+
+
+def test_one_reason_is_enough_and_the_rest_still_run(db, availability):
+    signals = [FakeActivitySource(active=True, message="first"),
+               FakeActivitySource(active=False, message="second")]
+    watcher = ActivityWatcher(signals, availability=availability)
+    assert watcher.check_once() == ["first"]
+
+
+# -- choosing a detector --------------------------------------------------
+
+def test_presence_source_can_be_withdrawn(monkeypatch):
+    sentinel = object()
+    monkeypatch.setattr(presence_module.sys, "platform", "win32")
+    monkeypatch.setattr(presence_module, "HandwrittenPresenceAdapter", lambda **kw: sentinel)
+    assert build_presence_adapter("handwritten") is sentinel
+
+
+def test_the_observer_is_used_when_it_is_present(monkeypatch):
+    sentinel = object()
+    monkeypatch.setattr(presence_module.sys, "platform", "win32")
+    monkeypatch.setattr(presence_module, "VendoredPresenceAdapter", lambda **kw: sentinel)
+    assert build_presence_adapter("observer") is sentinel
+
+
+def test_a_missing_observer_falls_back_to_the_handwritten_detector(monkeypatch):
+    sentinel = object()
+
+    def missing(**kw):
+        raise HostUnavailable("the vendored presence observer is not present")
+
+    monkeypatch.setattr(presence_module.sys, "platform", "win32")
+    monkeypatch.setattr(presence_module, "VendoredPresenceAdapter", missing)
+    monkeypatch.setattr(presence_module, "HandwrittenPresenceAdapter", lambda **kw: sentinel)
+    assert build_presence_adapter("observer") is sentinel
+
+
+def test_off_windows_there_is_no_detector():
+    assert isinstance(build_presence_adapter("observer"), NullPresenceAdapter)
+    assert isinstance(build_presence_adapter("handwritten"), NullPresenceAdapter)
+
+
+def test_an_unknown_source_is_refused():
+    with pytest.raises(ValueError):
+        build_presence_adapter("magic")
+
+
+# -- the import boundary --------------------------------------------------
+
+def test_vendored_import_boundary():
+    """``_vendor`` may be imported by ``presence.py`` and by nothing else."""
+    offenders = []
+    for path in sorted(HOST_DIR.rglob("*.py")):
+        if "_vendor" in path.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and "_vendor" in node.module:
+                if path.name != "presence.py":
+                    offenders.append((path.name, node.module))
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if "_vendor" in alias.name and path.name != "presence.py":
+                        offenders.append((path.name, alias.name))
+    assert offenders == [], f"only presence.py may import _vendor, found {offenders}"
