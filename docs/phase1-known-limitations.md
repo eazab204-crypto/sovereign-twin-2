@@ -138,8 +138,13 @@ the application had opened.
 
 What this means in practice: the window list is the list Windows itself keeps, and
 a window that `EnumWindows` does not return will not be listed. That includes
-windows on another desktop or session, and windows that are not visible. Trees are
-still read through UIA; only the enumeration changed.
+windows on another desktop or session, and windows that are not visible.
+
+**Which surface answers which question:** the *list* of windows comes from Win32
+(`EnumWindows`), and the *contents* of a window — its element tree, its references,
+its values — come from UI Automation. A window can therefore be listed and still
+have an unreadable tree, and an element inside a listed window can be invisible to
+UIA. Neither surface is trusted for the other's question.
 
 ## 9. The elevated-session limit
 
