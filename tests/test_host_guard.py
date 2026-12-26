@@ -9,6 +9,8 @@ kernel behaves this way - is T9's job, and nothing here claims it.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from sovereign_twin.errors import PolicyDenied
@@ -497,3 +499,25 @@ def test_the_verification_window_must_be_positive(db, availability, ledger, cloc
         WindowsGuard(store=SessionStore(db), availability=availability, jobs=FakeJobs(),
                      ledger=ledger, clock=clock, sleep=clock.sleep,
                      verify_timeout_s=0)
+
+
+# -- the suspended spawn --------------------------------------------------
+
+def test_the_worker_is_spawned_suspended_with_no_breakaway_flag():
+    from sovereign_twin.host.windows_jobs import (
+        CREATE_BREAKAWAY_FROM_JOB,
+        CREATE_SUSPENDED,
+        PywinautoProcessLauncher,
+    )
+
+    assert PywinautoProcessLauncher.creation_flags() == CREATE_SUSPENDED
+    assert PywinautoProcessLauncher.creation_flags() & CREATE_BREAKAWAY_FROM_JOB == 0
+    assert PywinautoProcessLauncher.breakaway_bits() == 0
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="the Linux refusal path")
+def test_a_suspended_spawn_refuses_off_windows():
+    from sovereign_twin.host.windows_jobs import PywinautoProcessLauncher
+
+    with pytest.raises(HostUnavailable):
+        PywinautoProcessLauncher().spawn(["notepad.exe"])

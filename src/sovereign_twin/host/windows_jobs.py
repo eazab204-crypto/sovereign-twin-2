@@ -17,6 +17,8 @@ Two properties are load-bearing and are asserted by tests rather than trusted:
 
 from __future__ import annotations
 
+import subprocess
+from dataclasses import dataclass
 from typing import Any
 
 from .errors import HostUnavailable
@@ -157,3 +159,61 @@ class PywinautoJobController:
                 pass
         self._process_handle = None
         self._job = None
+
+
+#: The child is created stopped, so it can be assigned to the job before it
+#: executes one instruction.
+CREATE_SUSPENDED = 0x00000004
+#: The flag that would let the child start outside the job. Never set.
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+
+@dataclass(frozen=True)
+class SpawnedProcess:
+    """The handles a suspended spawn returns, and the pid the job needs."""
+
+    pid: int
+    process_handle: Any
+    thread_handle: Any
+
+
+class PywinautoProcessLauncher:
+    """``CreateProcess`` with ``CREATE_SUSPENDED``, and ``ResumeThread``.
+
+    ``subprocess.Popen`` cannot be used for this: it exposes no thread handle, so
+    nothing in that API can resume a suspended child. The order the guard relies
+    on is spawn, assign, verify, resume.
+    """
+
+    CREATION_FLAGS = CREATE_SUSPENDED
+
+    @classmethod
+    def creation_flags(cls) -> int:
+        return cls.CREATION_FLAGS
+
+    @classmethod
+    def breakaway_bits(cls) -> int:
+        return cls.CREATION_FLAGS & CREATE_BREAKAWAY_FROM_JOB
+
+    def spawn(self, command: list[str], *, cwd: str | None = None) -> SpawnedProcess:
+        try:
+            import win32process
+        except Exception as exc:  # pragma: no cover - Windows only
+            raise HostUnavailable(
+                "win32process is not importable; a suspended spawn needs Windows"
+            ) from exc
+        if self.breakaway_bits():
+            raise HostUnavailable("refusing to spawn with a breakaway flag")
+        startup = win32process.STARTUPINFO()
+        process_handle, thread_handle, pid, _tid = win32process.CreateProcess(
+            None, subprocess.list2cmdline(command), None, None, False,
+            CREATE_SUSPENDED, None, cwd, startup,
+        )
+        return SpawnedProcess(pid=int(pid), process_handle=process_handle,
+                              thread_handle=thread_handle)
+
+    def resume(self, spawned: SpawnedProcess) -> None:
+        """Start the child. Called only after the assignment is verified."""
+        import win32process
+
+        win32process.ResumeThread(spawned.thread_handle)
