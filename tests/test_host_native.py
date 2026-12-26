@@ -219,11 +219,14 @@ def find_element(session, window_ref, name):
     # no reference" are different problems and only the identities tell them apart.
     dump = [
         {"name": node["name"], "control_type": node["control_type"],
-         "automation_id": node["automation_id"], "ref": node["ref"]}
+         "automation_id": node["automation_id"], "ref": node["ref"],
+         "ref_refusal": node.get("ref_refusal")}
         for node in tree["nodes"]
     ]
     raise AssertionError(
-        f"no usable element named {name!r}; the tree has {dump}"
+        f"no usable element named {name!r}; refs_issued={tree.get('refs_issued')} "
+        f"refs_refused={tree.get('refs_refused')} node_count={tree.get('node_count')} "
+        f"truncated={tree.get('truncated')}; the tree has {dump}"
     )
 
 

@@ -237,17 +237,21 @@ def _walk(nodes: Iterable[ElementNode]) -> Iterable[ElementNode]:
         yield from _walk(node.children)
 
 
-def _node_payload(node: ElementNode, issued: dict[str, str]) -> dict:
+def _node_payload(node: ElementNode, issued: dict[str, str],
+                  refusals: dict[str, str]) -> dict:
     ref = make_ref(node.identity)
     return {
         "ref": ref if ref in issued else None,
+        # Why there is no reference, so a failure says the cause instead of only
+        # reporting the absence.
+        "ref_refusal": None if ref in issued else refusals.get(ref),
         "control_type": node.identity.control_type,
         "name": node.identity.name,
         "automation_id": node.identity.automation_id,
         "class_name": node.identity.class_name,
         "enabled": node.enabled,
         "depth": node.depth,
-        "children": [_node_payload(child, issued) for child in node.children],
+        "children": [_node_payload(child, issued, refusals) for child in node.children],
     }
 
 
@@ -255,12 +259,18 @@ def _tree_payload(surface: HostSurface, task_id: str, window: WindowInfo,
                   tree: TreeRead) -> dict:
     identities = [node.identity for node in _walk(tree.nodes)]
     issued = surface.refs.register_tree(task_id, window, identities)
+    refusals = {
+        make_ref(identity): surface.refs.refusal_reason(task_id, identity)
+        for identity in identities
+        if make_ref(identity) not in issued
+    }
     return {
         "window": window_payload(window),
-        "nodes": [_node_payload(node, issued) for node in tree.nodes],
+        "nodes": [_node_payload(node, issued, refusals) for node in tree.nodes],
         "node_count": tree.node_count,
         "truncated": tree.truncated,
         "refs_issued": len(issued),
+        "refs_refused": len(identities) - len(issued),
         "snapshot": _snapshot(tree),
         "caps": {"max_nodes": tree.max_nodes, "max_depth": tree.max_depth},
     }

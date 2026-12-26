@@ -300,6 +300,23 @@ def test_read_tree_issues_refs_that_act_can_use(registry, context):
     assert result["sent"] == 1
 
 
+def test_a_second_read_of_the_same_window_still_issues_refs(registry, context):
+    # The tenth native run: the second read of a window issued no references at
+    # all, because every element it had already registered was counted as a
+    # collision with itself. A read that cannot be followed by an action is a read
+    # that cannot be used, so this pins the second read and the action after it.
+    first = call(registry, wt.READ_TREE, {"window_ref": wt.window_ref(WINDOW)}, context)
+    second = call(registry, wt.READ_TREE, {"window_ref": wt.window_ref(WINDOW)}, context)
+    assert [n["ref"] for n in second["nodes"]] == [n["ref"] for n in first["nodes"]]
+    assert all(n["ref"] for n in second["nodes"]), second
+    assert second["refs_refused"] == 0
+    assert all(n["ref_refusal"] is None for n in second["nodes"])
+    result = call(registry, wt.ACT, {"window_ref": wt.window_ref(WINDOW),
+                                     "steps": [{"action": "click", "ref": second["nodes"][0]["ref"]}]},
+                  context)
+    assert result["sent"] == 1
+
+
 def test_reads_need_no_owner_grant(db):
     # A read is a background operation: no grant, and it still works.
     service = AvailabilityService(db, ttl_s=600,

@@ -12,6 +12,7 @@ never be sent to an element that is not the one that was read.**
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterable
 
@@ -20,6 +21,9 @@ from .windows_backend import ElementIdentity, Rect, WindowInfo
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .windows_backend import WindowsBackend
+
+#: Marks "no entry" in a table whose values are identities or None.
+_MISSING = object()
 
 #: A reference is this prefix plus REF_HEX_LENGTH hexadecimal characters.
 REF_PREFIX = "r"
@@ -92,18 +96,28 @@ class RefRegistry:
 
     def register(self, task_id: str, identity: ElementIdentity,
                  window: WindowInfo | None = None) -> str | None:
-        """Issue a reference, or None when the element is not distinguishable.
+        """Issue a reference for one element, or None when it cannot be issued.
 
-        Two elements with identical identity fields hash to the same reference.
-        Handing one out would mean acting on a guess, so the slot is poisoned:
-        neither of them can be used for the rest of the task.
+        Registering the same element again is not a collision: it hashes to the
+        same reference because it is the same element, and the reference it
+        already has is the right answer. Only ``register_tree`` sees a whole read
+        and can therefore tell "this element was read twice" from "these are two
+        elements", which is where ambiguity is decided.
+
+        None here means the slot is already unusable for this task: either an
+        earlier read could not tell two elements apart, or a different element
+        hashed to the same reference.
         """
         self._require_task(task_id)
         table = self._by_task.setdefault(task_id, {})
         ref = make_ref(identity)
-        if ref in table:
-            table[ref] = None
-            return None
+        existing = table.get(ref, _MISSING)
+        if existing is not _MISSING:
+            if existing is None or existing != identity:
+                return None
+            if window is not None:
+                self._windows.setdefault(task_id, {})[ref] = window
+            return ref
         table[ref] = identity
         if window is not None:
             self._windows.setdefault(task_id, {})[ref] = window
@@ -111,18 +125,47 @@ class RefRegistry:
 
     def register_tree(self, task_id: str, window: WindowInfo,
                       identities: Iterable[ElementIdentity]) -> dict[str, str]:
-        """Issue references for a whole read. Ambiguous elements are left out."""
-        proposed: list[tuple[str | None, ElementIdentity]] = [
-            (self.register(task_id, identity, window), identity) for identity in identities
-        ]
+        """Issue references for one whole read of one window.
+
+        Ambiguity is a property of a read, not of a task. Two elements in this
+        read that cannot be told apart get no reference, because choosing between
+        them would be guessing. The same element read again keeps the reference it
+        already had, and a slot that an earlier read had to refuse is restored
+        once a read sees exactly one element with that identity again.
+
+        The tenth native run failed here: every second read of the same window
+        poisoned its own references, so no action could follow a read.
+        """
+        self._require_task(task_id)
+        identities = list(identities)
+        counts = Counter(make_ref(identity) for identity in identities)
+        table = self._by_task.setdefault(task_id, {})
+        windows = self._windows.setdefault(task_id, {})
+        issued: dict[str, str] = {}
+        for identity in identities:
+            ref = make_ref(identity)
+            if counts[ref] > 1:
+                table[ref] = None                # indistinguishable in this read
+                continue
+            existing = table.get(ref, _MISSING)
+            if existing is not _MISSING and existing is not None and existing != identity:
+                table[ref] = None                # a different element, same reference
+                continue
+            table[ref] = identity                # issued, refreshed, or restored
+            windows[ref] = window
+            issued[ref] = identity.name or identity.control_type or identity.automation_id
+        return issued
+
+    def refusal_reason(self, task_id: str, identity: ElementIdentity) -> str:
+        """Why this identity has no reference, in words a failure message can carry."""
         table = self._by_task.get(task_id, {})
-        # An element that collided with another is poisoned above; it must not
-        # be handed out here either, so the surviving set is read back.
-        return {
-            ref: (identity.name or identity.control_type or identity.automation_id)
-            for ref, identity in proposed
-            if ref is not None and table.get(ref) is not None
-        }
+        ref = make_ref(identity)
+        if ref not in table:
+            return "not registered: no read of this element has happened for this task"
+        if table[ref] is None:
+            return ("ambiguous: two elements in the same read were indistinguishable, "
+                    "or a different element hashed to the same reference")
+        return "no reference was issued for this read"
 
     # -- using ------------------------------------------------------------
 

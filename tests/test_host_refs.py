@@ -127,14 +127,48 @@ def test_a_malformed_reference_is_refused_at_lookup():
 
 
 def test_two_indistinguishable_elements_are_both_refused():
+    # Ambiguity is a property of a read, so it is decided where the whole read is
+    # visible. Two elements that cannot be told apart in one read: neither gets a
+    # reference, and the slot they share is unusable for the task.
     registry = RefRegistry()
-    first = registry.register("task-a", _identity())
-    second = registry.register("task-a", _identity())
-    assert first is not None
-    assert second is None, "the second identical element must not receive a usable reference"
+    twin = _identity()
+    issued = registry.register_tree("task-a", WINDOW, [twin, twin])
+    assert issued == {}, "neither of two indistinguishable elements may be usable"
     with pytest.raises(StaleRef) as excinfo:
-        registry.lookup("task-a", first)
+        registry.lookup("task-a", make_ref(twin))
     assert "ambiguous" in str(excinfo.value)
+    assert "ambiguous" in registry.refusal_reason("task-a", twin)
+
+
+def test_reading_the_same_window_twice_keeps_its_references():
+    # The tenth native run: every second read of a window poisoned its own
+    # references, so a read could never be followed by an action.
+    registry = RefRegistry()
+    identities = [_identity("Save"), _identity("Cancel", automation_id="cancel")]
+    first = registry.register_tree("task-a", WINDOW, identities)
+    second = registry.register_tree("task-a", WINDOW, identities)
+    third = registry.register_tree("task-a", WINDOW, identities)
+    assert first == second == third
+    assert set(first.values()) == {"Save", "Cancel"}
+    assert registry.lookup("task-a", make_ref(identities[0])).identity == identities[0]
+
+
+def test_registering_the_same_element_again_keeps_its_reference():
+    registry = RefRegistry()
+    identity = _identity()
+    first = registry.register("task-a", identity, WINDOW)
+    assert first is not None
+    assert registry.register("task-a", identity, WINDOW) == first
+
+
+def test_ambiguity_clears_when_a_later_read_is_unambiguous():
+    # One element closing must not leave the survivor permanently unusable.
+    registry = RefRegistry()
+    twin = _identity()
+    assert registry.register_tree("task-a", WINDOW, [twin, twin]) == {}
+    issued = registry.register_tree("task-a", WINDOW, [twin])
+    assert issued == {make_ref(twin): "Save"}
+    assert registry.lookup("task-a", make_ref(twin)).identity == twin
 
 
 def test_register_tree_skips_ambiguous_elements():
