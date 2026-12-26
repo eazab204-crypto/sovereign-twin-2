@@ -5,27 +5,37 @@ hidden; each line names what is missing and what would close it. A reviewer who
 reads only this page should come away with a correct idea of what Phase 1 can and
 cannot claim today.
 
-## 1. No E2 evidence exists
+## 1. The Windows CI job is not green yet
 
-The contract requires E2 — Windows CI or a controlled Windows integration run —
-for I1, I2, I8 and I9. Nothing in this repository has produced it.
+E2 — Windows CI, or a controlled Windows integration run — now exists from two
+places, and neither is a green CI job.
 
-- **What is missing:** a run of the host tests on `windows-2022`.
-- **What would close it:** the new `.github/workflows/windows-host.yml` job, once
-  it has run and its log is recorded. It is written, not run.
-- **Why it cannot be faked:** the job object, the suspended spawn and the
-  confirmed kill are Windows-only; Linux cannot produce that evidence and no
-  amount of fakes turns E1 into E2.
+- **The owner's controlled Windows integration run**, commit `92991f6`: 370 passed,
+  2 skipped, 18 deselected, 0 failed. That is E2 for I1, I2, I8 and I9.
+- **The host job's own runs** at `d9fa807` and `47b341c`: 409 host tests passed on
+  `windows-2022`, with 2 failures from Phase 0's browser tests because the job
+  installed the Python packages without the Playwright browser binary.
+- **What is still missing:** a green run of `.github/workflows/windows-host.yml`
+  with the browser step added. It is one run away, and until it exists no document
+  here claims the job is green.
 
-## 2. T9 has not run, so T5-A is open
+Why the CI job cannot stand in for E3 whatever it says: the job object, the
+suspended spawn and the confirmed kill need a real desktop, and the activity
+detector needs a person. A hosted runner gives neither the owner's machine nor his
+applications, so the native evidence stays E3 and only his machine produces it.
 
-`tests/test_host_native.py` exists, collects 18 tests, and has never executed
-anywhere. The first native run should be expected to need corrections: the
-accessibility names the controlled test app exposes through UIA are the one thing
-that could not be checked from here.
+## 2. T9 has run, and T5-A is closed
 
-T5-A requires N1 to N5 recorded at E3 on the owner's machine. Until that happens,
-Phase 1 is not accepted, and no document here says otherwise.
+`tests/test_host_native.py` holds 22 scenarios and all 22 passed at E3 on the
+owner's Windows 10 Pro 22H2 machine at tip `47b341c`: 19 automated, then the three
+keyboard scenarios separately (2.58 s, 14.08 s, 120.15 s).
+
+The earlier form of this section said the first native run should be expected to
+need corrections because the accessibility names the test app exposes could not be
+checked from the build machine. That was right, and understated: **eleven runs were
+needed, and every one of them found a defect in code that was green at E1.** The
+run-by-run record is in `docs/phase1-test-evidence.md` and summarised in
+`docs/phase1-native-windows-report.md`.
 
 ## 3. The suspended piped spawn: built, and only partly proven
 
@@ -35,9 +45,10 @@ only the child's ends inheritable, `CreateProcessW` with `CREATE_SUSPENDED`,
 `IsProcessInJob` to confirm it, and `ResumeThread` only after that.
 
 **What is proven where:** the ordering is proven at E1 against a stub of the Win32
-calls, and the child-is-suspended-until-resumed claim has a native test
-(`test_the_worker_is_suspended_until_it_is_resumed`) which has not passed yet.
-Until it does, the ordering is E1 plus an unrun native test, not E2 or E3.
+calls, and the child-is-suspended-until-resumed claim is proven at E3 by
+`test_the_worker_is_suspended_until_it_is_resumed`, which passes on the owner's
+machine at `47b341c`. What is not proven is the same ordering under an elevated
+parent or a different job-object configuration; neither was run.
 
 This was refused rather than half-built until the third native run showed what
 its absence cost: containment cannot be established without the handle from
@@ -86,12 +97,21 @@ from `src/sovereign_twin/host/acceptance.py`, which exits non-zero when the nati
 suite did not execute. Flipping the row to required closes the gap and needs the
 host report added to Phase 0's Windows job at the same time.
 
-## 7. Five provider actions are written but natively unproven
+## 7. Five of the eight actions have never been performed against a real control
 
-`invoke`, `set_value`, `select`, `focus` and `close_window` are implemented in the
-provider and mapped from the tool surface, and their mapping is tested at E1. That
-pywinauto actually performs them against a real control is T9's evidence, and T9
-has not run.
+The host exposes eight actions. The native suite performs three of them against a
+real control: `invoke`, `click` (including the physical click that a real button
+notices), and `type` into a real edit control. `close_window` is exercised only in
+the approval test, which stops before anything closes, so its actual close is
+unproven as well.
+
+- **Unproven:** `keypress`, `set_value`, `select`, `focus`, and `close_window`'s
+  close.
+- **Why it matters:** these are the actions a planner reaches for on a form, a
+  list, or a window it wants gone, and their mapping to pywinauto is E1 only.
+- **What would close it:** one native scenario per action against the controlled
+  test app, which now has an edit control and a button and would need a combo box
+  and a focusable second control.
 
 ## 7a. The plan's N1 wording contradicts the detector's design
 
@@ -103,12 +123,20 @@ not the sentence: injected input is not reported, and real input is. If the plan
 wording is what the owner meant, the filter is what has to change, and that is a
 design decision rather than a test fix.
 
-## 8. The activity detector is unproven on a real desktop
+## 8. The activity detector is proven on one machine, and only there
 
 The vendored OpenAdapt observer is wired in presence-only, with its licence and
-notice, and the hand-written detector is the fallback. Neither has been measured
-against a real desktop here. N1 to N5 are the only tests that can settle it, and
-they are E3 only.
+notice, and the hand-written detector is the fallback. At E3 on the owner's machine
+the observer reports a key pressed by hand (2.58 s), ignores injected input, notices
+a workstation lock (14.08 s), and reports nothing while a video plays for two
+minutes with nobody touching the machine.
+
+- **Proven:** those four things, on that machine, in an interactive session.
+- **Not proven:** any other machine, an RDP or remote session, multiple monitors, a
+  session that is locked for hours, a machine with a hardware input device that
+  looks synthetic, or the fallback detector rather than the observer.
+- **What would close it:** runs on a second machine, and a session that is remote
+  rather than local. Neither exists.
 
 ## 8a. The host cannot drive a Tk application
 
@@ -150,8 +178,17 @@ UIA. Neither surface is trusted for the other's question.
 
 T2's native smoke ran in an **elevated** session. The design forbids elevation and
 has no path to it, and the integrity boundary is supposed to refuse an elevated
-target — but a non-elevated run of the host has not been recorded, so the refusal
-of an elevated target is E1 only.
+target — but the refusal is E1 only.
+
+The eleven native runs happened in whatever session the owner's terminal was in,
+and that was not recorded either. So two separate things are unknown: whether the
+host has ever run non-elevated on his machine (probably yes, and unrecorded), and
+whether it refuses an elevated target in practice (E1 only, and the more important
+of the two).
+
+**What would close it:** one recorded run in a non-elevated terminal, and one
+deliberate attempt from an elevated host against an elevated target, which should
+refuse.
 
 ## 10. One deliberate conservatism in the classifier
 

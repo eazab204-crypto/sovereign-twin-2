@@ -46,6 +46,13 @@ jobs:
           pip install -e ".[host]"
           python -c "import pywinauto, win32api, comtypes, psutil; print('host pins import')"
 
+      # The whole test tree runs in this job, and two Phase 0 tests drive a real
+      # browser. Without the browser binary they fail with "Executable doesn't
+      # exist", which is an environment failure rather than a code failure: the
+      # first two runs of this job failed exactly that way.
+      - name: Install Chromium for Playwright
+        run: python -m playwright install chromium
+
       - name: Host unit and adapter tests on Windows
         run: python -m pytest tests -q -m "not windows"
 

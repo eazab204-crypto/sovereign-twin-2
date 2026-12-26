@@ -12,7 +12,7 @@ It is deliberately boring about claims: where a thing has not run, it says so.
 T0 probe -> T1 settings -> T2 smoke (E3, owner) -> T3 seam -> T4 refs
       -> T5 worker/guard/availability/activity -> T5-I gate
       -> T6 five tools + entry point -> T7 verifiers -> T8 classifier
-      -> T9 native suite -> T5-A (open) -> T10 CI
+      -> T9 native suite -> T5-A (closed at E3) -> T10 CI
 ```
 
 Phase 0 is untouched. The host is a package under `src/sovereign_twin/host/`
@@ -36,8 +36,8 @@ directory — is recorded as a deviation and resolved without editing anything
 | T7 | `5b9ffce` | five verifiers, the `effect: "unknown"` shape, the baseline comparison, the pre-action screenshot | E1 |
 | T8 | `e62a9ed` | `host/policy.py`: the per-call classifier on the existing approval ladder | E1 |
 | T9 | `6db5317` | `host/test_app.py` and `tests/test_host_native.py`: the controlled window, the twelve scenarios, N1–N5, the kill-quarantine test | **run natively ten times on the owner's machine**; each run found a real defect in code that was green at E1; tenth run 18 passed, 1 failed |
-| T5-A | — | — | **blocked on E3** |
-| T10 | `fa4dbed` | `.github/workflows/windows-host.yml`, `host/acceptance.py`: the Windows host job and the capability that fails when the native suite did not execute | written, not run |
+| T5-A | — | — | **closed: 22 of 22 native scenarios passed at E3** (19 automated, then the three keyboard ones: 2.58 s, 14.08 s, 120.15 s) |
+| T10 | `fa4dbed`, and the browser step added at this tip | `.github/workflows/windows-host.yml`, `host/acceptance.py`: the Windows host job and the capability that fails when the native suite did not execute | **run twice, failed both times on a missing Playwright browser in that job**; 409 host tests passed on `windows-2022` (E2), the capability step refused the run as designed, and the fix is in the job |
 
 Documentation: `docs/phase1-test-evidence.md`, `docs/phase1-known-limitations.md`,
 this report, and the T0/T1 records committed earlier.
@@ -128,18 +128,32 @@ baseline** except the two additive dependency blocks A17 already permits.
 
 ## What is not done
 
-- **E2 from CI.** I1, I2, I8 and I9 have E2 from the owner's own Windows run
-  (`92991f6`, 370 passed, 2 skipped, 18 deselected, 0 failed), which is a
-  controlled Windows integration run. `.github/workflows/windows-host.yml` has
-  still never executed: the workflow is written, not proven.
-- **A native run with the tenth run's fix in it**, and therefore **T5-A**. The
-  suite has run natively ten times and every run found a defect in code that was
-  green at E1; the fix for the tenth run's failure is E1 evidence until run
-  eleven happens.
-- The **suspended piped spawn**. Refused with a reason rather than half-built.
-- `docs/phase1-native-windows-report.md`, which is written from a native run that
-  leaves the suite green. No run has yet.
-- The release recommendation. It cannot be made honestly yet: the contract's own
-  gate requires native evidence that does not exist. The honest current state is
-  **NOT ACCEPTED — pending E2 and E3**, not because anything failed, but because
-  the evidence the contract requires has not been produced.
+- **A green Windows CI run.** The host job has run twice and failed both times on
+  a missing Playwright browser in the job itself; the step is added, and the run at
+  this tip is the one that settles it. What the failed runs do establish is E2 for
+  the host tests: 409 passed on Windows Server 2022.
+- **The elevated-session refusal.** E1 only. The design forbids elevation and
+  refuses an elevated target, and no run has recorded the elevation it happened in.
+- **Four of the eight actions.** `keypress`, `set_value`, `select` and `focus` are
+  never performed by the native suite, and `close_window` stops at the approval.
+- **`docs/phase1-native-windows-report.md`** is written; what it cannot say is
+  anything beyond the machine and the runs it names.
+- **The release recommendation** is in that report. It is an acceptance with the
+  limits named, not a clean bill: nothing failed, and three gaps are open.
+
+## Release recommendation
+
+**Accept Phase 1 as a working Windows host agent on this evidence, with the limits
+named in `docs/phase1-native-windows-report.md` §4 carried into the acceptance.**
+
+The grounds, stated as narrowly as the evidence allows: 22 of 22 native scenarios
+passed on the owner's Windows 10 machine, driving a real desktop from read to
+verified action; the whole suite is 414 passed and 22 skipped on the build machine
+with nothing skipped that could have run; 409 host tests passed on Windows Server
+2022 in CI; and every defect the native runs found is fixed with a test that was
+red before it.
+
+What this does not say: that the host is safe against an elevated target (E1
+only), that all eight of its actions have been performed against a real control
+(four have not), that it has ever driven an application other than the controlled
+test app and Notepad, or that its CI job is green — that last one is a run away.

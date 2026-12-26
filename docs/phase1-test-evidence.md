@@ -27,8 +27,8 @@ Evidence classes, as the contract defines them:
 | T7 — verifiers | E1 | an unchanged desktop is `effect_unknown`, an already-true post-condition is not proof, a tampered screenshot fails, a killed action leaves its pre-action image | that a real screenshot matches the real screen |
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
 | T9 — native suite | **E3, green** (owner's machine, `47b341c`) | 19 passed, 3 skipped, 0 failed, 414 deselected at 01:07 on 27 December 2026; every scenario the suite holds ran on a real desktop, and each of the ten earlier runs found a real defect in code that was green at E1 | the three keyboard scenarios, which need a person and `--run-native-manual`; nothing in it proves the elevated-session path |
-| T5-A — final acceptance | **blocked** | — | needs N1–N5 recorded at E3 on the owner's machine; nothing in this repository can close it |
-| T10 — CI and acceptance wiring | **partly built, unrun** | the separate `windows-2022` host job and a host-owned capability report that fails a run where every native test was skipped | it has never executed; the Phase 0 gate cannot yet carry the capability name (see the conflict below) |
+| T5-A — final acceptance | **closed, 22 of 22 at E3** | every scenario the native suite holds passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | nothing about elevation, and nothing about the four actions the suite never performs (see the limitations document) |
+| T10 — CI and acceptance wiring | **run, and failing on a setup omission** | the separate `windows-2022` host job ran twice, and the host tests inside it passed 409 with 2 failures from Phase 0's browser tests because the job had no browser binary; the capability step correctly refused the run | a green run: the fix is in, and the run at this tip is the one that settles it |
 
 **E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
 2026, commit `92991f6`: **370 passed, 2 skipped, 18 deselected, 0 failed**. That
@@ -52,12 +52,36 @@ verification, the post-condition readers, the foreground and session signals, th
 quarantine after a killed action, and the two refusal paths that need a real
 provider to refuse.
 
-What it does not establish: the three keyboard scenarios (the real-input half of
-N1, the lock and unlock of N2, and the video-and-reading half of N4), the
-elevated-session path, and anything about `.github/workflows/windows-host.yml`,
-which still has not executed. **T5-A therefore stays open** until the keyboard
-scenarios are recorded; the suite being green is not the same claim as the
-acceptance gate being met, and the difference is exactly those three skips.
+What it left open was the three keyboard scenarios, and they were then run
+separately on the same machine and the same tip:
+
+| Scenario | Result |
+|---|---|
+| `test_win32_reports_real_input` — a key pressed by hand is reported | 1 passed, 2.58 s |
+| `test_win32_detects_lock_and_unlock` — Win+L is noticed | 1 passed, 14.08 s |
+| `test_win32_does_not_treat_video_or_reading_as_input` — two minutes of a video, nobody touching the machine, is not activity | 1 passed, 120.15 s |
+
+**That closes T5-A: 22 of 22 native scenarios passed at E3 on the owner's
+machine, 0 failed.** The distinction the earlier text drew still holds and is now
+met rather than waived: the suite being green was not the acceptance gate, and the
+three keyboard scenarios were the difference.
+
+What E3 still does not establish is named in the limitations document and in
+`docs/phase1-native-windows-report.md`: the elevated-session refusal, the four
+actions the suite never performs (`keypress`, `set_value`, `select`, `focus`, and
+`close_window`'s actual close), and any application other than the controlled test
+app and Notepad.
+
+**The Windows CI job has run, and it failed twice before this was known.** Two
+runs of `.github/workflows/windows-host.yml` — at `d9fa807` and at `47b341c` —
+failed at the same step with `2 failed, 409 passed, 3 skipped, 22 deselected`. The
+two failures are Phase 0 browser tests, and the cause is an omission in that job
+rather than in the host: it installed the Python packages without the Playwright
+browser binary. Phase 0's own job installs Chromium explicitly; this one did not.
+The step is added. Two things follow: **409 host tests passed on Windows Server
+2022**, which is E2 for the host unit and adapter tests from a real CI run, and
+the earlier claim in this document that the job had never executed was wrong and
+is corrected here.
 
 **T5's containment had never run natively.** This is worth stating on its own,
 because it is the pattern a reviewer should see rather than a footnote. The job
