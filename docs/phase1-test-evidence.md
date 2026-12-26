@@ -51,9 +51,9 @@ Command: `python -m pytest tests/test_host_config.py -q` - **27 passed**, exit c
 
 | Field | Value |
 |---|---|
-| Command | `git diff --name-only 7e924d7 -- src/sovereign_twin tests .env.example config .github` (excluding `src/sovereign_twin/host`) |
+| Command | `git diff --diff-filter=MDR --name-only 7e924d7 -- src/sovereign_twin tests .env.example config .github ':!src/sovereign_twin/host'` |
 | Result | empty output |
-| Meaning | no Phase 0 file was modified, added to or removed |
+| Meaning | no Phase 0 file was modified, deleted or renamed. New files under `host/` are additions and are excluded by the path filter; `--diff-filter=MDR` is what makes the check about change rather than about presence |
 | Evidence level | E1 |
 
 ### 1.4 The manifests are additive
