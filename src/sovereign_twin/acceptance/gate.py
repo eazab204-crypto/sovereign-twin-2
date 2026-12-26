@@ -61,6 +61,10 @@ SPECS: dict[str, CapabilitySpec] = {
         CapabilitySpec("audit_and_receipts", True, CORE, "ledger and receipts verify"),
         CapabilitySpec("end_to_end", True, CORE, "the unified scenario finishes and verifies"),
         CapabilitySpec("windows_compatibility", True, PLATFORM, "the suite and scenario run on Windows"),
+        # Phase 1 host capability. Optional until the native suite is stable, as
+        # the Phase 1 plan requires; the host job's own step already refuses a run
+        # where the native tests did not execute.
+        CapabilitySpec("windows_host_agent", False, PLATFORM, "the host tools run against a real Windows desktop"),
         CapabilitySpec("openhands", True, INTEGRATED, "OpenHands executes a bounded task"),
         CapabilitySpec("ollama_inference", True, INTEGRATED, "Ollama completes an inference request"),
         CapabilitySpec("cloud_provider", False, OPTIONAL, "a free-tier cloud model answers"),

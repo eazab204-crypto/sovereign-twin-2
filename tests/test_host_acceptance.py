@@ -77,3 +77,38 @@ def test_the_capability_is_marked_required(tmp_path, capsys):
     acceptance.main(["--junit", str(report)])
     payload = json.loads(capsys.readouterr().out)
     assert payload["capabilities"][0]["required"] is True
+
+
+# -- the gate can resolve the host capability (owner-authorized A17 exception)
+
+def test_the_gate_knows_the_host_capability():
+    from sovereign_twin.acceptance.gate import SPECS
+
+    spec = SPECS["windows_host_agent"]
+    assert spec.group == "platform"
+    # Optional until the native suite is stable, as the Phase 1 plan requires.
+    assert spec.required is False
+    assert "windows_host_agent" not in __import__(
+        "sovereign_twin.acceptance.gate", fromlist=["REQUIRED"]).REQUIRED
+
+
+def test_a_host_report_is_resolved_by_the_gate(tmp_path, capsys):
+    from sovereign_twin.acceptance.gate import aggregate
+
+    report = write_report(tmp_path, tests=4)
+    payload = acceptance.capability(acceptance.summarise_junit(report))
+    result = aggregate({"host": payload})
+    capability = result["capabilities"]["windows_host_agent"]
+    assert capability["status"] == "PASS"
+    assert capability["job"] == "host"
+
+
+def test_a_run_without_the_host_report_reports_it_incomplete(tmp_path, capsys):
+    from sovereign_twin.acceptance.gate import aggregate
+
+    report = write_report(tmp_path, tests=4)
+    payload = acceptance.capability(acceptance.summarise_junit(report))
+    result = aggregate({"phase0": {"job": "phase0", "capabilities": []}})
+    capability = result["capabilities"]["windows_host_agent"]
+    assert capability["status"] == "INCOMPLETE"
+    assert capability["detail"] == "no job reported this capability"

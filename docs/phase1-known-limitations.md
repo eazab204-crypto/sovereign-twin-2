@@ -70,13 +70,18 @@ The plan's T10 lists `src/sovereign_twin/acceptance/scenario.py` and
 the `windows_host_agent` capability cannot be added to the gate's list without
 violating the contract.
 
-**Resolution (recorded 26 December 2026):** the Phase 0 files are not edited. The
-host capability stays its own report, and the release decision reads it beside the
-Phase 0 gate. A17 is the contract's absolute constraint, the plan's file list is a
-plan, and where the two disagree the boundary that protects Phase 0 wins. The cost
-is one extra file in the release procedure, which the workflow already produces:
-`src/sovereign_twin/host/acceptance.py` writes `host-acceptance.json` and fails
-when the native suite did not execute.
+**Resolution (26 December 2026):** the owner explicitly authorized the edit —
+"عدليه عادي زي ما الخطه بتقول", 11:03:10 PM EET. One file changed,
+`src/sovereign_twin/acceptance/gate.py`, with four added lines and nothing else:
+a `windows_host_agent` row in `SPECS`, marked optional because the plan says it
+becomes required only once the native tests are stable.
+
+**The limitation that remains:** the capability is *optional* in the gate today.
+A release whose host report is missing or failing is reported as `INCOMPLETE` or
+`FAIL` for that capability but is not refused by `gate` alone. The refusal comes
+from `src/sovereign_twin/host/acceptance.py`, which exits non-zero when the native
+suite did not execute. Flipping the row to required closes the gap and needs the
+host report added to Phase 0's Windows job at the same time.
 
 ## 7. Five provider actions are written but natively unproven
 

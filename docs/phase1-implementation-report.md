@@ -83,11 +83,48 @@ hand-written detector remains the fallback.
    `cli.py` edit.
 3. The T8 classifier lives in `host/policy.py` rather than `host/windows_tools.py`,
    because the decision belongs to the policy engine.
-4. T10's gate registration cannot be done without editing a protected Phase 0
-   file. Decided: the Phase 0 files stay untouched and the host capability is read
-   beside the Phase 0 gate, so the release procedure gains one report and loses
-   nothing.
+4. T10's gate registration: the Phase 0 gate now carries the host capability,
+   under the one authorized A17 exception recorded below.
 5. `close_window` needs an approval for every window, not only document windows.
+
+
+## The one A17 exception, and why it exists
+
+On 26 December 2026 the owner authorized a single edit inside the protected
+boundary. This section records it exactly, so a reviewer diffing against the
+baseline finds nothing unexplained.
+
+**His words:** "عدليه عادي زي ما الخطه بتقول" ("edit it as the plan says"),
+app-chat, 11:03:10 PM EET, author `user`.
+
+**File:** `src/sovereign_twin/acceptance/gate.py`.
+
+**Lines added:** four, immediately after the `windows_compatibility` row in
+`SPECS` — three comment lines and one `CapabilitySpec` row:
+
+```python
+        CapabilitySpec("windows_host_agent", False, PLATFORM, "the host tools run against a real Windows desktop"),
+```
+
+Nothing was modified, renamed, deleted or reformatted. `git diff` against the
+baseline shows insertions and no deletions in that file.
+
+**Why:** the plan's T10 requires the host capability to be resolvable by the
+release gate. Without this row the gate raises `KeyError` on the host report,
+because `_cap` looks every capability up in `SPECS`. The alternative — a host
+report sitting beside the gate, never referenced by it — was the conservative
+reading, and the owner overrode it explicitly rather than by implication.
+
+**Why it is optional, not required:** the plan says the capability is "required
+only once the native tests are stable". It is also the only form that does not
+break Phase 0's own Windows job: a required capability that no job reports is
+`INCOMPLETE`, so `windows.yml`'s release-gate step would go red on the next push
+for a report it does not produce. Flipping the one boolean to `True` is the
+change to make when the native suite is stable, and it needs the host report
+added to that job's gate step at the same time.
+
+**Everything else outside `src/sovereign_twin/host/` is byte-identical to the
+baseline** except the two additive dependency blocks A17 already permits.
 
 ## What is not done
 
