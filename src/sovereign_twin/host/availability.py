@@ -45,6 +45,18 @@ def _parse(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def _refusal(status: "AvailabilityStatus") -> PolicyDenied:
+    """The specific refusal the design names, not one generic denial."""
+    from .errors import DesktopExpired, DesktopRevoked, DesktopUnavailable
+
+    reason = status.reason or "desktop availability is not granted"
+    if status.revoked_at is not None:
+        return DesktopRevoked(reason, detail={"revoked_at": str(status.revoked_at)})
+    if status.granted_at is not None and status.expires_at is not None:
+        return DesktopExpired(reason, detail={"expires_at": str(status.expires_at)})
+    return DesktopUnavailable(reason)
+
+
 @dataclass(frozen=True)
 class AvailabilityStatus:
     """What the owner has granted, and whether it is still live."""
@@ -107,7 +119,7 @@ class AvailabilityService:
         """Called before every dispatch. Raises when the grant is not live."""
         status = self.status()
         if not status.live:
-            raise PolicyDenied(status.reason or "desktop availability is not granted")
+            raise _refusal(status)
         return status
 
     # -- writes -----------------------------------------------------------

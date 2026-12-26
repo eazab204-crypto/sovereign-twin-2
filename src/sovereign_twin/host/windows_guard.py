@@ -336,10 +336,13 @@ class WindowsGuard:
 
     # -- dispatch ---------------------------------------------------------
 
-    def dispatch(self, operation_id: str, request: dict[str, Any], *, holder: str) -> None:
-        """Send one request, or refuse. The gate order is the invariant order."""
-        if not operation_id:
-            raise ValueError("a dispatch needs an operation id")
+    def admit(self, holder: str) -> None:
+        """The gate, without sending anything: state, containment, lease, grant.
+
+        ``host.windows_act`` and ``host.windows_launch`` reach the desktop by
+        different routes, and both must pass the same four checks in the same
+        order. That is why the checks live here and not inside ``dispatch``.
+        """
         if self._record.state != IDLE:
             raise DesktopSuspect(
                 f"the session is {self._record.state}; no desktop action may be dispatched",
@@ -355,6 +358,12 @@ class WindowsGuard:
         if self._lease_holder != holder:
             raise PolicyDenied(f"the desktop lease is held by {self._lease_holder}")
         self.availability.require_live()
+
+    def dispatch(self, operation_id: str, request: dict[str, Any], *, holder: str) -> None:
+        """Send one request, or refuse. The gate order is the invariant order."""
+        if not operation_id:
+            raise ValueError("a dispatch needs an operation id")
+        self.admit(holder)
         if self.worker is None:
             raise HostUnavailable("there is no worker to dispatch to")
         self._transition(BUSY, operation_id=operation_id, event=f"{EV_SESSION}.busy",

@@ -15,9 +15,13 @@ import pytest
 from sovereign_twin.config import Settings
 from sovereign_twin.errors import ConfigurationError
 from sovereign_twin.host.config import (
+    DEFAULT_ACTION_TIMEOUT_S,
+    DEFAULT_BACKEND,
     DEFAULT_JOB_VERIFY_POLL_S,
     DEFAULT_JOB_VERIFY_TIMEOUT_S,
     DEFAULT_PRESENCE_SOURCE,
+    DEFAULT_TREE_MAX_DEPTH,
+    DEFAULT_TREE_MAX_NODES,
     PRESENCE_SOURCES,
     HostSettings,
 )
@@ -44,6 +48,12 @@ def test_every_host_setting_has_its_approved_default():
     assert settings.presence_source == DEFAULT_PRESENCE_SOURCE == "observer"
     assert settings.job_verify_timeout_s == DEFAULT_JOB_VERIFY_TIMEOUT_S == 5.0
     assert settings.job_verify_poll_s == DEFAULT_JOB_VERIFY_POLL_S == 0.05
+    assert settings.backend == DEFAULT_BACKEND == "pywinauto"
+    assert settings.launch_allowlist == ()
+    assert settings.action_timeout_s == DEFAULT_ACTION_TIMEOUT_S == 15.0
+    assert settings.tree_max_nodes == DEFAULT_TREE_MAX_NODES == 800
+    assert settings.tree_max_depth == DEFAULT_TREE_MAX_DEPTH == 12
+    assert settings.require_lease is True
 
 
 def test_defaults_mean_disabled_even_with_an_empty_environment():
@@ -117,6 +127,8 @@ def test_redacted_output_carries_no_secret_and_is_json_safe():
     summary = HostSettings.from_env({"ST_HOST_ENABLED": "1"}).redacted()
     assert set(summary) == {
         "enabled", "presence_source", "job_verify_timeout_s", "job_verify_poll_s",
+        "backend", "launch_allowlist", "action_timeout_s", "tree_max_nodes",
+        "tree_max_depth", "require_lease",
     }
     assert summary["enabled"] is True
     # No key hints at a credential, and the whole summary serialises.
@@ -153,3 +165,23 @@ def test_importing_the_host_package_pulls_in_no_windows_module():
 
     windows_modules = {"win32api", "win32job", "win32process", "win32event", "pywinauto", "comtypes"}
     assert not windows_modules & set(sys.modules)
+
+
+def test_the_launch_allowlist_is_parsed_and_empty_by_default():
+    assert HostSettings.from_env({}).launch_allowlist == ()
+    parsed = HostSettings.from_env({"ST_HOST_LAUNCH_ALLOWLIST": "notepad.exe, calc.exe ,,"})
+    assert parsed.launch_allowlist == ("notepad.exe", "calc.exe")
+
+
+def test_an_unknown_backend_is_rejected():
+    with pytest.raises(ConfigurationError):
+        HostSettings.from_env({"ST_HOST_BACKEND": "uia2"})
+
+
+def test_the_tree_caps_and_the_action_deadline_are_positive():
+    with pytest.raises(ConfigurationError):
+        HostSettings.from_env({"ST_HOST_TREE_MAX_NODES": "0"})
+    with pytest.raises(ConfigurationError):
+        HostSettings.from_env({"ST_HOST_TREE_MAX_DEPTH": "many"})
+    with pytest.raises(ConfigurationError):
+        HostSettings.from_env({"ST_HOST_ACTION_TIMEOUT_S": "-1"})

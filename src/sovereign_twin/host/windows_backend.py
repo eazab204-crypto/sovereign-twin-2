@@ -35,7 +35,8 @@ MAX_NODES = 400
 
 #: The actions the seam will carry. Anything else is refused before a provider
 #: sees it. The five tools (T6) are built from these, not beside them.
-ACTIONS = ("click", "type_text", "key", "read_text")
+ACTIONS = ("invoke", "click", "type_text", "key", "set_value", "select", "focus",
+           "close_window", "read_text")
 
 #: How long a responsiveness probe waits for a window to answer.
 RESPONSIVE_PROBE_MS = 750
@@ -443,6 +444,27 @@ class PywinautoBackend:
                 return {"action": action, "performed": True}
             if action == "key":
                 target.type_keys(str(kwargs.get("keys", "")), with_spaces=True)
+                return {"action": action, "performed": True}
+            if action == "invoke":
+                target.invoke()
+                return {"action": action, "performed": True}
+            if action == "set_value":
+                value = str(kwargs.get("text", ""))
+                try:
+                    target.set_edit_text(value)
+                except Exception:
+                    target.type_keys(value, with_spaces=True)
+                return {"action": action, "performed": True, "value": value}
+            if action == "select":
+                target.select()
+                return {"action": action, "performed": True}
+            if action == "focus":
+                target.set_focus()
+                return {"action": action, "performed": True}
+            if action == "close_window":
+                # Closing is a window operation: it takes the whole window, not
+                # one control inside it.
+                self._connect(window_handle).close()
                 return {"action": action, "performed": True}
             if action == "read_text":
                 try:

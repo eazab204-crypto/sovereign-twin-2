@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..errors import SovereignError
+from ..errors import PolicyDenied, SovereignError
 
 
 class HostError(SovereignError):
@@ -26,6 +26,19 @@ class HostError(SovereignError):
 
 class HostUnavailable(HostError):
     """The host cannot run here: not Windows, no provider, or the host is off."""
+
+
+class DesktopUnavailable(PolicyDenied):
+    """No owner grant is live, so a physical desktop action is refused."""
+
+
+class DesktopExpired(DesktopUnavailable):
+    """The grant ran out on its own (I12)."""
+
+
+class DesktopRevoked(DesktopUnavailable):
+    """A signal revoked the grant: lock, disconnect, physical input or a foreign
+    foreground window (I11)."""
 
 
 class StaleRef(HostError):

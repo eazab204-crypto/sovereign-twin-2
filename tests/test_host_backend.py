@@ -116,7 +116,9 @@ def test_both_implementations_satisfy_the_protocol():
 def test_the_protocol_has_exactly_the_six_approved_methods():
     for name in ("list_windows", "read_tree", "resolve", "invoke", "screenshot", "launch"):
         assert hasattr(WindowsBackend, name)
-    assert set(ACTIONS) == {"click", "type_text", "key", "read_text"}
+    # The wire vocabulary covers the eight approved tool actions.
+    assert set(ACTIONS) == {"invoke", "click", "type_text", "key", "set_value",
+                            "select", "focus", "close_window", "read_text"}
 
 
 def test_the_caps_are_positive_and_ordered():
