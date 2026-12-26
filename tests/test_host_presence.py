@@ -292,3 +292,56 @@ def test_vendored_import_boundary():
                     if "_vendor" in alias.name and path.name != "presence.py":
                         offenders.append((path.name, alias.name))
     assert offenders == [], f"only presence.py may import _vendor, found {offenders}"
+
+
+# -- the vendored subset --------------------------------------------------
+
+def test_the_vendored_subset_imports_without_windows():
+    from sovereign_twin.host._vendor.openadapt_input import EVENT_CLASSES, PresenceObserver
+
+    assert set(EVENT_CLASSES) == {"key", "mouse", "wheel"}
+    assert callable(PresenceObserver)
+
+
+def test_the_vendored_subset_refuses_to_construct_off_windows():
+    from sovereign_twin.host._vendor.openadapt_input import (
+        InputObserverUnavailableError,
+        PresenceObserver,
+    )
+
+    with pytest.raises(InputObserverUnavailableError):
+        PresenceObserver(on_event=lambda kind: None)
+
+
+def test_the_vendored_subset_carries_its_licence_and_notice():
+    vendor = HOST_DIR / "_vendor" / "openadapt_input"
+    licence = (vendor / "LICENSE").read_text(encoding="utf-8")
+    notice = (vendor / "NOTICE.md").read_text(encoding="utf-8")
+    assert "MIT License" in licence
+    assert "MLDSAI Inc., Richard Abrich, and contributors" in licence
+    assert "93b49f3" in notice
+    assert "presence" in notice.lower()
+
+
+def test_the_vendored_subset_reads_no_key_identity():
+    """The cut is checked, not trusted: the only payload field read is ``flags``.
+
+    Read from the syntax tree rather than the text, so the module's own docstring
+    naming what was removed does not count as code that still does it.
+    """
+    source = (HOST_DIR / "_vendor" / "openadapt_input" / "windows.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    payload_attributes = {
+        node.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+        and node.value.id == "payload"
+    }
+    assert payload_attributes == {"flags"}, f"the cut reads {sorted(payload_attributes)}"
+
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    for removed in ("ObservedKey", "ObservedMouseMove", "ObservedMouseButton",
+                    "ObservedMouseScroll", "_key_identity", "key_char"):
+        assert removed not in names, f"the cut still references {removed}"

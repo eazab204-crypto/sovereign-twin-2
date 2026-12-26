@@ -204,10 +204,18 @@ class VendoredPresenceAdapter:
         self._events: list[PresenceEvent] = []
 
     def start(self) -> None:
-        from ._vendor.openadapt_input import PresenceObserver
+        from ._vendor.openadapt_input import (
+            InputObserverError,
+            PresenceObserver,
+        )
 
-        self._observer = PresenceObserver(on_event=self._on_event)
-        self._observer.start()
+        try:
+            self._observer = PresenceObserver(on_event=self._on_event)
+            self._observer.start()
+        except InputObserverError as exc:
+            # The vendor error is a host refusal by another name: the detector
+            # could not be installed, and the caller decides what to do.
+            raise HostUnavailable(f"the presence observer could not start: {exc}") from exc
 
     def stop(self) -> None:
         if self._observer is not None:
