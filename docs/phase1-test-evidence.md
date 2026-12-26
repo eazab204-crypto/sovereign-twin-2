@@ -20,13 +20,13 @@ Evidence classes, as the contract defines them:
 | T1 — host settings | E1 | the host is off by default, every setting parses, nothing secret is printed, Phase 0 settings are untouched | nothing about Windows |
 | T2 — pywinauto smoke | E1 + **E3** (owner's run, 26 Dec) | win32 and uia enumeration, typing, `ProcessNotFoundError` in 2.0 s, an unresponsive child killed and confirmed dead, on his machine | that the host's own guard behaves this way (that is T5) |
 | T3 — provider seam | E1 | the six-method seam, the error taxonomy, the read path, the refusal off Windows | that pywinauto returns the shapes the fake returns |
-| T4 — element refs | E1 | a ref is a hash of the element, a changed element is refused before input, refs do not cross tasks, and a second read of a window keeps its references (`3fdd898`) | that real UIA elements hash stably across a window's life; the second-read fix has not run natively yet |
+| T4 — element refs | E1 + **E3** (`47b341c`) | a ref is a hash of the element, a changed element is refused before input, refs do not cross tasks, and a second read of a real window keeps its references — the tenth run's failure, fixed at `3fdd898` and green natively at `47b341c` | that a reference survives a window being rebuilt, which is refused by design rather than proven |
 | T5 — worker, guard, availability, activity | E1 | the eighteen containment and termination tests, the availability grant, the activity signals, the vendored observer's presence-only import | that `Win32ActivitySource` reads a real desktop correctly |
 | T5-I — implementation gate | E1 | all thirteen invariants, each with its canonical test; the assembly fails if one disappears | E2 for I1, I2, I8, I9 |
 | T6 — five tools, separate entry point | E1 | five valid Draft 2020-12 schemas, the refusals at the schema boundary, the Phase 0 registry unchanged, both entry points seeing one database | that the tools drive a real desktop |
 | T7 — verifiers | E1 | an unchanged desktop is `effect_unknown`, an already-true post-condition is not proof, a tampered screenshot fails, a killed action leaves its pre-action image | that a real screenshot matches the real screen |
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
-| T9 — native suite | **E3 for ten runs** (owner's machine) | 18 tests, run natively ten times: the ten passes each found a real defect in E1-green code, and the tenth run is 18 passed and 1 failed | that the run-eleven fix works natively; nothing in it proves the elevated-session path |
+| T9 — native suite | **E3, green** (owner's machine, `47b341c`) | 19 passed, 3 skipped, 0 failed, 414 deselected at 01:07 on 27 December 2026; every scenario the suite holds ran on a real desktop, and each of the ten earlier runs found a real defect in code that was green at E1 | the three keyboard scenarios, which need a person and `--run-native-manual`; nothing in it proves the elevated-session path |
 | T5-A — final acceptance | **blocked** | — | needs N1–N5 recorded at E3 on the owner's machine; nothing in this repository can close it |
 | T10 — CI and acceptance wiring | **partly built, unrun** | the separate `windows-2022` host job and a host-owned capability report that fails a run where every native test was skipped | it has never executed; the Phase 0 gate cannot yet carry the capability name (see the conflict below) |
 
@@ -37,6 +37,27 @@ this project that was produced by the host's own suite rather than by a harness.
 
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
+
+**The eleventh native run was green.** 19 passed, 3 skipped, 0 failed, 414
+deselected, on the owner's Windows 10 Pro 22H2 machine at 01:07 on 27 December
+2026, tip `47b341c`. The three skips are the keyboard scenarios, which need
+`--run-native-manual` and a person at the machine.
+
+This is the first time the host has driven a real desktop end to end, and it is E3
+for everything the native suite covers: the job object and the suspended spawn,
+the responsiveness probe, both enumeration backends, the reference path across
+separate reads (the tenth run's fix), invoke and a physical click, typing into a
+real edit control, the dialog and its own destruction, screenshots and their
+verification, the post-condition readers, the foreground and session signals, the
+quarantine after a killed action, and the two refusal paths that need a real
+provider to refuse.
+
+What it does not establish: the three keyboard scenarios (the real-input half of
+N1, the lock and unlock of N2, and the video-and-reading half of N4), the
+elevated-session path, and anything about `.github/workflows/windows-host.yml`,
+which still has not executed. **T5-A therefore stays open** until the keyboard
+scenarios are recorded; the suite being green is not the same claim as the
+acceptance gate being met, and the difference is exactly those three skips.
 
 **T5's containment had never run natively.** This is worth stating on its own,
 because it is the pattern a reviewer should see rather than a footnote. The job
