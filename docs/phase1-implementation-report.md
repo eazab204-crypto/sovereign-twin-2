@@ -84,8 +84,9 @@ hand-written detector remains the fallback.
 3. The T8 classifier lives in `host/policy.py` rather than `host/windows_tools.py`,
    because the decision belongs to the policy engine.
 4. T10's gate registration cannot be done without editing a protected Phase 0
-   file; the host produces its own gate-shaped report instead, and the decision is
-   open with the owner.
+   file. Decided: the Phase 0 files stay untouched and the host capability is read
+   beside the Phase 0 gate, so the release procedure gains one report and loses
+   nothing.
 5. `close_window` needs an approval for every window, not only document windows.
 
 ## What is not done

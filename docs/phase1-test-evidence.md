@@ -118,7 +118,7 @@ Nothing was edited. What was built instead, additively:
   be handed to the existing aggregator unchanged once the owner authorizes the
   name to be registered there.
 
-The decision that is still open, and belongs to the owner: authorize a narrow
-additive edit to the Phase 0 gate so the capability is required by `gate`, or
-keep the host capability as a separate report that the release decision reads
-alongside it.
+Resolved: the Phase 0 files stay byte-identical and the host capability is read
+beside the Phase 0 gate. A17 is the contract's absolute constraint; the plan's
+file list is a plan. The release procedure therefore reads two reports, and the
+host one fails when the native suite did not execute.
