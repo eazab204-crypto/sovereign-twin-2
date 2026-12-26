@@ -474,6 +474,7 @@ def test_a_verified_termination_can_recover_into_a_fresh_worker(db, availability
     jobs.dead_series = [True]
     guard.on_deadline("op-1")
     assert guard.state == RECOVERING
+    guard.resolve_recovery("the click landed; the receipt was written")
     fresh = FakeWorker(pid=5151)
     guard.recover(worker=fresh)
     assert guard.state == IDLE
@@ -489,6 +490,7 @@ def test_recovery_failure_quarantines(db, availability, ledger, clock):
     jobs.active_series = [0]
     jobs.dead_series = [True]
     guard.on_deadline("op-1")
+    guard.resolve_recovery("the action did not land")
     jobs.create_error = OSError("no more jobs")
     guard.recover(worker=FakeWorker())
     assert guard.state == QUARANTINED

@@ -170,6 +170,7 @@ class WindowsGuard:
         self._record = store.load()
         self._lease_holder: str | None = None
         self._job_open = self._record.containment == CONTAINMENT_JOB
+        self._recovery_evidence: str | None = None
 
     # -- state ------------------------------------------------------------
 
@@ -292,6 +293,32 @@ class WindowsGuard:
             )
         self._transition(IDLE, operation_id=None, event=f"{EV_SESSION}.idle")
 
+    def dispatch_batch(self, operation_id: str, steps: list[dict[str, Any]], *,
+                       holder: str, fingerprint: Callable[[], Any],
+                       max_steps: int = 8) -> int:
+        """Run a short batch, stopping the moment the desktop changes (I9).
+
+        The batch is bounded, and the fingerprint is re-read before every step
+        after the first: if the desktop moved, the remaining steps are not sent,
+        because they were planned against a desktop that no longer exists.
+        """
+        if not steps:
+            raise ValueError("a batch needs at least one step")
+        if len(steps) > max_steps:
+            raise PolicyDenied(f"a batch may hold at most {max_steps} steps, got {len(steps)}")
+        baseline = fingerprint()
+        sent = 0
+        for index, step in enumerate(steps):
+            if index and fingerprint() != baseline:
+                raise DesktopSuspect(
+                    "the desktop changed during the batch; the remaining steps were not sent",
+                    stopped_after=sent, of=len(steps),
+                )
+            self.dispatch(f"{operation_id}:{index}", step, holder=holder)
+            self.finish(f"{operation_id}:{index}")
+            sent += 1
+        return sent
+
     # -- deadline and termination ----------------------------------------
 
     def on_deadline(self, operation_id: str) -> TerminationOutcome:
@@ -358,6 +385,24 @@ class WindowsGuard:
 
     # -- recovery ---------------------------------------------------------
 
+    def resolve_recovery(self, evidence: str) -> None:
+        """Record what the interrupted operation actually did (I5).
+
+        Recovery needs evidence. An empty string is not evidence, and a session
+        in ``recovering`` may not leave it without this record.
+        """
+        if self._record.state != RECOVERING:
+            raise DesktopSuspect(
+                f"there is nothing to resolve from {self._record.state}",
+                state=self._record.state,
+            )
+        if not evidence or not evidence.strip():
+            raise PolicyDenied("recovery needs evidence; an empty record is not one")
+        self._recovery_evidence = evidence.strip()
+        self.ledger.append(f"{EV_SESSION}.resolved", payload={
+            "operation": self._record.operation_id, "evidence": self._recovery_evidence,
+        })
+
     def recover(self, *, worker: WorkerHandle | None = None) -> None:
         """Leave ``recovering`` for a fresh, contained worker.
 
@@ -368,6 +413,11 @@ class WindowsGuard:
             raise DesktopSuspect(
                 f"recovery applies to {RECOVERING}, not {self._record.state}",
                 state=self._record.state,
+            )
+        if self._recovery_evidence is None:
+            raise PolicyDenied(
+                "recovery needs evidence: call resolve_recovery() with what the "
+                "interrupted operation actually did"
             )
         if worker is not None:
             self.worker = worker
@@ -380,6 +430,7 @@ class WindowsGuard:
             self._job_open = True
             self._transition(IDLE, containment=CONTAINMENT_JOB, operation_id=None,
                              event=f"{EV_SESSION}.idle", reason="recovered")
+            self._recovery_evidence = None
         except Exception as exc:
             self._job_open = False
             self._transition(
