@@ -151,6 +151,7 @@ ACT_SCHEMA: dict = {
                 "window_title_contains": {"type": "string"},
                 "element_absent": {"type": "string"},
                 "element_value_equals": {"type": "object"},
+                "window_absent": {"type": "boolean"},
             },
             "additionalProperties": False,
         },
@@ -477,6 +478,10 @@ class Observation:
                 "snapshot": self.snapshot, "values": self.values, "names": list(self.names)}
 
     def satisfies(self, expect: dict | None) -> bool:
+        if expect and expect.get("window_absent"):
+            # "The window is gone" is a real post-condition, and the only one that
+            # can be true when nothing is left to read.
+            return not self.present
         if not self.present:
             return False
         if not expect:
@@ -501,7 +506,14 @@ def observe(surface: HostSurface, handle: int, expect: dict | None = None) -> Ob
     if window is None:
         return Observation(handle=handle, present=False, title=None, snapshot=None, values={},
                            names=())
-    tree = surface.backend.read_tree(handle)
+    try:
+        tree = surface.backend.read_tree(handle)
+    except (HostUnavailable, StaleRef):
+        # The window was there a moment ago and is not any more: an action closed
+        # it. That is an outcome, not a provider failure - the ninth native run
+        # saw "Invalid handle ... passed to connect()" for exactly this reason.
+        return Observation(handle=handle, present=False, title=None, snapshot=None,
+                           values={}, names=())
     names = {node.identity.name or node.identity.automation_id for node in _walk(tree.nodes)}
     values: dict[str, str | None] = {name: None for name in names if name}
     wanted = set(((expect or {}).get("element_value_equals") or {}))

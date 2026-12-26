@@ -215,8 +215,16 @@ def find_element(session, window_ref, name):
     for node in tree["nodes"]:
         if node["name"] == name and node["ref"]:
             return node["ref"]
-    available = sorted(node["name"] for node in tree["nodes"] if node["name"])
-    raise AssertionError(f"no usable element named {name!r}; the tree has {available}")
+    # The dump carries the identity fields, because "the tree has OK" and "OK has
+    # no reference" are different problems and only the identities tell them apart.
+    dump = [
+        {"name": node["name"], "control_type": node["control_type"],
+         "automation_id": node["automation_id"], "ref": node["ref"]}
+        for node in tree["nodes"]
+    ]
+    raise AssertionError(
+        f"no usable element named {name!r}; the tree has {dump}"
+    )
 
 
 # -- 1 to 8: the scenarios the brief names ---------------------------------
@@ -319,8 +327,15 @@ def test_act_opens_and_confirms_the_dialog(session, app_process):
         )
 
     yes = find_element(session, dialog_ref, test_app.DIALOG_YES)
-    call(session, wt.ACT, {"window_ref": dialog_ref,
-                           "steps": [{"action": "invoke", "ref": yes}]})
+    result, verification = call(session, wt.ACT, {
+        "window_ref": dialog_ref,
+        "steps": [{"action": "invoke", "ref": yes}],
+        # Pressing "Yes" destroys the window it was pressed in, so the effect to
+        # verify is that the window is gone - not a read of a window that no
+        # longer exists.
+        "expect": {"window_absent": True},
+    })
+    assert verification["ok"] is True, (verification, result)
 
     # The dialog is destroyed by its own button, so the assertion is that it is
     # gone and that the main window recorded the confirmation. An `expect` block

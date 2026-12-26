@@ -83,6 +83,14 @@ needs the owner, so it is marked manual rather than weakened). The plan's N1
 wording assumed injected input would be reported; the filter is the design, and
 the test now proves the filter.
 
+**The ninth native run** was 17 passed, 2 failed, 3 skipped. `EnumWindows` fixed the
+dialog's absence from the window list; both remaining failures are new information.
+
+| Test | What the evidence says | What was done |
+|---|---|---|
+| the dialog test | after invoking "Yes", `read_tree` was called on the dialog's handle and pywinauto refused it: "Invalid handle 0x14088a passed to connect()". The action destroyed the window it acted on | a destroyed window is now an outcome, not a provider failure: `observe` treats a vanished handle as absent, `window_absent` is a first-class post-condition in the ACT schema, and the dialog test declares it. Three tests cover it, including a read that raises mid-observation |
+| the typing test | `find_element` reports no usable element named "OK" and the tree holds `['Note', 'Note', 'OK', 'Open dialog', 'idle']` | **not yet settled.** The two "Note" nodes are expected — a static label and an edit that UIA names after it — but "OK" having a null reference needs the identities, so the failure message now dumps name, control type, automation id and reference for every node. The next run answers it rather than a guess |
+
 **The eighth native run** was 16 passed, 2 failed, 4 skipped, and the failure
 messages settled both remaining questions without a guess.
 

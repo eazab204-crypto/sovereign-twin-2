@@ -392,3 +392,42 @@ def test_the_workflow_verify_node_records_the_tool_verifier(runtime):
     assert [check["check"] for check in checks] == ["tool_verifier"]
     assert checks[0]["ok"] is True
     assert updated["status"] == "verified"
+
+
+# -- an action that destroys its own window --------------------------------
+#
+# Ninth native run: invoking "Yes" on a dialog destroyed it, and the post-action
+# observation then called read_tree on a handle that no longer existed, which
+# pywinauto refused with "Invalid handle ... passed to connect()". That is an
+# outcome, not a provider failure, so "the window is gone" is now a post-condition
+# the verifier understands.
+
+def test_an_action_that_closes_its_window_verifies(registry, context, desktop):
+    def close_it(d):
+        d.gone = True
+
+    desktop.on_invoke = close_it
+    arguments = act_arguments_with_ref(registry, context, expect={"window_absent": True})
+    result, verification = run(registry, wt.ACT, arguments, context)
+    assert result["effect"] == "confirmed", result["effect_reason"]
+    assert verification["ok"] is True
+    assert result["post"]["present"] is False
+
+
+def test_a_window_that_is_still_open_does_not_satisfy_window_absent(registry, context):
+    arguments = act_arguments_with_ref(registry, context, expect={"window_absent": True})
+    result, verification = run(registry, wt.ACT, arguments, context)
+    assert result["effect"] == "unknown"
+    assert verification["ok"] is False
+
+
+def test_a_destroyed_window_during_the_read_is_absent_not_an_error(surface, desktop):
+    from sovereign_twin.host.errors import HostUnavailable
+
+    def gone(handle):
+        raise HostUnavailable("Invalid handle 0x14088a passed to connect()")
+
+    desktop.read_tree = gone
+    observation = wt.observe(surface, 101, {"window_absent": True})
+    assert observation.present is False
+    assert observation.satisfies({"window_absent": True}) is True
