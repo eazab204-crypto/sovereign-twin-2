@@ -83,6 +83,17 @@ needs the owner, so it is marked manual rather than weakened). The plan's N1
 wording assumed injected input would be reported; the filter is the design, and
 the test now proves the filter.
 
+**The third native run** was 4 passed, 3 skipped, 14 errors, and all fourteen were
+one legible refusal: `assignment needs the process handle from CreateProcess, not
+a pid`. The containment path was right; the *spawn* was the gap, because the test
+fixture started its worker with `subprocess.Popen`, which cannot supply a process
+handle and cannot start a child suspended. The suspended piped spawn that had been
+refused as "not built" was therefore not optional, and it is now built: pipes with
+only the child's ends inheritable, `CreateProcessW` with `CREATE_SUSPENDED`,
+assignment with that handle, `IsProcessInJob`, then `ResumeThread`. The ordering is
+proven at E1 against a stub, and the native test that proves a real child stays
+suspended until resumed is in the suite and has not run yet.
+
 **Before the E2 run, an earlier Windows run failed six assertions.** The owner
 ran the host suite on Windows 10 Pro 22H2 on 26 December 2026: **361 passed, 6
 failed, 2 skipped, 18 deselected**. All six failures were test defects, not

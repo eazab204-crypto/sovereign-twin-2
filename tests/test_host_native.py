@@ -39,7 +39,7 @@ from sovereign_twin.host.session_schema import migrate_host
 from sovereign_twin.host.windows_backend import PywinautoBackend
 from sovereign_twin.host.windows_guard import SessionStore, WindowsGuard
 from sovereign_twin.host.windows_jobs import PywinautoJobController
-from sovereign_twin.host.worker_process import WorkerProcess
+from sovereign_twin.host.worker_process import WorkerProcess, spawn_suspended
 from sovereign_twin.ledger import EventLedger
 from sovereign_twin.migrations import migrate
 from sovereign_twin.policy.registry import ToolRegistry
@@ -124,11 +124,11 @@ def session(db, desktop, tmp_path):
     project = tasks.create_project("native-suite")
     task = tasks.create(project_id=project["project_id"], goal="drive the test app")
 
-    worker_process = subprocess.Popen(WORKER_COMMAND, stdin=subprocess.PIPE,
-                                      stdout=subprocess.PIPE, text=True, bufsize=1)
-    worker = WorkerProcess.attach(worker_process, timeout_s=30)
-
+    # The real path: the child is created suspended, put in the job object with
+    # the handle CreateProcessW returned, verified, and only then resumed.
     jobs = PywinautoJobController()
+    jobs.create()
+    worker = spawn_suspended(WORKER_COMMAND, jobs=jobs, timeout_s=30)
     guard = WindowsGuard(store=SessionStore(db), availability=availability, jobs=jobs,
                          ledger=ledger, worker=worker, clock=time.monotonic,
                          sleep=time.sleep, now=lambda: datetime.now(timezone.utc).isoformat())
@@ -154,10 +154,10 @@ def session(db, desktop, tmp_path):
     guard.release_lease(task.task_id, reason="the test finished")
     worker.close()
     try:
-        worker_process.terminate()
-        worker_process.wait(timeout=10)
+        worker.spawned.terminate()
     except Exception:  # pragma: no cover - the child may already be gone
         pass
+    worker.spawned.close()
     jobs.close()
 
 
@@ -199,6 +199,35 @@ def test_list_windows_finds_the_test_app(session, app_process):
     titles = [window["title"] for window in result["windows"]]
     assert any(test_app.TITLE in title for title in titles), titles
     assert verification["ok"] is True
+
+
+@needs_windows
+def test_the_worker_is_suspended_until_it_is_resumed(tmp_path):
+    """The ordering claim, proven against the real API.
+
+    A child that writes a file the moment it runs must not have written it while
+    it is suspended, and must write it once it is resumed. This is the claim that
+    was E1-only from T9 until the third native run showed what its absence cost.
+    """
+    marker = tmp_path / "ran.txt"
+    script = f"import pathlib; pathlib.Path(r'{marker}').write_text('ran')"
+    jobs = PywinautoJobController()
+    jobs.create()
+    worker = spawn_suspended([sys.executable, "-c", script], jobs=jobs, resume=False,
+                             timeout_s=10)
+    try:
+        time.sleep(1.0)
+        assert not marker.exists(), "the child ran before it was resumed"
+        worker.spawned.resume()
+        deadline = time.time() + 15
+        while time.time() < deadline and not marker.exists():
+            time.sleep(0.1)
+        assert marker.exists(), "the child never ran after resume"
+    finally:
+        worker.close()
+        worker.spawned.terminate()
+        worker.spawned.close()
+        jobs.close()
 
 
 @needs_windows

@@ -27,18 +27,21 @@ that could not be checked from here.
 T5-A requires N1 to N5 recorded at E3 on the owner's machine. Until that happens,
 Phase 1 is not accepted, and no document here says otherwise.
 
-## 3. The suspended piped spawn is refused, not built
+## 3. The suspended piped spawn: built, and only partly proven
 
-`host/worker_process.py` can attach to a child that already has pipes, and the
-tests prove the line protocol, the deadline and the dead-child path against a real
-process. It cannot start that child suspended: `CreateProcess` needs inheritable
-pipe handles passed at creation, and `subprocess.Popen` exposes no thread handle
-to resume, so it cannot stand in.
+`host/worker_process.py` now starts the worker the way the design says: pipes with
+only the child's ends inheritable, `CreateProcessW` with `CREATE_SUSPENDED`,
+`AssignProcessToJobObject` with the process handle that call returned,
+`IsProcessInJob` to confirm it, and `ResumeThread` only after that.
 
-`spawn_suspended` therefore raises `HostUnavailable` with that reason. The
-consequence is precise: the native suite proves the protocol, the guard and the
-kill path, but **not** the suspension ordering. That ordering remains E1 evidence
-from T5 (the launcher's flags and the assignment order are unit-tested).
+**What is proven where:** the ordering is proven at E1 against a stub of the Win32
+calls, and the child-is-suspended-until-resumed claim has a native test
+(`test_the_worker_is_suspended_until_it_is_resumed`) which has not passed yet.
+Until it does, the ordering is E1 plus an unrun native test, not E2 or E3.
+
+This was refused rather than half-built until the third native run showed what
+its absence cost: containment cannot be established without the handle from
+`CreateProcessW`, and a pid is not a handle.
 
 ## 4. The host migration lives in a different directory than the plan says
 

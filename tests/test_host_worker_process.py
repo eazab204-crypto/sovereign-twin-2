@@ -8,11 +8,13 @@ is refused explicitly rather than pretended.
 
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
 
 import pytest
 
+from sovereign_twin.host import worker_process
 from sovereign_twin.host.errors import HostTimeout, HostUnavailable
 from sovereign_twin.host.worker_process import WorkerProcess, spawn_suspended
 
@@ -88,9 +90,132 @@ def test_a_closed_worker_refuses_new_requests():
         worker.send({"id": "1"})
 
 
-def test_the_suspended_spawn_is_refused_rather_than_half_implemented():
-    if sys.platform == "win32":  # pragma: no cover - the refusal is platform-independent
-        pass
+
+
+
+# -- the ordering of the suspended spawn ----------------------------------
+#
+# CreateProcessW cannot run on this machine, so what is tested here is the
+# ordering the spawn promises: create suspended, assign with the process handle,
+# verify, and only then resume. The Win32 calls are a stub; the native test that
+# proves the child really is suspended lives in tests/test_host_native.py.
+
+class FakeApi:
+    def __init__(self, *, verify: bool = True, create_error: Exception | None = None,
+                 assign_error: Exception | None = None) -> None:
+        self.calls: list[str] = []
+        self.closed: list[str] = []
+        self.verify = verify
+        self.create_error = create_error
+        self.assign_error = assign_error
+        self.resumed = False
+        self.terminated = False
+
+    def create_pipes(self):
+        self.calls.append("create_pipes")
+        return {"child_stdin": "cin", "parent_stdin": "pin",
+                "parent_stdout": "pout", "child_stdout": "cout"}
+
+    def create_suspended(self, command, handles):
+        self.calls.append("create_suspended")
+        assert handles["child_stdin"] == "cin" and handles["child_stdout"] == "cout"
+        if self.create_error:
+            raise self.create_error
+        return {"pid": 4242, "process_handle": "ph", "thread_handle": "th"}
+
+    def resume(self, thread_handle):
+        self.calls.append("resume")
+        self.resumed = True
+
+    def terminate(self, process_handle, exit_code=1):
+        self.calls.append("terminate")
+        self.terminated = True
+
+    def close(self, handle):
+        self.closed.append(handle)
+
+    def text_stream(self, handle, *, mode):
+        self.calls.append(f"stream:{mode}")
+        return io.StringIO()
+
+
+class FakeJobs:
+    def __init__(self, *, assign_error: Exception | None = None, verify: bool = True) -> None:
+        self.calls: list[str] = []
+        self.handle = None
+        self.assign_error = assign_error
+        self.verify = verify
+
+    def attach_process_handle(self, handle):
+        self.calls.append("attach")
+        self.handle = handle
+
+    def assign(self, pid):
+        self.calls.append("assign")
+        if self.assign_error:
+            raise self.assign_error
+
+    def verify_assignment(self, pid):
+        self.calls.append("verify")
+        return self.verify
+
+
+def test_the_spawn_assigns_before_it_resumes(monkeypatch):
+    monkeypatch.setattr(worker_process.sys, "platform", "win32")
+    api, jobs = FakeApi(), FakeJobs()
+    worker = worker_process.spawn_suspended(["python", "-c", "pass"], jobs=jobs, api=api)
+    assert api.calls[:3] == ["create_pipes", "create_suspended", "stream:w"] or \
+        api.calls[:2] == ["create_pipes", "create_suspended"]
+    assert jobs.calls == ["attach", "assign", "verify"], "assignment is verified before resume"
+    assert jobs.handle == "ph", "the process handle, not the pid"
+    assert api.resumed is True
+    worker.close()
+
+
+def test_nothing_is_resumed_when_the_assignment_is_refused(monkeypatch):
+    monkeypatch.setattr(worker_process.sys, "platform", "win32")
+    api, jobs = FakeApi(), FakeJobs(verify=False)
     with pytest.raises(HostUnavailable) as excinfo:
-        spawn_suspended([sys.executable, "-c", "pass"])
-    assert "not implemented" in str(excinfo.value)
+        worker_process.spawn_suspended(["python", "-c", "pass"], jobs=jobs, api=api)
+    assert "containment does not hold" in str(excinfo.value)
+    assert api.resumed is False, "a process containment does not hold is never resumed"
+    assert api.terminated is True, "and it is terminated, not left suspended"
+
+
+def test_every_handle_is_closed_when_creation_fails(monkeypatch):
+    monkeypatch.setattr(worker_process.sys, "platform", "win32")
+    api = FakeApi(create_error=HostUnavailable("no process"))
+    with pytest.raises(HostUnavailable):
+        worker_process.spawn_suspended(["python", "-c", "pass"], jobs=FakeJobs(), api=api)
+    assert set(api.closed) == {"cin", "pin", "pout", "cout"}
+    assert api.resumed is False
+
+
+def test_a_failing_assign_closes_the_process_handles(monkeypatch):
+    monkeypatch.setattr(worker_process.sys, "platform", "win32")
+    api = FakeApi()
+    jobs = FakeJobs(assign_error=HostUnavailable("the job refused the process"))
+    with pytest.raises(HostUnavailable):
+        worker_process.spawn_suspended(["python", "-c", "pass"], jobs=jobs, api=api)
+    assert "ph" in api.closed and "th" in api.closed
+    assert api.terminated is True
+    assert api.resumed is False
+
+
+def test_the_spawn_can_be_held_back_for_the_ordering_test(monkeypatch):
+    monkeypatch.setattr(worker_process.sys, "platform", "win32")
+    api, jobs = FakeApi(), FakeJobs()
+    worker = worker_process.spawn_suspended(["python", "-c", "pass"], jobs=jobs, api=api,
+                                            resume=False)
+    assert api.resumed is False, "resume=False leaves the child suspended"
+    worker.spawned.resume()
+    assert api.resumed is True
+    worker.close()
+
+
+def test_the_spawn_refuses_off_windows():
+    if sys.platform.startswith("win"):
+        pytest.skip("this asserts the refusal on the platforms that need it")
+    with pytest.raises(HostUnavailable) as excinfo:
+        worker_process.spawn_suspended(["python", "-c", "pass"], jobs=FakeJobs(), api=FakeApi())
+    assert "Windows" in str(excinfo.value)

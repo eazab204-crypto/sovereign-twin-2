@@ -56,7 +56,11 @@ class PywinautoJobController:
     @classmethod
     def creation_arguments(cls) -> dict[str, Any]:
         """The arguments ``CreateJobObject`` is given. Read by the tests."""
-        return {"jobAttributes": None, "name": None, "inherit": INHERIT_HANDLES}
+        # The name is the empty string, not None: pywin32 requires a string and
+        # raises TypeError('None is not a valid string in this context') before
+        # any Win32 call happens. An empty name means an unnamed job, which is
+        # what the security rule wants.
+        return {"jobAttributes": None, "name": "", "inherit": INHERIT_HANDLES}
 
     @classmethod
     def limit_information(cls) -> dict[str, int]:
@@ -78,6 +82,14 @@ class PywinautoJobController:
         return win32job
 
     def create(self) -> None:
+        """Create the job object, once.
+
+        Idempotent because the guard calls it on start and the spawn calls it
+        before the child exists: creating a second job would leave the worker in
+        the first one and the guard looking at the second.
+        """
+        if self._job is not None and not self.closed:
+            return
         win32job = self._require()
         # A named or inheritable job would be reachable by the child; both are
         # refused by construction rather than by convention.
