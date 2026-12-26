@@ -26,7 +26,9 @@ Evidence classes, as the contract defines them:
 | T6 — five tools, separate entry point | E1 | five valid Draft 2020-12 schemas, the refusals at the schema boundary, the Phase 0 registry unchanged, both entry points seeing one database | that the tools drive a real desktop |
 | T7 — verifiers | E1 | an unchanged desktop is `effect_unknown`, an already-true post-condition is not proof, a tampered screenshot fails, a killed action leaves its pre-action image | that a real screenshot matches the real screen |
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
-| T9 — native suite | **written, not run** | 18 tests collected, all skipped on Linux: the twelve scenarios, N1–N5, and the kill-quarantine test | everything native: no test in it has executed anywhere |
+| T9 — native suite | **written, not run** | 18 tests collected, all skipped off Windows and unless `ST_HOST_NATIVE=1`: the twelve scenarios, N1–N5, and the kill-quarantine test | everything native: no test in it has executed anywhere |
+| T5-A — final acceptance | **blocked** | — | needs N1–N5 recorded at E3 on the owner's machine; nothing in this repository can close it |
+| T10 — CI and acceptance wiring | **partly built, unrun** | the separate `windows-2022` host job and a host-owned capability report that fails a run where every native test was skipped | it has never executed; the Phase 0 gate cannot yet carry the capability name (see the conflict below) |
 
 **No E2 evidence exists.** The contract requires it for I1, I2, I8 and I9, and
 nothing in this repository produces it: the job object, the suspended spawn and
@@ -98,3 +100,25 @@ The native suite, once written, runs only on Windows and only when asked:
 ```bash
 python -m pytest tests/test_host_native.py -q -m windows
 ```
+
+## T10: one conflict, and what was done instead
+
+The plan's T10 lists `src/sovereign_twin/acceptance/scenario.py` and
+`acceptance/gate.py` among its files. Both sit under `src/sovereign_twin/`, and
+A17 requires every existing file there to remain byte-identical. Adding a
+`windows_host_agent` row to the gate's capability list is therefore an edit the
+contract forbids and the plan asks for.
+
+Nothing was edited. What was built instead, additively:
+
+- `.github/workflows/windows-host.yml` — a separate `windows-2022` job for the
+  host, so Phase 0's own Windows job keeps its own meaning.
+- `src/sovereign_twin/host/acceptance.py` — a gate-shaped capability report for
+  `windows_host_agent` that fails when the native suite did not execute. It can
+  be handed to the existing aggregator unchanged once the owner authorizes the
+  name to be registered there.
+
+The decision that is still open, and belongs to the owner: authorize a narrow
+additive edit to the Phase 0 gate so the capability is required by `gate`, or
+keep the host capability as a separate report that the release decision reads
+alongside it.
