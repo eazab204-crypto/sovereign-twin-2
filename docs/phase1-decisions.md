@@ -136,21 +136,24 @@ Engineering calls within the brief, each reversible, each with its evidence.
 
 ## 4. Open questions, and whose they are
 
+Three of the ten have since been answered by evidence; each closed row says by what and where
+it is recorded, rather than being deleted from the register.
+
 | # | Question | Why it is not mine | What it blocks | State |
 |---|---|---|---|---|
 | O1 | Where the vault master key lives | One secret must exist outside the database; only the owner can choose the place and accept the consequence | Nothing in Phase 1; it blocks any credential-bearing capability | Open |
 | O2 | Which cloud provider and model is the default | Free tiers differ in rate limits, context size and tool-calling reliability | Nothing structural | Open |
 | **O3** | Architecture A, B or C? | It is a project-wide direction | Phase 1 implementation start | **CLOSED 26 December 2026: Architecture A (D13).** |
 | **O4** | Retain 3.12 or migrate to 3.14? | It changes the whole project's interpreter | Any 3.14 work | **CLOSED 26 December 2026: retain Python 3.12 (D14).** |
-| Q1 | Does Playwright 1.66.1 drive Chromium on Windows 10 Pro 22H2 in practice? | T0's seven checks, with artifacts | Browser capability only. T0 is a measurement and not a gate: a failure classifies browser automation as `limited` or `unavailable` and blocks no host task | Open, and non-blocking |
-| Q2 | Does pywinauto 0.6.9 install, import and automate on that machine? | T2's five native checks | Everything after T2 | Open |
+| Q1 | Does Playwright 1.66.1 drive Chromium on Windows 10 Pro 22H2 in practice? | T0's checks, with artifacts | Browser capability only. T0 is a measurement and not a gate: a failure classifies browser automation as `limited` or `unavailable` and blocks no host task | **CLOSED 26 December 2026: yes.** T0's ten steps all PASS on his Windows 10 Pro 22H2 machine. The run is recorded at `b6b0663` and in `docs/phase1-test-evidence.md` under T0 (E1 + E3). No part of the question remains open |
+| Q2 | Does pywinauto 0.6.9 install, import and automate on that machine? | T2's five native checks | Everything after T2 | **CLOSED 26 December 2026: yes.** pywinauto 0.6.9 installs, imports and automates: win32 and uia enumeration, typing, `ProcessNotFoundError` in 2.0 s, and an unresponsive child killed and confirmed dead. Recorded at `1bfb21f` and in `docs/phase1-test-evidence.md` under T2 (E1 + E3) |
 | Q3 | Is `0.6.9` enough, or does a Python 3.12 defect force the `1.0.0b1` beta? | The adapter integration test on both pins | The pin only | Open |
 | Q4 | Do the owner's real applications expose usable trees? | A recorded read of each application he wants automated | Whether a visual provider is ever needed | Open |
 | Q5 | Can HCU be built and run on this machine inside a reasonable session? | A build spike; nobody is blocked on it | Nothing in Phase 1 | Open, deferred |
 | Q6 | Does the controlled test application behave the same on Windows 10 and Windows Server 2022? | The native suite on both | T9's portability | Open |
 | Q7 | What is the launch allowlist's first content? | The owner names the applications he wants started | `host.windows_launch` usability | Open |
 | Q8 | Is a phone or app-chat approver part of Phase 1 or its own stage? | His call when implementation is authorised | The CLI-only approval surface | Open |
-| Q9 | Does the activity source detect real keyboard and mouse input, foreground changes, lock and disconnect on 22H2, and report no input during video playback? | N1 to N5 on his machine | T5-A | Open |
+| Q9 | Does the activity source detect real keyboard and mouse input, foreground changes, lock and disconnect on 22H2, and report no input during video playback? | N1 to N5 on his machine | T5-A | **CLOSED 27 December 2026, with two parts narrower than the question.** At E3 on his machine: a key pressed by hand is reported in 2.58 s, injected input is ignored, a workstation lock is noticed in 14.08 s, and two minutes of video with nobody touching the machine is not reported (120.15 s); the foreground-change and session tests pass as well. Recorded in `docs/phase1-native-windows-report.md` §1 and §4 and in `docs/phase1-test-evidence.md` (eleventh run). Still narrower: **mouse movement was never exercised separately**, only a key press, and the disconnect case records whichever of "the probe reports a non-interactive session" or "not reproducible on this machine" happens, which D7 allows rather than requiring one answer |
 | Q10 | Can N4 be reproduced on his machine at all? | The attempt itself | Nothing: D7 allows NOT REPRODUCIBLE | Open, non-blocking by D7 |
 
 **Closed by Revision 7:** the audit's Q-R1 to Q-R6, answered as D7 to D12.
