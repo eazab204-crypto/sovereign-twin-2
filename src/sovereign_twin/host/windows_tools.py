@@ -25,7 +25,7 @@ from .config import HostSettings
 from .errors import HostUnavailable, StaleRef
 from .windows_backend import ElementIdentity, ElementNode, TreeRead, WindowInfo, default_backend
 from .windows_guard import WindowsGuard
-from .windows_refs import RefRegistry, is_ref, make_ref
+from .windows_refs import RefRegistry, is_ref, make_ref, ref_material
 
 # -- names ----------------------------------------------------------------
 
@@ -254,6 +254,7 @@ def _tree_payload(surface: HostSurface, task_id: str, window: WindowInfo,
         "node_count": tree.node_count,
         "truncated": tree.truncated,
         "refs_issued": len(issued),
+        "snapshot": _snapshot(tree),
         "caps": {"max_nodes": tree.max_nodes, "max_depth": tree.max_depth},
     }
 
@@ -341,6 +342,22 @@ def _handler_act(surface: HostSurface, context: ExecutionContext, arguments: dic
     windows = surface.backend.list_windows()
     window = resolve_window(windows, arguments["window_ref"])
     steps = arguments["steps"]
+    expect = arguments.get("expect")
+
+    # The gate comes first: a refused action must not even take a screenshot.
+    surface.gate(context.task_id)
+
+    # The pre-action screenshot is what makes a killed action resolvable: if the
+    # worker dies mid-step, this image is the last known state of the desktop.
+    pre = surface.backend.screenshot(window.handle)
+    if not pre:
+        raise HostUnavailable("the pre-action screenshot failed; the action was not sent")
+    pre_artifact = context.write_artifact(
+        f"host-pre-action-{window.handle}-{hashlib.sha256(pre).hexdigest()[:12]}.png",
+        bytes(pre), media_type="image/png",
+    )
+    baseline = observe(surface, window.handle, expect) if expect else None
+
     requests = [_request_for(surface, context, index, window, step)
                 for index, step in enumerate(steps)]
     fingerprint = surface.foreground or (lambda: None)
@@ -348,6 +365,9 @@ def _handler_act(surface: HostSurface, context: ExecutionContext, arguments: dic
         context.operation_id or context.task_id, requests,
         holder=context.task_id, fingerprint=fingerprint,
     )
+
+    post = observe(surface, window.handle, expect)
+    effect, reason = _effect_of(baseline, post, expect)
     return {
         "window": window_payload(window),
         "steps": [
@@ -356,6 +376,11 @@ def _handler_act(surface: HostSurface, context: ExecutionContext, arguments: dic
         ],
         "sent": sent,
         "of": len(steps),
+        "effect": effect,
+        "effect_reason": reason,
+        "baseline": baseline.as_dict() if baseline else None,
+        "post": post.as_dict(),
+        "pre_action_screenshot": pre_artifact.to_dict(),
     }
 
 
@@ -377,6 +402,164 @@ def _handler_launch(surface: HostSurface, context: ExecutionContext, arguments: 
     return {"executable": executable, "window": window_payload(window)}
 
 
+# -- observation, expectation and the five verifiers (T7) -----------------
+#
+# A verifier never asks the provider whether it succeeded. It asks the desktop:
+# it re-reads, and it compares that read with the state recorded before the
+# action. A condition that was already true before the action proves nothing.
+
+def _snapshot(tree: TreeRead) -> str:
+    material = "|".join(ref_material(node.identity) for node in _walk(tree.nodes))
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _find(tree: TreeRead, name: str) -> ElementIdentity | None:
+    for node in _walk(tree.nodes):
+        if node.identity.name == name or node.identity.automation_id == name:
+            return node.identity
+    return None
+
+
+def _read_value(surface: HostSurface, window: WindowInfo, identity: ElementIdentity) -> str | None:
+    try:
+        answer = surface.backend.invoke(window.handle, identity, "read_text")
+    except Exception:
+        return None
+    return str(answer.get("value", "")) if isinstance(answer, dict) else None
+
+
+@dataclass(frozen=True)
+class Observation:
+    """What the desktop shows right now, in the terms an ``expect`` speaks."""
+
+    handle: int
+    present: bool
+    title: str | None
+    snapshot: str | None
+    values: dict[str, str | None]
+    names: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict:
+        return {"handle": self.handle, "present": self.present, "title": self.title,
+                "snapshot": self.snapshot, "values": self.values, "names": list(self.names)}
+
+    def satisfies(self, expect: dict | None) -> bool:
+        if not self.present:
+            return False
+        if not expect:
+            return True
+        title = expect.get("window_title_contains")
+        if title is not None and title not in (self.title or ""):
+            return False
+        absent = expect.get("element_absent")
+        if absent is not None and absent in self.names:
+            return False
+        wanted = expect.get("element_value_equals") or {}
+        for name, value in wanted.items():
+            if self.values.get(name) != str(value):
+                return False
+        return True
+
+
+def observe(surface: HostSurface, handle: int, expect: dict | None = None) -> Observation:
+    """One fresh read, in the terms the ``expect`` block speaks."""
+    windows = surface.backend.list_windows()
+    window = next((w for w in windows if w.handle == handle), None)
+    if window is None:
+        return Observation(handle=handle, present=False, title=None, snapshot=None, values={},
+                           names=())
+    tree = surface.backend.read_tree(handle)
+    names = {node.identity.name or node.identity.automation_id for node in _walk(tree.nodes)}
+    values: dict[str, str | None] = {name: None for name in names if name}
+    wanted = set(((expect or {}).get("element_value_equals") or {}))
+    absent = (expect or {}).get("element_absent")
+    if absent:
+        wanted.add(absent)
+    for name in wanted:
+        identity = _find(tree, name)
+        values[name] = None if identity is None else _read_value(surface, window, identity)
+    return Observation(handle=handle, present=True, title=window.title,
+                       snapshot=_snapshot(tree), values=values,
+                       names=tuple(sorted(name for name in names if name)))
+
+
+def _effect_of(baseline: Observation | None, post: Observation, expect: dict | None) -> tuple[str, str]:
+    """(effect, reason). An unchanged expectation is not evidence of an effect."""
+    if expect is None:
+        return ("sent", "no post-condition was declared")
+    if not post.satisfies(expect):
+        return ("unknown", "the desktop does not show the expected state after the action")
+    if baseline is not None and baseline.satisfies(expect):
+        return ("unknown", "the expected state was already true before the action")
+    return ("confirmed", "the expected state appeared after the action")
+
+
+# -- the verifiers --------------------------------------------------------
+
+def _verify_list_windows(surface: HostSurface, context: ExecutionContext, arguments: dict,
+                         result: dict) -> dict:
+    handles = [window["handle"] for window in result.get("windows", [])]
+    now = {window.handle for window in surface.backend.list_windows()}
+    missing = [handle for handle in handles if handle not in now]
+    return {"ok": not missing, "checked": len(handles), "missing": missing,
+            "detail": "every window that was listed is still there" if not missing
+            else "a window disappeared between the read and the record"}
+
+
+def _verify_read_tree(surface: HostSurface, context: ExecutionContext, arguments: dict,
+                      result: dict) -> dict:
+    handle = result["window"]["handle"]
+    tree = surface.backend.read_tree(handle)
+    snapshot = _snapshot(tree)
+    same_window = tree.window.handle == handle
+    same_count = tree.node_count == result.get("node_count")
+    same_snapshot = snapshot == result.get("snapshot")
+    return {"ok": bool(same_window and same_count and same_snapshot),
+            "window_unchanged": same_window, "count_unchanged": same_count,
+            "snapshot_unchanged": same_snapshot,
+            "detail": "the tree is the same tree" if same_window and same_count and same_snapshot
+            else "the tree changed during the read"}
+
+
+def _verify_screenshot(surface: HostSurface, context: ExecutionContext, arguments: dict,
+                       result: dict) -> dict:
+    artifact = result.get("artifact") or {}
+    artifact_id = artifact.get("artifact_id")
+    if not artifact_id:
+        return {"ok": False, "detail": "no artifact was recorded"}
+    checked = context.artifact_store.verify(artifact_id)
+    return {"ok": bool(checked.get("ok")), "artifact": artifact_id, "detail": checked}
+
+
+def _verify_act(surface: HostSurface, context: ExecutionContext, arguments: dict,
+                result: dict) -> dict:
+    handle = result["window"]["handle"]
+    expect = arguments.get("expect")
+    baseline_payload = result.get("baseline")
+    baseline = (Observation(**{key: baseline_payload[key] for key in
+                               ("handle", "present", "title", "snapshot", "values", "names")})
+                if baseline_payload else None)
+    post = observe(surface, handle, expect)
+    effect, reason = _effect_of(baseline, post, expect)
+    return {"ok": effect == "confirmed" if expect else post.present,
+            "effect": effect, "reason": reason,
+            "expect": expect, "post": post.as_dict(),
+            "detail": "the desktop shows the expected state" if effect == "confirmed"
+            else reason}
+
+
+def _verify_launch(surface: HostSurface, context: ExecutionContext, arguments: dict,
+                   result: dict) -> dict:
+    window = result.get("window") or {}
+    pid = window.get("pid")
+    windows = surface.backend.list_windows()
+    found = [w for w in windows if w.process_id == pid]
+    return {"ok": bool(found), "pid": pid,
+            "handle": found[0].handle if found else None,
+            "detail": "the launched process produced a window" if found
+            else "the process started without a window, or did not start"}
+
+
 # -- registration ---------------------------------------------------------
 
 def _specs(surface: HostSurface) -> list[ToolSpec]:
@@ -384,6 +567,11 @@ def _specs(surface: HostSurface) -> list[ToolSpec]:
         def call(context: ExecutionContext, arguments: dict) -> dict:
             return handler(surface, context, arguments)
         return call
+
+    def bind_verifier(verifier):
+        def check(context: ExecutionContext, arguments: dict, result: dict) -> dict:
+            return verifier(surface, context, arguments, result)
+        return check
 
     return [
         ToolSpec(
@@ -396,6 +584,7 @@ def _specs(surface: HostSurface) -> list[ToolSpec]:
             input_schema=LIST_WINDOWS_SCHEMA,
             risk=Risk.LOW, side_effect=SideEffect.READ, source="host",
             handler=bind(_handler_list_windows),
+            verifier=bind_verifier(_verify_list_windows),
             tags=["host", "windows", "read"],
         ),
         ToolSpec(
@@ -408,6 +597,7 @@ def _specs(surface: HostSurface) -> list[ToolSpec]:
             input_schema=READ_TREE_SCHEMA,
             risk=Risk.LOW, side_effect=SideEffect.READ, source="host",
             handler=bind(_handler_read_tree),
+            verifier=bind_verifier(_verify_read_tree),
             tags=["host", "windows", "read"],
         ),
         ToolSpec(
@@ -419,6 +609,7 @@ def _specs(surface: HostSurface) -> list[ToolSpec]:
             input_schema=SCREENSHOT_SCHEMA,
             risk=Risk.LOW, side_effect=SideEffect.READ, source="host",
             handler=bind(_handler_screenshot),
+            verifier=bind_verifier(_verify_screenshot),
             tags=["host", "windows", "read", "screen"],
         ),
         ToolSpec(
@@ -432,6 +623,7 @@ def _specs(surface: HostSurface) -> list[ToolSpec]:
             input_schema=ACT_SCHEMA,
             risk=Risk.MEDIUM, side_effect=SideEffect.WRITE, source="host",
             handler=bind(_handler_act),
+            verifier=bind_verifier(_verify_act),
             tags=["host", "windows", "write"],
         ),
         ToolSpec(
@@ -444,6 +636,7 @@ def _specs(surface: HostSurface) -> list[ToolSpec]:
             risk=Risk.HIGH, side_effect=SideEffect.WRITE, requires_approval=True,
             source="host",
             handler=bind(_handler_launch),
+            verifier=bind_verifier(_verify_launch),
             tags=["host", "windows", "write", "launch"],
         ),
     ]
