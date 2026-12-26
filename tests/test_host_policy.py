@@ -25,8 +25,10 @@ from sovereign_twin.host.policy import (
 )
 from sovereign_twin.host.windows_tools import ACT, LAUNCH, LIST_WINDOWS, READ_TREE, TOOL_NAMES
 
-WINDOW_REF = "w0123456789"
-BUTTON_REF = "r0123456789"
+#: Real reference shapes: the schema is built from the implementation's own
+#: lengths, so a test that invents a shorter ref is testing a refusal, not a call.
+WINDOW_REF = "w" + "a" * 10
+BUTTON_REF = "r" + "b" * 16
 
 
 def steps(*items):

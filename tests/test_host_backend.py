@@ -9,6 +9,7 @@ that identity comparison and error mapping behave as the design says.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -356,3 +357,57 @@ def test_the_probe_reports_its_reason_when_it_fails(monkeypatch):
     with pytest.raises(ApplicationUnresponsive) as excinfo:
         backend_module.PywinautoBackend()._probe_responsive(101)
     assert "750" in excinfo.value.detail.get("detail", "")
+
+
+# -- the enumeration does not depend on provider keywords ------------------
+#
+# Sixth native run: IUIA.build_condition() got an unexpected keyword argument
+# 'auto_id'. Chasing the right keyword per pywinauto release would couple the host
+# to a version it cannot pin, so the filter is done in Python against our own
+# identity fields. This test uses a wrapper that accepts no keyword arguments at
+# all, which is the strictest version of the constraint.
+
+class NoKeywordWrapper:
+    def __init__(self, controls) -> None:
+        self._controls = controls
+
+    def descendants(self):                      # deliberately takes no **kwargs
+        return list(self._controls)
+
+
+class FakeInfo:
+    def __init__(self, name: str, control_type: str, automation_id: str) -> None:
+        self.name = name
+        self.control_type = control_type
+        self.automation_id = automation_id
+        self.class_name = "Button"
+        self.runtime_id = ("1", "2")
+        self.rectangle = None
+
+
+class FakeControl:
+    """element_info is an attribute, as it is on a real pywinauto wrapper."""
+
+    def __init__(self, name, control_type="Button", automation_id="") -> None:
+        self.element_info = FakeInfo(name, control_type, automation_id)
+
+    def window_text(self):
+        return self.element_info.name
+
+
+def test_resolve_filters_in_python_without_provider_keywords():
+    backend = PywinautoBackend()
+    backend._require = lambda: None                 # noqa: SLF001 - the seam under test
+    wrapper = NoKeywordWrapper([FakeControl("Cancel"), FakeControl("OK")])
+    backend._connect = lambda handle: wrapper       # noqa: SLF001
+    wanted = ElementIdentity(window_handle=101, control_type="Button", automation_id="",
+                             name="OK", class_name="Button", rect=Rect(),
+                             runtime_id=("1", "2"))
+    found = backend.resolve(101, wanted)
+    assert found.name == "OK"
+
+
+def test_the_backend_never_passes_keywords_to_the_provider():
+    source = Path("src/sovereign_twin/host/windows_backend.py").read_text(encoding="utf-8")
+    assert "descendants(**" not in source, "the provider is not asked to filter"
+    assert "_selector" not in source

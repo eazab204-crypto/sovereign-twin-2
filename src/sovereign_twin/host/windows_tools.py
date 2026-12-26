@@ -25,7 +25,7 @@ from .config import HostSettings
 from .errors import HostUnavailable, StaleRef
 from .windows_backend import ElementIdentity, ElementNode, TreeRead, WindowInfo, default_backend
 from .windows_guard import WindowsGuard
-from .windows_refs import RefRegistry, is_ref, make_ref, ref_material
+from .windows_refs import REF_HEX_LENGTH, RefRegistry, is_ref, make_ref, ref_material
 
 # -- names ----------------------------------------------------------------
 
@@ -37,8 +37,14 @@ LAUNCH = "host.windows_launch"
 
 TOOL_NAMES: tuple[str, ...] = (LIST_WINDOWS, READ_TREE, SCREENSHOT, ACT, LAUNCH)
 
-WINDOW_REF_PATTERN = r"^w[0-9a-f]{6,12}$"
-ELEMENT_REF_PATTERN = r"^r[0-9a-f]{6,12}$"
+#: The patterns are built from the lengths the implementation actually issues, so
+#: a schema can never refuse a reference the host itself handed out. The design
+#: document's {6,12} was a guess at the hash length; the real element reference is
+#: "r" plus REF_HEX_LENGTH hex characters, and the sixth native run showed what a
+#: schema that disagrees with the implementation costs.
+WINDOW_HEX_LENGTH = 10
+WINDOW_REF_PATTERN = rf"^w[0-9a-f]{{{WINDOW_HEX_LENGTH}}}$"
+ELEMENT_REF_PATTERN = rf"^r[0-9a-f]{{{REF_HEX_LENGTH}}}$"
 
 #: The eight approved actions, and the wire action each one becomes.
 ACTION_WIRE = {
@@ -62,7 +68,7 @@ WINDOW_LEVEL_ACTIONS = frozenset({"close_window"})
 def window_ref(window: WindowInfo) -> str:
     """A window reference: the handle and the title, hashed. Same rule as an element."""
     material = f"{window.handle}|{window.title}"
-    return "w" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:10]
+    return "w" + hashlib.sha256(material.encode("utf-8")).hexdigest()[:WINDOW_HEX_LENGTH]
 
 
 def resolve_window(windows: Iterable[WindowInfo], ref: str) -> WindowInfo:

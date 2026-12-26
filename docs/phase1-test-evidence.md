@@ -83,6 +83,15 @@ needs the owner, so it is marked manual rather than weakened). The plan's N1
 wording assumed injected input would be reported; the filter is the design, and
 the test now proves the filter.
 
+**The sixth native run** was 12 passed, 6 failed, 4 skipped. The tree read returns
+real controls now (Button "OK", Edit "Note"), so the Win32 application and the
+reader both work. Two causes, both fixed:
+
+| Cause | Which side was wrong | Fix |
+|---|---|---|
+| `IUIA.build_condition() got an unexpected keyword argument 'auto_id'` (5 tests) | the backend | it asked pywinauto to filter by keyword, which couples the host to a release it cannot pin. It now enumerates `descendants()` and filters in Python against the identity fields, stopping at the second match because a second match is a refusal anyway. A test uses a wrapper that accepts no keyword arguments at all |
+| `PolicyDenied: arguments failed validation for host.windows_act` | the schema | the ref pattern allowed 6 to 12 hex characters and the implementation issues 16, so the tool refused a reference it had just handed out. The patterns are now built from `REF_HEX_LENGTH` and `WINDOW_HEX_LENGTH`, and a test drives a real reference through the real validator |
+
 **The fifth native run** was 11 passed, 7 failed, 4 skipped: the spawn, the guard,
 containment and the probe now work against real Windows. All seven failures had
 one cause, and it was the test application, not the host: it was Tkinter, and Tk

@@ -418,24 +418,36 @@ class PywinautoBackend:
         self._require()
         try:
             wrapper = self._connect(window_handle)
-            candidates = [self._identity(c, window_handle)
-                          for c in wrapper.descendants(**self._selector(identity))]
+            _, candidates = self._candidates(wrapper, window_handle, identity)
             return select_match(candidates, identity, window_handle)
         except StaleRef:
             raise
         except Exception as exc:
             raise self._normalize(exc, action="resolve") from exc
 
-    @staticmethod
-    def _selector(identity: ElementIdentity) -> dict[str, Any]:
-        selector: dict[str, Any] = {}
-        if identity.automation_id:
-            selector["auto_id"] = identity.automation_id
-        elif identity.name:
-            selector["title"] = identity.name
-        if identity.control_type:
-            selector["control_type"] = identity.control_type
-        return selector
+    def _candidates(self, wrapper: Any, window_handle: int,
+                    wanted: ElementIdentity) -> tuple[list[Any], list[ElementIdentity]]:
+        """Every descendant, filtered here rather than by the provider.
+
+        The previous version asked pywinauto to filter, with keyword arguments
+        (``auto_id``, ``title``) that this version's ``build_condition`` does not
+        accept. Chasing the right keyword for each pywinauto release would couple
+        the host to versions it cannot pin, so the filter is done in Python
+        against the identity fields, which are ours. It is slower and it is
+        version-independent; the walk stops as soon as a second match is found,
+        because a second match is a refusal anyway.
+        """
+        wrappers: list[Any] = []
+        candidates: list[ElementIdentity] = []
+        for child in wrapper.descendants():
+            current = self._identity(child, window_handle)
+            if not self._matches(current, wanted):
+                continue
+            wrappers.append(child)
+            candidates.append(current)
+            if len(candidates) > 1:
+                break
+        return wrappers, candidates
 
     @staticmethod
     def _matches(current: ElementIdentity, wanted: ElementIdentity) -> bool:
@@ -461,8 +473,7 @@ class PywinautoBackend:
         self._probe_responsive(window_handle)
         try:
             wrapper = self._connect(window_handle)
-            wrappers = list(wrapper.descendants(**self._selector(identity)))
-            candidates = [self._identity(c, window_handle) for c in wrappers]
+            wrappers, candidates = self._candidates(wrapper, window_handle, identity)
             chosen = select_match(candidates, identity, window_handle)
             target = wrappers[candidates.index(chosen)]
             if action == "click":

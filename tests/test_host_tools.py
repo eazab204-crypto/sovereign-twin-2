@@ -238,12 +238,12 @@ def test_an_unregistered_tool_is_refused(registry):
 # -- the schema boundary --------------------------------------------------
 
 @pytest.mark.parametrize("arguments", [
-    {"window_ref": "w0123456789", "steps": [{"action": "click"} for _ in range(9)]},
-    {"window_ref": "w0123456789", "steps": [{"action": "explode"}]},
-    {"window_ref": "w0123456789", "steps": [{"action": "click", "ref": "nope"}]},
+    {"window_ref": "w" + "a" * 10, "steps": [{"action": "click"} for _ in range(9)]},
+    {"window_ref": "w" + "a" * 10, "steps": [{"action": "explode"}]},
+    {"window_ref": "w" + "a" * 10, "steps": [{"action": "click", "ref": "nope"}]},
     {"window_ref": "not-a-window-ref", "steps": [{"action": "click"}]},
-    {"window_ref": "w0123456789", "steps": []},
-    {"window_ref": "w0123456789", "steps": [{"action": "click", "shell": "rm -rf /"}]},
+    {"window_ref": "w" + "a" * 10, "steps": []},
+    {"window_ref": "w" + "a" * 10, "steps": [{"action": "click", "shell": "rm -rf /"}]},
 ])
 def test_invalid_arguments_are_rejected_at_the_schema_boundary(registry, arguments):
     with pytest.raises(PolicyDenied):
@@ -251,7 +251,7 @@ def test_invalid_arguments_are_rejected_at_the_schema_boundary(registry, argumen
 
 
 def test_nine_steps_are_refused_before_the_handler_runs(registry, surface, context):
-    arguments = {"window_ref": "w0123456789", "steps": [{"action": "click"} for _ in range(9)]}
+    arguments = {"window_ref": "w" + "a" * 10, "steps": [{"action": "click"} for _ in range(9)]}
     with pytest.raises(PolicyDenied):
         registry.validate_arguments(wt.ACT, arguments)
     assert surface.backend.calls == [], "the provider was never reached"
@@ -259,13 +259,13 @@ def test_nine_steps_are_refused_before_the_handler_runs(registry, surface, conte
 
 def test_an_unknown_action_is_refused_by_the_enum(registry):
     with pytest.raises(PolicyDenied):
-        registry.validate_arguments(wt.ACT, {"window_ref": "w0123456789",
+        registry.validate_arguments(wt.ACT, {"window_ref": "w" + "a" * 10,
                                              "steps": [{"action": "format_disk"}]})
 
 
 def test_a_malformed_element_ref_is_rejected(registry):
     with pytest.raises(PolicyDenied):
-        registry.validate_arguments(wt.ACT, {"window_ref": "w0123456789",
+        registry.validate_arguments(wt.ACT, {"window_ref": "w" + "a" * 10,
                                              "steps": [{"action": "click", "ref": "r-1"}]})
 
 
@@ -421,3 +421,30 @@ def test_a_write_without_a_live_session_is_refused(context):
         call(registry, wt.SCREENSHOT, {"window_ref": wt.window_ref(WINDOW)}, context)
     with pytest.raises(HostUnavailable):
         call(registry, wt.LAUNCH, {"executable": "notepad.exe"}, context)
+
+
+# -- the schema must accept what the host issues ---------------------------
+#
+# Sixth native run: PolicyDenied "arguments failed validation for host.windows_act"
+# on the executor path, because the schema's ref pattern allowed 6 to 12 hex
+# characters and the implementation issues 16. The schema was wrong; the arguments
+# were right. The patterns are now built from the constants, and this test drives a
+# real reference through the real validator.
+
+def test_a_reference_the_host_issued_passes_the_tool_schema(registry, context):
+    tree = call(registry, wt.READ_TREE, {"window_ref": wt.window_ref(WINDOW)}, context)
+    ref = tree["nodes"][0]["ref"]
+    arguments = {"window_ref": wt.window_ref(WINDOW),
+                 "steps": [{"action": "click", "ref": ref}]}
+    assert registry.validate_arguments(wt.ACT, arguments) == arguments
+
+
+def test_the_screenshot_schema_accepts_a_window_ref(registry, context):
+    arguments = {"window_ref": wt.window_ref(WINDOW)}
+    assert registry.validate_arguments(wt.SCREENSHOT, arguments) == arguments
+
+
+def test_a_reference_from_another_length_is_still_refused(registry):
+    with pytest.raises(PolicyDenied):
+        registry.validate_arguments(wt.ACT, {"window_ref": "w" + "a" * 10,
+                                             "steps": [{"action": "click", "ref": "r" + "a" * 5}]})
