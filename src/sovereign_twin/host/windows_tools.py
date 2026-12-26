@@ -617,8 +617,11 @@ def _specs(surface: HostSurface) -> list[ToolSpec]:
             description=(
                 "Perform up to eight UI actions in one window: invoke, click, type, "
                 "keypress, set_value, select, focus, close_window. Needs a live owner "
-                "grant and the desktop lease. Closing a document window, typing into a "
-                "path or command field, and destructive accelerators need an approval."
+                "grant and the desktop lease. An owner approval is required for "
+                "close_window (it can discard unsaved work), for typing text that looks "
+                "like a path or a command, and for these accelerators: ALT+F4, CTRL+W, "
+                "CTRL+Q, CTRL+SHIFT+ESC, WIN+R, CTRL+ALT+DELETE, SHIFT+DELETE. A tainted "
+                "task needs an approval for any write."
             ),
             input_schema=ACT_SCHEMA,
             risk=Risk.MEDIUM, side_effect=SideEffect.WRITE, source="host",

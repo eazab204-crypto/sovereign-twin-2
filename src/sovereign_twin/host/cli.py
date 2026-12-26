@@ -21,6 +21,7 @@ from ..app import build_runtime
 from ..config import Settings
 from ..errors import SovereignError
 from .config import HostSettings
+from .policy import install_host_policy
 from .windows_tools import register_windows_tools
 
 EXIT_OK = 0
@@ -49,6 +50,8 @@ def cmd_tools(args) -> int:
     host = _host_settings()
     with build_runtime(_settings(args), start_mcp=False, build_gateway=False) as runtime:
         registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
+        if registered:
+            install_host_policy(runtime)
         _print({
             "host_enabled": host.enabled,
             "registered": registered,
@@ -76,13 +79,21 @@ def cmd_status(args) -> int:
     return EXIT_OK
 
 
+def _prepare(runtime, host: HostSettings):
+    """Register the tools, then put the classifier in front of the plain engine."""
+    registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
+    if registered:
+        install_host_policy(runtime)
+    return registered
+
+
 def cmd_run(args) -> int:
     plan_hint = None
     if args.plan_file:
         plan_hint = json.loads(Path(args.plan_file).read_text(encoding="utf-8"))
     host = _host_settings()
     with build_runtime(_settings(args)) as runtime:
-        register_windows_tools(runtime.registry, host, runtime.artifacts)
+        _prepare(runtime, host)
         project = runtime.tasks.create_project(args.project or "host-project")
         task = runtime.tasks.create(project_id=project["project_id"], goal=args.goal,
                                     risk=args.risk or "medium")
@@ -100,7 +111,7 @@ def cmd_run(args) -> int:
 def cmd_resume(args) -> int:
     host = _host_settings()
     with build_runtime(_settings(args)) as runtime:
-        register_windows_tools(runtime.registry, host, runtime.artifacts)
+        _prepare(runtime, host)
         decision = {"approved": bool(args.approve), "decided_by": args.by,
                     "note": args.note or ""}
         result = runtime.workflow.resume(args.task_id, decision)
