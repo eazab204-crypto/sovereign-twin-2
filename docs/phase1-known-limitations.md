@@ -128,6 +128,19 @@ controls (Qt can expose accessibility if its plugins are present; Electron and
 browsers expose theirs through their own layers). Phase 1 does not test any of
 them, so it does not claim any of them.
 
+## 8b. Window enumeration is Win32, not UIA
+
+`host.windows_list_windows` enumerates with `EnumWindows`, not with a UIA desktop
+walk. The difference is not academic: in the accessibility tree an owned window is
+nested under its owner, so a dialog that is plainly a window on screen does not
+appear in the desktop's child list. The eighth native run found this with a dialog
+the application had opened.
+
+What this means in practice: the window list is the list Windows itself keeps, and
+a window that `EnumWindows` does not return will not be listed. That includes
+windows on another desktop or session, and windows that are not visible. Trees are
+still read through UIA; only the enumeration changed.
+
 ## 9. The elevated-session limit
 
 T2's native smoke ran in an **elevated** session. The design forbids elevation and

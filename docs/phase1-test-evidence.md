@@ -83,6 +83,18 @@ needs the owner, so it is marked manual rather than weakened). The plan's N1
 wording assumed injected input would be reported; the filter is the design, and
 the test now proves the filter.
 
+**The eighth native run** was 16 passed, 2 failed, 4 skipped, and the failure
+messages settled both remaining questions without a guess.
+
+| Test | What was actually wrong |
+|---|---|
+| `test_act_types_into_the_field` | **the test**. The tree was identical before and after — 11 nodes, not truncated, "OK" present in both. The lookup was wrong: an inline `next(...)` took the first node named "OK" and used its ref without checking it was non-null, so an element the read could not tell apart from another (a null ref) came back as `None`. `find_element` already required a non-null ref; the inline copy did not. The inline copy is gone and `find_element` is now the only place a name becomes a reference |
+| `test_act_opens_and_confirms_the_dialog` | **the host, in one respect, and the app in another**. The dialog opened and its controls were in the owner's tree, but no window titled "Confirm" was listed: the app created it with `WS_OVERLAPPEDWINDOW` and an owner, and a UIA desktop walk nests an owned window under its owner, so it is not a child of the desktop. The app now creates a real owned popup, and `list_windows` no longer walks the UIA tree at all: it enumerates with `EnumWindows`, the real top-level window list, which includes owned windows |
+
+The enumeration change is the substantive one. It means `list_windows` now reports
+what Windows considers a top-level window rather than what the accessibility tree
+happens to expose at its root, and the native dialog test is what proves it.
+
 **The seventh native run** was 14 passed, 4 failed, 4 skipped, and all four
 failures were test assumptions rather than new design defects. What each one was:
 

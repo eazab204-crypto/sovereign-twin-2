@@ -355,20 +355,47 @@ class PywinautoBackend:
         self._require()
         self._declare_dpi_awareness()
         try:
-            from pywinauto import Desktop
-
-            windows = Desktop(backend=self.backend).windows()
-            found: list[WindowInfo] = []
-            for wrapper in windows:
-                try:
-                    info = self._window_info(wrapper)
-                except Exception:
-                    continue
-                if info.handle:
-                    found.append(info)
-            return tuple(found)
+            return self._enumerate_top_level()
         except Exception as exc:
             raise self._normalize(exc, action="list_windows") from exc
+
+    def _enumerate_top_level(self) -> tuple[WindowInfo, ...]:
+        """Every visible top-level window, from Win32 rather than from UIA.
+
+        ``EnumWindows`` walks the real top-level window list, which includes an
+        owned dialog. A UIA desktop walk does not: in the accessibility tree an
+        owned window is nested under its owner, so a dialog that is plainly a
+        window on screen is missing from the desktop's child list. The eighth
+        native run is what showed the difference.
+        """
+        import win32gui
+        import win32process
+
+        found: list[WindowInfo] = []
+        seen: set[int] = set()
+
+        def callback(handle: int, _param: object) -> bool:
+            if handle in seen or not win32gui.IsWindowVisible(handle):
+                return True
+            seen.add(handle)
+            try:
+                left, top, right, bottom = win32gui.GetWindowRect(handle)
+                _, pid = win32process.GetWindowThreadProcessId(handle)
+                found.append(WindowInfo(
+                    handle=int(handle),
+                    title=win32gui.GetWindowText(handle),
+                    class_name=win32gui.GetClassName(handle),
+                    process_id=int(pid or 0),
+                    rect=Rect(int(left), int(top), int(right), int(bottom)),
+                    visible=True,
+                    backend=self.backend,
+                ))
+            except Exception:
+                pass
+            return True
+
+        win32gui.EnumWindows(callback, None)
+        return tuple(found)
 
     def read_tree(self, window_handle: int) -> TreeRead:
         self._require()

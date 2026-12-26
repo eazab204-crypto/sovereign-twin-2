@@ -120,8 +120,13 @@ def main(argv: list[str] | None = None) -> int:
             window_class.lpszClassName = DIALOG_CLASS
             window_class.lpfnWndProc = message_map
             win32gui.RegisterClass(window_class)
+            # A real dialog: a popup window owned by the main window. Owned, not
+            # child - a child window is not a window as far as the window list is
+            # concerned, and a real application's dialog is its own top-level
+            # window with an owner.
             self.dialog = win32gui.CreateWindow(
-                DIALOG_CLASS, DIALOG_TITLE, win32con.WS_OVERLAPPEDWINDOW,
+                DIALOG_CLASS, DIALOG_TITLE,
+                win32con.WS_POPUP | win32con.WS_CAPTION | win32con.WS_SYSMENU,
                 200, 200, 280, 140, self.hwnd, 0, instance, None,
             )
             win32gui.CreateWindow("STATIC", "Confirm the action",

@@ -205,11 +205,18 @@ def names_in(session, window_ref) -> set[str]:
 
 
 def find_element(session, window_ref, name):
+    """The reference for a name, or a failure that lists what is there.
+
+    A node whose reference is null is an element the read could not tell apart
+    from another, so it is never returned: acting on it would be acting on a
+    guess. This is the only function that turns a name into a reference.
+    """
     tree, _ = call(session, wt.READ_TREE, {"window_ref": window_ref})
     for node in tree["nodes"]:
         if node["name"] == name and node["ref"]:
             return node["ref"]
-    raise AssertionError(f"no element named {name!r} in the tree")
+    available = sorted(node["name"] for node in tree["nodes"] if node["name"])
+    raise AssertionError(f"no usable element named {name!r}; the tree has {available}")
 
 
 # -- 1 to 8: the scenarios the brief names ---------------------------------
@@ -303,11 +310,11 @@ def test_act_opens_and_confirms_the_dialog(session, app_process):
         except AssertionError:
             time.sleep(0.2)
     if dialog_ref is None:
-        titles = [window.title for window in session["surface"].backend.list_windows()]
+        windows = session["surface"].backend.list_windows()
         pytest.fail(
             "no window matching "
             f"{test_app.DIALOG_TITLE!r} appeared after invoking {test_app.DIALOG_BUTTON!r}. "
-            f"windows now open: {titles!r}. "
+            f"windows now open: {[(w.handle, w.title) for w in windows]!r}. "
             f"act result: {result!r}"
         )
 
@@ -346,10 +353,8 @@ def test_act_types_into_the_field(session, app_process):
         "steps": [{"action": "type", "ref": edit["ref"], "text": "native"}],
     })[0]
 
-    after, after_check = call(session, wt.READ_TREE, {"window_ref": ref})
-    ok_button = next((node["ref"] for node in after["nodes"]
-                      if node["name"] == test_app.BUTTON_NAME), None)
-    if ok_button is None:
+    after, _ = call(session, wt.READ_TREE, {"window_ref": ref})
+    if sorted(n["name"] for n in after["nodes"]) != sorted(n["name"] for n in before["nodes"]):
         pytest.fail(
             "the tree changed shape after typing. "
             f"before: names={sorted({n['name'] for n in before['nodes']})} "
@@ -358,6 +363,9 @@ def test_act_types_into_the_field(session, app_process):
             f"count={after['node_count']} truncated={after['truncated']}; "
             f"act: {act_result!r}"
         )
+    # find_element is the only place a name becomes a reference: an inline lookup
+    # that forgets to require a non-null ref is how this test failed on run eight.
+    ok_button = find_element(session, ref, test_app.BUTTON_NAME)
     call(session, wt.ACT, {"window_ref": ref,
                            "steps": [{"action": "invoke", "ref": ok_button}]})
     assert "pressed:native" in names_in(session, ref), names_in(session, ref)
