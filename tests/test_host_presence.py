@@ -29,8 +29,10 @@ from sovereign_twin.host.availability import AvailabilityService
 from sovereign_twin.host.errors import HostUnavailable
 from sovereign_twin.host.presence import (
     EVENT_KINDS,
+    HandwrittenPresenceAdapter,
     NullPresenceAdapter,
     PresenceEvent,
+    VendoredPresenceAdapter,
     build_presence_adapter,
 )
 from sovereign_twin.store import Database
@@ -264,9 +266,24 @@ def test_a_missing_observer_falls_back_to_the_handwritten_detector(monkeypatch):
     assert build_presence_adapter("observer") is sentinel
 
 
-def test_off_windows_there_is_no_detector():
-    assert isinstance(build_presence_adapter("observer"), NullPresenceAdapter)
-    assert isinstance(build_presence_adapter("handwritten"), NullPresenceAdapter)
+def test_the_detector_is_the_platform_answer():
+    """Off Windows there is no detector; on Windows there is, and it is named.
+
+    A null adapter on Windows would mean the grant could never be revoked by real
+    activity, which is the failure this test exists to catch.
+    """
+    observer = build_presence_adapter("observer")
+    handwritten = build_presence_adapter("handwritten")
+    if sys.platform.startswith("win"):
+        # The observer source is the vendored adaptation, or the hand-written
+        # detector when the vendored import is unavailable. Either is a real
+        # detector; a null one on Windows is the defect.
+        assert isinstance(observer, (VendoredPresenceAdapter, HandwrittenPresenceAdapter))
+        assert not isinstance(observer, NullPresenceAdapter)
+        assert isinstance(handwritten, HandwrittenPresenceAdapter)
+    else:
+        assert isinstance(observer, NullPresenceAdapter)
+        assert isinstance(handwritten, NullPresenceAdapter)
 
 
 def test_an_unknown_source_is_refused():
@@ -303,14 +320,23 @@ def test_the_vendored_subset_imports_without_windows():
     assert callable(PresenceObserver)
 
 
-def test_the_vendored_subset_refuses_to_construct_off_windows():
+def test_the_vendored_subset_refuses_to_construct_off_windows_and_constructs_on_windows():
+    """The vendored observer is Windows-only in the strongest sense available.
+
+    Off Windows constructing it must raise rather than pretend. On Windows it
+    must construct, because that is the whole point of having vendored it.
+    """
     from sovereign_twin.host._vendor.openadapt_input import (
         InputObserverUnavailableError,
         PresenceObserver,
     )
 
-    with pytest.raises(InputObserverUnavailableError):
-        PresenceObserver(on_event=lambda kind: None)
+    if sys.platform.startswith("win"):
+        observer = PresenceObserver(on_event=lambda kind: None)
+        assert observer is not None
+    else:
+        with pytest.raises(InputObserverUnavailableError):
+            PresenceObserver(on_event=lambda kind: None)
 
 
 def test_the_vendored_subset_carries_its_licence_and_notice():

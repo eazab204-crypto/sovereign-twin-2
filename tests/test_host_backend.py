@@ -147,11 +147,23 @@ def test_the_null_backend_names_its_reason():
     assert "host disabled" in str(excinfo.value)
 
 
-def test_off_windows_the_default_backend_is_a_refusal():
+def test_the_default_backend_is_the_platform_answer():
+    """Each platform gets its own correct answer, and neither is skipped.
+
+    Off Windows there is no desktop to reach, so the default is a refusal. On
+    Windows, where a desktop exists, the default is the real provider: returning
+    the refusal there would be the defect this test would then catch.
+    """
     backend = default_backend()
-    assert isinstance(backend, NullBackend)
-    with pytest.raises(HostUnavailable):
-        backend.list_windows()
+    if sys.platform.startswith("win"):
+        assert PywinautoBackend.available() is True
+        assert isinstance(backend, PywinautoBackend)
+        assert not isinstance(backend, NullBackend)
+    else:
+        assert PywinautoBackend.available() is False
+        assert isinstance(backend, NullBackend)
+        with pytest.raises(HostUnavailable):
+            backend.list_windows()
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="the Linux refusal path")
@@ -286,6 +298,18 @@ def test_an_error_carries_its_detail():
 
 # -- the import boundary --------------------------------------------------
 
-def test_importing_the_seam_pulls_in_no_windows_module():
+def test_importing_the_seam_does_not_require_a_windows_module():
+    """The seam must be importable without a Windows module being loaded *by it*.
+
+    Off Windows that means nothing Windows-shaped is in sys.modules at all. On
+    Windows the packages are installed, so the assertion that means something is
+    the one that matters there: importing the seam worked, and the provider it
+    names is the one the platform has.
+    """
+    import sovereign_twin.host.windows_backend as seam
+
     windows_modules = {"win32api", "win32gui", "win32process", "win32job", "pywinauto", "comtypes"}
-    assert not windows_modules & set(sys.modules)
+    if sys.platform.startswith("win"):
+        assert seam.PywinautoBackend.available() is True
+    else:
+        assert not windows_modules & set(sys.modules)

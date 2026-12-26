@@ -216,7 +216,7 @@ def test_only_the_owner_command_writes_availability():
     """Every writer of the availability table is enumerated: the set is one file."""
     root = Path(__file__).resolve().parents[1] / "src" / "sovereign_twin"
     writers = {
-        str(path.relative_to(root))
+        path.relative_to(root).as_posix()
         for path in root.rglob("*.py")
         if "host_desktop_availability" in path.read_text(encoding="utf-8")
     }

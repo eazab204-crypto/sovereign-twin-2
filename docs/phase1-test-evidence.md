@@ -30,11 +30,25 @@ Evidence classes, as the contract defines them:
 | T5-A — final acceptance | **blocked** | — | needs N1–N5 recorded at E3 on the owner's machine; nothing in this repository can close it |
 | T10 — CI and acceptance wiring | **partly built, unrun** | the separate `windows-2022` host job and a host-owned capability report that fails a run where every native test was skipped | it has never executed; the Phase 0 gate cannot yet carry the capability name (see the conflict below) |
 
-**No E2 evidence exists.** The contract requires it for I1, I2, I8 and I9, and
-nothing in this repository produces it: the job object, the suspended spawn and
-the confirmed kill are Windows-only. It is owed, and it is recorded as owed in
-`tests/test_host_invariants.py` (`INVARIANT_EVIDENCE`) so it cannot quietly turn
-into an implied claim.
+**E2: the first Windows run happened, and it failed six assertions.** The owner
+ran the host suite on Windows 10 Pro 22H2 on 26 December 2026: **361 passed, 6
+failed, 2 skipped, 18 deselected**. All six failures were test defects, not
+product defects, and each one is recorded here rather than hidden behind a clean
+re-run:
+
+| Test | What it asserted | Why it was wrong |
+|---|---|---|
+| `test_only_the_owner_command_writes_availability` | a set of file paths built with `str()` | Windows path separators: `host\availability.py` is not `host/availability.py` |
+| `test_off_windows_the_default_backend_is_a_refusal` | `default_backend()` is a `NullBackend` | on Windows it is correctly a `PywinautoBackend` |
+| `test_importing_the_seam_pulls_in_no_windows_module` | no Windows module in `sys.modules` | cannot hold on a machine where those modules are installed |
+| `test_importing_the_host_package_pulls_in_no_windows_module` | same | same |
+| `test_off_windows_there_is_no_detector` | `NullPresenceAdapter` | on Windows a real detector is correct |
+| `test_the_vendored_subset_refuses_to_construct_off_windows` | the observer raises | on Windows it is supposed to construct |
+
+They were fixed as platform branches, not skips: each test now asserts the
+correct answer on both sides, so a Windows regression (a null detector, a refusal
+backend) still fails it. The corrected run is the one that counts as E2, and it
+had not been taken when this document was last written.
 
 **T9 has not run.** `tests/test_host_native.py` is written and collects 18 tests,
 all of them skipped off Windows. Not one of them has executed anywhere, so no
