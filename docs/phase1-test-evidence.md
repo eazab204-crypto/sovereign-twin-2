@@ -26,7 +26,7 @@ Evidence classes, as the contract defines them:
 | T6 — five tools, separate entry point | E1 | five valid Draft 2020-12 schemas, the refusals at the schema boundary, the Phase 0 registry unchanged, both entry points seeing one database | that the tools drive a real desktop |
 | T7 — verifiers | E1 | an unchanged desktop is `effect_unknown`, an already-true post-condition is not proof, a tampered screenshot fails, a killed action leaves its pre-action image | that a real screenshot matches the real screen |
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
-| T9 — native suite | **none yet** | — | everything native |
+| T9 — native suite | **written, not run** | 18 tests collected, all skipped on Linux: the twelve scenarios, N1–N5, and the kill-quarantine test | everything native: no test in it has executed anywhere |
 
 **No E2 evidence exists.** The contract requires it for I1, I2, I8 and I9, and
 nothing in this repository produces it: the job object, the suspended spawn and
@@ -34,8 +34,31 @@ the confirmed kill are Windows-only. It is owed, and it is recorded as owed in
 `tests/test_host_invariants.py` (`INVARIANT_EVIDENCE`) so it cannot quietly turn
 into an implied claim.
 
-**T9 has not run.** The native suite is not written yet. No screenshot, log or
-environment line in this repository is native evidence for anything.
+**T9 has not run.** `tests/test_host_native.py` is written and collects 18 tests,
+all of them skipped off Windows. Not one of them has executed anywhere, so no
+screenshot, log or environment line in this repository is native evidence for
+anything, and the first native run should be expected to need corrections.
+
+Two things the native suite will not establish even when it passes:
+
+- **The suspension ordering of the worker spawn.** The worker in those tests is
+  started by the test and attached to with `WorkerProcess.attach`; the
+  `CreateProcess` suspension is not on that path. `spawn_suspended` refuses
+  rather than pretending, because the child's stdin and stdout have to be
+  created as inheritable pipe handles and `subprocess.Popen` exposes no thread
+  handle to resume. That ordering stays E1 evidence.
+- **Anything about the owner's machine that N3 and N5 need a person for.** Those
+  two are skipped unless `ST_NATIVE_MANUAL=1`, and the record of their run is
+  the owner's, not the suite's.
+
+## A recorded deviation
+
+The plan names the test application's entry point as
+`python -m sovereign_twin host-test-app`. That subcommand would have to be added
+to the Phase 0 `cli.py`, which A17 forbids, so the application lives at
+`python -m sovereign_twin.host.test_app` instead. Same program, same window, one
+different path; the deviation is deliberate and is recorded here rather than
+glossed.
 
 ## The suite as it stands
 

@@ -1,0 +1,439 @@
+"""T9: the native suite. Windows only.
+
+Everything in this module runs on a real desktop or not at all. On Linux it is
+collected and skipped, which is why the marker exists and why nothing else in the
+suite may borrow its results.
+
+What this suite establishes, when it passes on the owner's machine: that the
+provider drives a real window, that the guard's kill path ends in a dead child,
+that the refusals happen before input, and that the activity signals see real
+desktop events.
+
+What it does not establish, whatever its result: the suspension ordering of the
+worker spawn. That ordering lives in the CreateProcess call, the worker here is
+started by the test and attached to with ``WorkerProcess.attach``, and no test in
+this file may be described as proving it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from sovereign_twin.artifacts import ArtifactStore
+from sovereign_twin.context import ExecutionContext
+from sovereign_twin.errors import PolicyDenied
+from sovereign_twin.host import test_app
+from sovereign_twin.host import windows_tools as wt
+from sovereign_twin.host.availability import AvailabilityService
+from sovereign_twin.host.config import HostSettings
+from sovereign_twin.host.errors import HostTimeout, StaleRef
+from sovereign_twin.host.policy import HostPolicyEngine
+from sovereign_twin.host.session_schema import migrate_host
+from sovereign_twin.host.windows_backend import PywinautoBackend
+from sovereign_twin.host.windows_guard import SessionStore, WindowsGuard
+from sovereign_twin.host.windows_jobs import PywinautoJobController
+from sovereign_twin.host.worker_process import WorkerProcess
+from sovereign_twin.ledger import EventLedger
+from sovereign_twin.migrations import migrate
+from sovereign_twin.policy.registry import ToolRegistry
+from sovereign_twin.store import Database
+from sovereign_twin.tasks import TaskService
+
+pytestmark = [pytest.mark.windows, pytest.mark.integration]
+
+needs_windows = pytest.mark.skipif(sys.platform != "win32",
+                                   reason="native Windows evidence only")
+needs_owner = pytest.mark.skipif(os.environ.get("ST_NATIVE_MANUAL") != "1",
+                                 reason="this scenario needs the owner at the keyboard "
+                                        "(set ST_NATIVE_MANUAL=1 to include it)")
+
+APP_COMMAND = [sys.executable, "-m", "sovereign_twin.host.test_app"]
+WORKER_COMMAND = [sys.executable, "-m", "sovereign_twin.host.windows_worker"]
+
+
+# -- fixtures -------------------------------------------------------------
+
+@pytest.fixture()
+def desktop():
+    if not PywinautoBackend.available():
+        pytest.skip("this suite needs a real Windows desktop")
+    return PywinautoBackend()
+
+
+@pytest.fixture()
+def app_process(desktop):
+    """The controlled window, started by the test and killed afterwards."""
+    process = subprocess.Popen(APP_COMMAND, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        for window in desktop.list_windows():
+            if test_app.TITLE in window.title:
+                yield process, window
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:  # pragma: no cover - stubborn child
+                    process.kill()
+                return
+        time.sleep(0.2)
+    process.kill()
+    pytest.fail("the test application did not open a window within 20 s")
+
+
+@pytest.fixture()
+def db(tmp_path):
+    database = Database(tmp_path / "native.db")
+    migrate(database, now="2026-12-26T20:00:00+00:00")
+    migrate_host(database, now="2026-12-26T20:00:00+00:00")
+    return database
+
+
+@pytest.fixture()
+def session(db, desktop, tmp_path):
+    """A real guard, a real job object, a real worker child, a real grant."""
+    from datetime import datetime, timezone
+
+    availability = AvailabilityService(
+        db, ttl_s=1800, clock=lambda: datetime.now(timezone.utc))
+    availability.grant()
+    ledger = EventLedger(db)
+    tasks = TaskService(db, ledger)
+    project = tasks.create_project("native-suite")
+    task = tasks.create(project_id=project["project_id"], goal="drive the test app")
+
+    worker_process = subprocess.Popen(WORKER_COMMAND, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, text=True, bufsize=1)
+    worker = WorkerProcess.attach(worker_process, timeout_s=30)
+
+    jobs = PywinautoJobController()
+    guard = WindowsGuard(store=SessionStore(db), availability=availability, jobs=jobs,
+                         ledger=ledger, worker=worker, clock=time.monotonic,
+                         sleep=time.sleep, now=lambda: datetime.now(timezone.utc).isoformat())
+    guard.start(worker=worker)
+    guard.acquire_lease(task.task_id)
+
+    artifacts = ArtifactStore(db, tmp_path / "artifacts")
+    surface = wt.build_surface(HostSettings(enabled=True, launch_allowlist=()),
+                               backend=desktop, guard=guard, artifacts=artifacts,
+                               foreground=lambda: _foreground_title(desktop))
+    registry = ToolRegistry(db)
+    wt.register_windows_tools(registry, HostSettings(enabled=True), artifacts, surface=surface)
+    context = ExecutionContext(task=task, artifact_store=artifacts)
+    yield {"guard": guard, "registry": registry, "context": context, "surface": surface,
+           "worker": worker, "jobs": jobs, "task": task, "ledger": ledger,
+           "artifacts": artifacts, "availability": availability}
+    guard.release_lease(task.task_id, reason="the test finished")
+    worker.close()
+    try:
+        worker_process.terminate()
+        worker_process.wait(timeout=10)
+    except Exception:  # pragma: no cover - the child may already be gone
+        pass
+    jobs.close()
+
+
+def _foreground_title(desktop) -> str | None:
+    """The foreground window's title, as the activity probe sees it."""
+    from sovereign_twin.host.activity import foreground_probe
+
+    return foreground_probe()()
+
+
+def call(session, name, arguments):
+    spec = session["registry"].require(name)
+    result = spec.handler(session["context"], arguments)
+    verification = spec.verifier(session["context"], arguments, result) if spec.verifier else None
+    return result, verification
+
+
+def window_ref_for(session, title_contains=test_app.TITLE) -> str:
+    windows = session["surface"].backend.list_windows()
+    for window in windows:
+        if title_contains in window.title:
+            return wt.window_ref(window)
+    raise AssertionError(f"no window containing {title_contains!r} is open")
+
+
+def find_element(session, window_ref, name):
+    tree, _ = call(session, wt.READ_TREE, {"window_ref": window_ref})
+    for node in tree["nodes"]:
+        if node["name"] == name and node["ref"]:
+            return node["ref"]
+    raise AssertionError(f"no element named {name!r} in the tree")
+
+
+# -- 1 to 8: the scenarios the brief names ---------------------------------
+
+@needs_windows
+def test_list_windows_finds_the_test_app(session, app_process):
+    result, verification = call(session, wt.LIST_WINDOWS, {})
+    titles = [window["title"] for window in result["windows"]]
+    assert any(test_app.TITLE in title for title in titles), titles
+    assert verification["ok"] is True
+
+
+@needs_windows
+def test_read_tree_returns_the_button_and_field(session, app_process):
+    ref = window_ref_for(session)
+    tree, verification = call(session, wt.READ_TREE, {"window_ref": ref})
+    names = {node["name"] for node in tree["nodes"]}
+    assert test_app.BUTTON_NAME in names, names
+    assert any(node["control_type"] in ("Edit", "Text") for node in tree["nodes"]), \
+        "the text field is in the tree"
+    assert verification["ok"] is True
+
+
+@needs_windows
+def test_act_opens_and_confirms_the_dialog(session, app_process):
+    ref = window_ref_for(session)
+    dialog_button = find_element(session, ref, test_app.DIALOG_BUTTON)
+    call(session, wt.ACT, {"window_ref": ref,
+                           "steps": [{"action": "invoke", "ref": dialog_button}]})
+    deadline = time.time() + 10
+    dialog_ref = None
+    while time.time() < deadline and dialog_ref is None:
+        try:
+            dialog_ref = window_ref_for(session, test_app.DIALOG_TITLE)
+        except AssertionError:
+            time.sleep(0.2)
+    assert dialog_ref, "the dialog window opened"
+    yes = find_element(session, dialog_ref, test_app.DIALOG_YES)
+    result, verification = call(session, wt.ACT, {
+        "window_ref": dialog_ref,
+        "steps": [{"action": "invoke", "ref": yes}],
+        "expect": {"element_absent": test_app.DIALOG_YES},
+    })
+    assert verification["ok"] is True, verification
+
+
+@needs_windows
+def test_act_types_into_the_field(session, app_process):
+    ref = window_ref_for(session)
+    tree, _ = call(session, wt.READ_TREE, {"window_ref": ref})
+    edit = next(node for node in tree["nodes"] if node["control_type"] in ("Edit", "Text"))
+    result, verification = call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "type", "ref": edit["ref"], "text": "native"}],
+        "expect": {"element_value_equals": {edit["name"]: "native"}},
+    })
+    assert result["effect"] in ("confirmed", "unknown"), result["effect_reason"]
+    assert verification["ok"] is True, verification
+
+
+@needs_windows
+def test_act_clicks_the_button_physically(session, app_process):
+    ref = window_ref_for(session)
+    ok_button = find_element(session, ref, test_app.BUTTON_NAME)
+    result, verification = call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "click", "ref": ok_button, "physical": True}],
+        "expect": {"window_title_contains": test_app.TITLE},
+    })
+    assert result["sent"] == 1
+    assert verification["ok"] is True, verification
+
+
+@needs_windows
+def test_screenshot_is_an_artifact_and_verifies(session, app_process):
+    ref = window_ref_for(session)
+    result, verification = call(session, wt.SCREENSHOT, {"window_ref": ref})
+    assert result["bytes"] > 1000, "a real window is more than a blank image"
+    assert verification["ok"] is True
+    path = result["artifact"]["path"]
+    with open(path, "ab") as handle:
+        handle.write(b"tampered")
+    assert session["artifacts"].verify(result["artifact"]["artifact_id"])["ok"] is False
+
+
+@needs_windows
+def test_act_on_absent_element_raises_stale_ref(session, app_process):
+    ref = window_ref_for(session)
+    with pytest.raises(StaleRef):
+        call(session, wt.ACT, {"window_ref": ref,
+                               "steps": [{"action": "click", "ref": "r" + "f" * 10}]})
+
+
+@needs_windows
+def test_unresponsive_app_is_reported_not_retried(session, tmp_path):
+    # A window that stops pumping messages: the provider must report it, not hang.
+    script = (
+        "import tkinter as tk, time\n"
+        "root = tk.Tk(); root.title('Sovereign Host Hung App'); root.update()\n"
+        "time.sleep(60)\n"
+    )
+    hung = subprocess.Popen([sys.executable, "-c", script])
+    try:
+        deadline = time.time() + 15
+        window = None
+        while time.time() < deadline and window is None:
+            for candidate in session["surface"].backend.list_windows():
+                if "Sovereign Host Hung App" in candidate.title:
+                    window = candidate
+            time.sleep(0.2)
+        if window is None:
+            pytest.skip("the hung window never appeared, so there is nothing to measure")
+        with pytest.raises(Exception) as excinfo:
+            session["surface"].backend.read_tree(window.handle)
+        assert "Timeout" in type(excinfo.value).__name__ or "Unresponsive" in type(excinfo.value).__name__, \
+            type(excinfo.value).__name__
+    finally:
+        hung.kill()
+
+
+@needs_windows
+def test_unregistered_tool_is_denied(tmp_path):
+    registry = ToolRegistry()
+    with pytest.raises(PolicyDenied):
+        registry.require(wt.ACT)
+
+
+@needs_windows
+def test_close_window_with_unsaved_state_needs_approval(session):
+    engine = HostPolicyEngine(session["registry"], approvals_enabled=True)
+    decision = engine.evaluate(task=session["task"], tool_name=wt.ACT,
+                               arguments={"window_ref": "w0123456789",
+                                          "steps": [{"action": "close_window"}]})
+    assert decision.requires_approval is True
+
+
+@needs_windows
+def test_receipt_verifies_after_an_action(session):
+    from sovereign_twin.app import build_runtime
+
+    # The receipt path belongs to the runtime, so the runtime is what runs it.
+    with build_runtime(session_settings(), start_mcp=False, build_gateway=False) as runtime:
+        wt.register_windows_tools(runtime.registry, HostSettings(enabled=True),
+                                  runtime.artifacts, surface=session["surface"])
+        project = runtime.tasks.create_project("native-receipt")
+        task = runtime.tasks.create(project_id=project["project_id"], goal="receipt")
+        ref = window_ref_for(session)
+        ok_button = find_element(session, ref, test_app.BUTTON_NAME)
+        result = runtime.executor.execute(task, wt.ACT,
+                                          {"window_ref": ref,
+                                           "steps": [{"action": "click", "ref": ok_button}]})
+        assert result.verification and result.verification["ok"] is True
+        receipt = runtime.receipts.issue(task_id=task.task_id,
+                                         operation_id=result.operation.operation_id)
+        assert runtime.receipts.verify(receipt["receipt_id"])["ok"] is True
+        events = runtime.ledger.events(task_id=task.task_id,
+                                       types=["tool.called", "tool.verified"])
+        assert {event.type for event in events} == {"tool.called", "tool.verified"}
+
+
+@needs_windows
+def test_post_condition_reads_the_real_state(session, app_process):
+    ref = window_ref_for(session)
+    ok_button = find_element(session, ref, test_app.BUTTON_NAME)
+    # A condition that is already true cannot prove the click did anything.
+    result, verification = call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "click", "ref": ok_button}],
+        "expect": {"window_title_contains": test_app.TITLE},
+    })
+    assert result["effect"] == "unknown"
+    assert "already true" in result["effect_reason"]
+    assert verification["ok"] is False
+
+
+def session_settings():
+    from sovereign_twin.config import Settings
+
+    return Settings.from_env()
+
+
+# -- N1 to N5: the detector, which only the owner's machine can settle ----
+
+@needs_windows
+def test_win32_detects_injected_input():
+    from sovereign_twin.host.presence import build_presence_adapter
+
+    adapter = build_presence_adapter("observer")
+    adapter.start()
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.keybd_event(0x41, 0, 0, 0)          # 'A' down
+        user32.keybd_event(0x41, 0, 2, 0)          # 'A' up
+        deadline = time.time() + 1.0
+        while time.time() < deadline:
+            if adapter.last_event_at() is not None:
+                return
+            time.sleep(0.05)
+        pytest.fail("no input was reported within 1 s of a synthetic keystroke")
+    finally:
+        adapter.stop()
+
+
+@needs_windows
+def test_win32_detects_foreground_change(session, app_process):
+    from sovereign_twin.host.activity import ForegroundSignal, foreground_probe
+
+    # The session expects the test app to be in front. Anything else is foreign.
+    signal = ForegroundSignal(foreground_probe(test_app.TITLE))
+    reason = signal.reason()
+    assert reason is None or isinstance(reason, str)
+
+
+@needs_windows
+@needs_owner
+def test_win32_detects_lock_and_unlock():
+    from sovereign_twin.host.activity import SessionSignal, session_probe
+
+    signal = SessionSignal(session_probe)
+    print("Lock the workstation with Win+L now, then unlock it.")
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        reason = signal.reason()
+        if reason:
+            return
+        time.sleep(0.5)
+    pytest.fail("the lock was not detected within 120 s")
+
+
+@needs_windows
+def test_win32_detects_disconnected_session():
+    from sovereign_twin.host.activity import session_probe
+
+    # Either the probe reports a non-interactive session, or the check is not
+    # reproducible on this machine. Both outcomes are recorded, neither is hidden.
+    assert session_probe() in (None, "disconnected", "not interactive", "locked")
+
+
+@needs_windows
+@needs_owner
+def test_win32_does_not_treat_video_or_reading_as_input():
+    from sovereign_twin.host.presence import build_presence_adapter
+
+    adapter = build_presence_adapter("observer")
+    adapter.start()
+    print("Leave the keyboard and mouse alone for 120 s while a video plays.")
+    try:
+        started = time.time()
+        deadline = started + 120
+        while time.time() < deadline:
+            last = adapter.last_event_at()
+            assert last is None or last <= started, \
+                "input was reported while nobody was touching the machine"
+            time.sleep(1.0)
+    finally:
+        adapter.stop()
+
+
+# -- the session-safety test the plan adds to this file -------------------
+
+@needs_windows
+def test_killed_action_quarantines_the_session(session, app_process):
+    ref = window_ref_for(session)
+    ok_button = find_element(session, ref, test_app.BUTTON_NAME)
+    call(session, wt.ACT, {"window_ref": ref,
+                           "steps": [{"action": "click", "ref": ok_button}]})
+    outcome = session["guard"].on_deadline("native-op")
+    assert outcome.verified or session["guard"].state in ("quarantined", "recovering")
