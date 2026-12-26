@@ -28,7 +28,7 @@ Evidence classes, as the contract defines them:
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
 | T9 — native suite | **E3, green** (owner's machine, `47b341c`) | 19 passed, 3 skipped, 0 failed, 414 deselected at 01:07 on 27 December 2026; every scenario the suite holds ran on a real desktop, and each of the ten earlier runs found a real defect in code that was green at E1 | the three keyboard scenarios, which need a person and `--run-native-manual`; nothing in it proves the elevated-session path |
 | T5-A — final acceptance | **closed, 22 of 22 at E3** | every scenario the native suite holds passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | nothing about elevation, and nothing about the four actions the suite never performs (see the limitations document) |
-| T10 — CI and acceptance wiring | **run, and failing on a setup omission** | the separate `windows-2022` host job ran twice, and the host tests inside it passed 409 with 2 failures from Phase 0's browser tests because the job had no browser binary; the capability step correctly refused the run | a green run: the fix is in, and the run at this tip is the one that settles it |
+| T10 — CI and acceptance wiring | **green at `b51045e`** | the separate `windows-2022` host job: 411 passed, 3 skipped, 22 deselected in the unit step, 19 passed and 3 skipped in the native step, capability `PASS`; it took two failures on a missing browser binary to get there | a record rather than one pass: the job has been green once |
 
 **E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
 2026, commit `92991f6`: **370 passed, 2 skipped, 18 deselected, 0 failed**. That
@@ -72,16 +72,20 @@ actions the suite never performs (`keypress`, `set_value`, `select`, `focus`, an
 `close_window`'s actual close), and any application other than the controlled test
 app and Notepad.
 
-**The Windows CI job has run, and it failed twice before this was known.** Two
-runs of `.github/workflows/windows-host.yml` — at `d9fa807` and at `47b341c` —
-failed at the same step with `2 failed, 409 passed, 3 skipped, 22 deselected`. The
-two failures are Phase 0 browser tests, and the cause is an omission in that job
-rather than in the host: it installed the Python packages without the Playwright
-browser binary. Phase 0's own job installs Chromium explicitly; this one did not.
-The step is added. Two things follow: **409 host tests passed on Windows Server
-2022**, which is E2 for the host unit and adapter tests from a real CI run, and
-the earlier claim in this document that the job had never executed was wrong and
-is corrected here.
+**The Windows CI job ran, failed twice, and is now green.** Two runs of
+`.github/workflows/windows-host.yml` — at `d9fa807` and at `47b341c` — failed at
+the same step with `2 failed, 409 passed, 3 skipped, 22 deselected`. The two
+failures are Phase 0 browser tests, and the cause is an omission in that job rather
+than in the host: it installed the Python packages without the Playwright browser
+binary. Phase 0's own job installs Chromium explicitly; this one did not. The step
+is added, and the run at `b51045e` is green: 411 passed, 3 skipped, 22 deselected
+in the unit step, 19 passed and 3 skipped in the native step, capability `PASS`.
+Run: https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52024176541
+
+Two corrections are recorded here rather than quietly removed: the earlier claim in
+this document that the job had never executed was wrong, and the claim that it was
+still failing was true only until `b51045e`. What the green run does not mean is
+that the job is stable — it has passed once, after two setup failures.
 
 **T5's containment had never run natively.** This is worth stating on its own,
 because it is the pattern a reviewer should see rather than a footnote. The job
@@ -202,9 +206,10 @@ layer where it can be true. What the whole episode says about the suite: the E1
 tests were green while the host could act once per window and never again, and one
 of those green tests was holding the defect in place.
 
-**What this does not establish.** The fix is E1 evidence. It has not run on the
-owner's machine, so "a second read of a real window keeps its references" is a
-claim about the code, not about UIA. Run eleven is what would make it E3.
+**What this does not establish.** Nothing beyond what the run it was proven by
+covers: the fix is E3 as of the green run at `47b341c`, where the reference path is
+exercised across separate reads on a real window. It says nothing about a window
+being rebuilt between reads, which is refused by design rather than proven.
 
 **The eighth native run** was 16 passed, 2 failed, 4 skipped, and the failure
 messages settled both remaining questions without a guess.
@@ -299,8 +304,9 @@ handle and cannot start a child suspended. The suspended piped spawn that had be
 refused as "not built" was therefore not optional, and it is now built: pipes with
 only the child's ends inheritable, `CreateProcessW` with `CREATE_SUSPENDED`,
 assignment with that handle, `IsProcessInJob`, then `ResumeThread`. The ordering is
-proven at E1 against a stub, and the native test that proves a real child stays
-suspended until resumed is in the suite and has not run yet.
+proven at E1 against a stub, and at E3 by
+`test_the_worker_is_suspended_until_it_is_resumed`, which passes on the owner's
+machine and on the CI runner.
 
 **Before the E2 run, an earlier Windows run failed six assertions.** The owner
 ran the host suite on Windows 10 Pro 22H2 on 26 December 2026: **361 passed, 6
@@ -319,25 +325,23 @@ re-run:
 
 They were fixed as platform branches, not skips: each test now asserts the
 correct answer on both sides, so a Windows regression (a null detector, a refusal
-backend) still fails it. The corrected run is the one that counts as E2, and it
-had not been taken when this document was last written.
+backend) still fails it. The corrected run is the one that counts as E2, and it was
+taken at `92991f6`: 370 passed, 2 skipped, 18 deselected, 0 failed.
 
-**T9 has not run.** `tests/test_host_native.py` is written and collects 18 tests,
-all of them skipped off Windows. Not one of them has executed anywhere, so no
-screenshot, log or environment line in this repository is native evidence for
-anything, and the first native run should be expected to need corrections.
+**T9 has run, and the native suite is green.** `tests/test_host_native.py` collects
+22 tests, all of them skipped off Windows unless the suite is asked for. Nineteen
+ran green on the owner's machine at `47b341c`, the three keyboard ones passed
+separately on the same tip, and the same nineteen passed on `windows-2022` in CI at
+`b51045e`. The run-by-run record is in `docs/phase1-native-windows-report.md`.
 
-Two things the native suite will not establish even when it passes:
+Two things the native suite does not establish, even green:
 
-- **The suspension ordering of the worker spawn.** The worker in those tests is
-  started by the test and attached to with `WorkerProcess.attach`; the
-  `CreateProcess` suspension is not on that path. `spawn_suspended` refuses
-  rather than pretending, because the child's stdin and stdout have to be
-  created as inheritable pipe handles and `subprocess.Popen` exposes no thread
-  handle to resume. That ordering stays E1 evidence.
-- **Anything about the owner's machine that N3 and N5 need a person for.** Those
-  two are skipped unless `ST_NATIVE_MANUAL=1`, and the record of their run is
-  the owner's, not the suite's.
+- **Elevation.** The design forbids an elevated host and refuses an elevated target,
+  and that refusal is E1 only; the elevation of the session the native runs happened
+  in was not recorded either.
+- **Anything outside the controlled test application and Notepad.** Five of the eight
+  actions have never been performed against a real control, and no application but
+  those two has been driven.
 
 ## A recorded deviation
 

@@ -44,9 +44,12 @@ Expected: the tip commit, then `pins ok`.
 python -m pytest tests -q -m "not windows"
 ```
 
-Expected: 412 passed, 2 skipped, 22 deselected. The two skips are the Linux-only
-refusal paths, which cannot run on Windows by definition. Paste the last five
-lines.
+Expected: 411 passed, 3 skipped, 22 deselected. The three skips are platform
+refusals that cannot run on Windows: two Linux refusal paths
+(`test_host_backend.py:170`, `test_host_guard.py:522`) and
+`test_host_worker_process.py:220`, which asserts a refusal on the platforms that
+need it. This is exactly what the CI job recorded on `windows-2022`, so it is the
+number to compare against. Paste the last five lines.
 
 ## 3. The native suite (this is T9)
 

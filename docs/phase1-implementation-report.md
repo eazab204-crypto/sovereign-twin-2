@@ -128,10 +128,12 @@ baseline** except the two additive dependency blocks A17 already permits.
 
 ## What is not done
 
-- **A green Windows CI run.** The host job has run twice and failed both times on
-  a missing Playwright browser in the job itself; the step is added, and the run at
-  this tip is the one that settles it. What the failed runs do establish is E2 for
-  the host tests: 409 passed on Windows Server 2022.
+- **A CI job with a record rather than a single green run.** The host job failed
+  twice on a missing Playwright browser in the job itself, then ran green at
+  `b51045e` (411 passed, 3 skipped, 22 deselected in the unit step; 19 passed, 3
+  skipped in the native step; capability `PASS`). Run: https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52024176541
+  One green run is not the same claim as a stable job, and it is Windows Server
+  2022 rather than the owner's machine.
 - **The elevated-session refusal.** E1 only. The design forbids elevation and
   refuses an elevated target, and no run has recorded the elevation it happened in.
 - **Four of the eight actions.** `keypress`, `set_value`, `select` and `focus` are
@@ -156,4 +158,5 @@ red before it.
 What this does not say: that the host is safe against an elevated target (E1
 only), that all eight of its actions have been performed against a real control
 (four have not), that it has ever driven an application other than the controlled
-test app and Notepad, or that its CI job is green — that last one is a run away.
+test app and Notepad, or that its CI job is stable — it has run green once, at
+`b51045e`, after two setup failures.

@@ -18,7 +18,7 @@ tip it names.
 | The automated native suite | the owner's machine | **19 passed, 3 skipped, 0 failed** |
 | The three keyboard scenarios | the owner's machine, run separately | **3 passed** (2.58 s, 14.08 s, 120.15 s) |
 | The native suite in total | the owner's machine | **22 of 22 passed, 0 failed** |
-| The host tests on Windows | `windows-2022` CI | 409 passed, 2 failed, 3 skipped, 22 deselected — both failures are Phase 0 browser tests, and the job was missing the browser install (see §5) |
+| The host tests on Windows | `windows-2022` CI | **green at `b51045e`**: 411 passed, 3 skipped, 22 deselected, and 19 passed with 3 skipped in the native step (see §5) |
 | The whole suite off Windows | build machine | 414 passed, 22 skipped |
 
 The three keyboard scenarios are not optional decoration. Two of them are the only
@@ -103,11 +103,13 @@ which is where it now lives. Fixed at `3fdd898`, green natively at `47b341c`.
 four categories, the approval digest binding and single use, the recovery ladder,
 and every invariant that is assembled rather than measured.
 
-## 5. The Windows CI job, and the two failures that came first
+## 5. The Windows CI job: two failures, then green
 
-The host's own job (`.github/workflows/windows-host.yml`) had never run before
-this round. It has now run twice — at `d9fa807` and at `47b341c` — and **failed
-both times**, at the same step, for a reason that is not in the host's code:
+The host's own job (`.github/workflows/windows-host.yml`) had never run before this
+round. Its history is short and worth stating in full, because the green run is the
+third one and not the first.
+
+**Runs one and two, at `d9fa807` and at `47b341c`: failed, for the same reason.**
 
 ```
 FAILED tests/test_browser.py::test_extracts_text_and_screenshots
@@ -118,13 +120,32 @@ FAILED tests/test_browser.py::test_session_closes_cleanly
 Both are Phase 0 tests that drive a real browser, and the job installed the Python
 packages without the browser binary: `Executable doesn't exist at
 ...\ms-playwright\chromium_headless_shell-1260\...`. Phase 0's own Windows job
-installs Chromium explicitly; this job did not. The step is now in the job.
+installs Chromium explicitly; this job did not. The step is now in it.
 
-What the failure does establish, and it is worth stating plainly: **409 host tests
-passed on Windows Server 2022**. That is E2 for the host unit and adapter tests,
-recorded from a real CI run rather than from the owner's laptop. The two failures
-were an omission in the job's setup, and the capability step correctly refused the
-run (`a skipped native suite is a failure, not a pass`).
+What those failures did establish, and it is worth keeping: **409 host tests passed
+on Windows Server 2022**. That is E2 for the host unit and adapter tests, from a
+real CI run rather than from the owner's laptop. The capability step also refused
+the run, as designed — a skipped native suite is a failure, not a pass.
+
+**Run three, at `b51045e`: green.** Every step passed:
+
+| Step | Result |
+|---|---|
+| Install Chromium for Playwright | success |
+| Host unit and adapter tests on Windows | 411 passed, 3 skipped, 22 deselected in 29.48 s |
+| The five tools register on Windows | success |
+| Native suite (real UIA, real input, real kills) | 19 passed, 3 skipped in 11.47 s |
+| Host capability (a skipped native suite is a failure, not a pass) | `PASS` — "19 native tests executed and passed, 3 skipped" |
+
+Run: https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52024176541
+
+Three things this does not say, and the document states them rather than leaving
+them to be inferred. One green run is not a stable job: the two failures before it
+were setup failures, and setup failures are exactly what a single green run does
+not rule out. The runner is Windows Server 2022, not the owner's Windows 10
+machine, so it says nothing about his DPI, his applications or the activity
+detector. And the three keyboard scenarios skip there, so the CI native result is
+19 of 22, which is the number the capability report carries.
 
 ## 6. What a reviewer should read first
 
@@ -144,11 +165,12 @@ run (`a skipped native suite is a failure, not a pass`).
 **Accept Phase 1 as a working Windows host agent, on this evidence, with the limits
 in §4 named in the acceptance.** The host has driven a real Windows desktop end to
 end — reading, referencing, invoking, clicking, typing, verifying and refusing —
-with 22 of 22 native tests passing and no failing test anywhere in the suite; what
-it has not done is prove the elevated-session refusal, four of its eight actions,
-or a single run of its CI job with the browser fix in it.
+with 22 of 22 native tests passing on the owner's machine, a green Windows CI run
+at this tip, and no failing test anywhere; what it has not done is prove the
+elevated-session refusal, four of its eight actions, or that its CI job passes
+twice in a row.
 
-The three items that would change this verdict are, in order of value: a green
-`windows-2022` run of the host job (E2 from CI rather than from one machine), a
-native test for the five unproven actions, and one recorded non-elevated run on the
-owner's machine with the elevation stated.
+The three items that would change this verdict are, in order of value: a second and
+third green `windows-2022` run of the host job, so that it is a record rather than a
+single pass; a native test for the five unproven actions; and one recorded
+non-elevated run on the owner's machine with the elevation stated.

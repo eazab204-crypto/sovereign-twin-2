@@ -5,24 +5,35 @@ hidden; each line names what is missing and what would close it. A reviewer who
 reads only this page should come away with a correct idea of what Phase 1 can and
 cannot claim today.
 
-## 1. The Windows CI job is not green yet
+## 1. The Windows CI job has run green once
 
-E2 — Windows CI, or a controlled Windows integration run — now exists from two
-places, and neither is a green CI job.
+The host's own job, `.github/workflows/windows-host.yml`, ran green at `b51045e`:
+411 passed, 3 skipped, 22 deselected in the unit and adapter step; 19 passed, 3
+skipped in the native step; and the capability step reported `PASS` — "19 native
+tests executed and passed, 3 skipped". Run:
+https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52024176541
 
-- **The owner's controlled Windows integration run**, commit `92991f6`: 370 passed,
-  2 skipped, 18 deselected, 0 failed. That is E2 for I1, I2, I8 and I9.
-- **The host job's own runs** at `d9fa807` and `47b341c`: 409 host tests passed on
-  `windows-2022`, with 2 failures from Phase 0's browser tests because the job
-  installed the Python packages without the Playwright browser binary.
-- **What is still missing:** a green run of `.github/workflows/windows-host.yml`
-  with the browser step added. It is one run away, and until it exists no document
-  here claims the job is green.
+**It took two failures to get there**, at `d9fa807` and at `47b341c`, both for the
+same reason and both in the job rather than in the host: it installed the Python
+packages without the Playwright browser binary, so two Phase 0 browser tests failed
+with "Executable doesn't exist". Phase 0's own job installs Chromium explicitly;
+this one did not. The step is added, and this document does not present the job as
+having been green all along.
 
-Why the CI job cannot stand in for E3 whatever it says: the job object, the
-suspended spawn and the confirmed kill need a real desktop, and the activity
-detector needs a person. A hosted runner gives neither the owner's machine nor his
-applications, so the native evidence stays E3 and only his machine produces it.
+What remains is narrower than "no E2", and it is three things:
+
+- **One green run is not a stable job.** A workflow that has passed once has not
+  shown that it passes repeatedly, and the two failures before it were setup
+  failures, which is exactly the class a single green run does not rule out.
+- **It is Windows Server 2022, not the owner's machine.** The job establishes E2
+  and says nothing about Windows 10, his DPI, his applications or the activity
+  detector. Those are E3, and only his machine produces them.
+- **The three keyboard scenarios skip there.** No hosted runner has a person at
+  the keyboard, so the CI native result is 19 of 22, and the capability report
+  states that number rather than implying 22.
+
+E2 for I1, I2, I8 and I9 also stands from the owner's controlled Windows
+integration run at `92991f6`: 370 passed, 2 skipped, 18 deselected, 0 failed.
 
 ## 2. T9 has run, and T5-A is closed
 
