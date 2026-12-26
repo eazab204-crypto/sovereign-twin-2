@@ -87,9 +87,32 @@ The second result is why the approved import rules put pywinauto behind a lazy i
 | Exit code | 0 |
 | Evidence level | **E1 only** - harness validation. This is not a Windows measurement and no Windows 10 claim rests on it. |
 | Artifact | `artifacts/t0/t0-evidence.json` |
-| On Windows 10 Pro 22H2 | **NOT RUN** - awaiting the owner's run |
+| On Windows 10 Pro 22H2 | **PASS, E3** - the owner's run, 26 December 2026, 22:00 EET |
 
 The ten steps are launch, navigation, DOM inspection, locator interaction, screenshot with a re-hash, file upload, file download, context lifecycle, graceful shutdown, and error handling.
+
+### 2.1 The owner's E3 run
+
+Environment as reported by the harness: `python 3.12.10 | playwright 1.66.1 | chromium 161.0.8219.4 | Windows-10-10.0.19045-SP0`, which is Windows 10 build 19045, the 22H2 line.
+
+| Step | Result | Detail |
+|---|---|---|
+| launch | PASS | chromium 161.0.8219.4 |
+| navigation | PASS | `file://` page loaded, status 200 |
+| dom_inspection | PASS | heading read as `T0 probe page` |
+| locator_interaction | PASS | field typed and read back, button flipped `#result` to `clicked` |
+| screenshot | PASS | 11,676 bytes, sha256 `69f258b7868e57cd...`, re-hash matches |
+| file_upload | PASS | `t0-upload.txt` |
+| file_download | PASS | suggested `t0-download.txt`, 18 bytes |
+| context_lifecycle | PASS | second context opened clean and closed |
+| graceful_shutdown | PASS | context closed without error |
+| error_handling | PASS | double close, bad URL and missing selector all handled |
+
+**CAPABILITY: OPERATIONAL.** Every probe step passed on his machine.
+
+**What this establishes:** Playwright 1.66.1 drives Chromium on Windows 10 Pro 22H2 in practice, with a headed-capable desktop session, including upload and download. **What it does not establish:** official Windows 10 support, which remains a statement about Playwright's support policy rather than about his machine, and any claim about a browser feature the probe did not exercise.
+
+**Where the artifact is:** `artifacts\t0\t0-evidence.json` on his machine. The pasted block above is the record kept in this repository; the JSON itself has not been copied into the repository and is not claimed as present here.
 
 ## 3. T2 - native pywinauto smoke
 
@@ -119,7 +142,6 @@ The command is `pytest`, not `unittest`. `python -m unittest discover -s tests -
 
 | Item | Status | Closes with |
 |---|---|---|
-| T0 on Windows 10 Pro 22H2 | NOT RUN | the owner's run, artifact `artifacts/t0/t0-evidence.json` |
 | T2's five checks | NOT RUN | the owner's run, artifact `artifacts/t2/t2-evidence.json` |
 | Phase 0 suite on Windows | NOT RUN | the owner's `python -m pytest tests -q` |
 | T3 onward | NOT STARTED | T2 PASS, then the graph in the plan |
