@@ -20,13 +20,13 @@ Evidence classes, as the contract defines them:
 | T1 — host settings | E1 | the host is off by default, every setting parses, nothing secret is printed, Phase 0 settings are untouched | nothing about Windows |
 | T2 — pywinauto smoke | E1 + **E3** (owner's run, 26 Dec) | win32 and uia enumeration, typing, `ProcessNotFoundError` in 2.0 s, an unresponsive child killed and confirmed dead, on his machine | that the host's own guard behaves this way (that is T5) |
 | T3 — provider seam | E1 | the six-method seam, the error taxonomy, the read path, the refusal off Windows | that pywinauto returns the shapes the fake returns |
-| T4 — element refs | E1 | a ref is a hash of the element, a changed element is refused before input, refs do not cross tasks | that real UIA elements hash stably across a window's life |
+| T4 — element refs | E1 | a ref is a hash of the element, a changed element is refused before input, refs do not cross tasks, and a second read of a window keeps its references (`3fdd898`) | that real UIA elements hash stably across a window's life; the second-read fix has not run natively yet |
 | T5 — worker, guard, availability, activity | E1 | the eighteen containment and termination tests, the availability grant, the activity signals, the vendored observer's presence-only import | that `Win32ActivitySource` reads a real desktop correctly |
 | T5-I — implementation gate | E1 | all thirteen invariants, each with its canonical test; the assembly fails if one disappears | E2 for I1, I2, I8, I9 |
 | T6 — five tools, separate entry point | E1 | five valid Draft 2020-12 schemas, the refusals at the schema boundary, the Phase 0 registry unchanged, both entry points seeing one database | that the tools drive a real desktop |
 | T7 — verifiers | E1 | an unchanged desktop is `effect_unknown`, an already-true post-condition is not proof, a tampered screenshot fails, a killed action leaves its pre-action image | that a real screenshot matches the real screen |
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
-| T9 — native suite | **written, not run** | 18 tests collected, all skipped off Windows and unless `ST_HOST_NATIVE=1`: the twelve scenarios, N1–N5, and the kill-quarantine test | everything native: no test in it has executed anywhere |
+| T9 — native suite | **E3 for ten runs** (owner's machine) | 18 tests, run natively ten times: the ten passes each found a real defect in E1-green code, and the tenth run is 18 passed and 1 failed | that the run-eleven fix works natively; nothing in it proves the elevated-session path |
 | T5-A — final acceptance | **blocked** | — | needs N1–N5 recorded at E3 on the owner's machine; nothing in this repository can close it |
 | T10 — CI and acceptance wiring | **partly built, unrun** | the separate `windows-2022` host job and a host-owned capability report that fails a run where every native test was skipped | it has never executed; the Phase 0 gate cannot yet carry the capability name (see the conflict below) |
 
@@ -90,6 +90,51 @@ dialog's absence from the window list; both remaining failures are new informati
 |---|---|---|
 | the dialog test | after invoking "Yes", `read_tree` was called on the dialog's handle and pywinauto refused it: "Invalid handle 0x14088a passed to connect()". The action destroyed the window it acted on | a destroyed window is now an outcome, not a provider failure: `observe` treats a vanished handle as absent, `window_absent` is a first-class post-condition in the ACT schema, and the dialog test declares it. Three tests cover it, including a read that raises mid-observation |
 | the typing test | `find_element` reports no usable element named "OK" and the tree holds `['Note', 'Note', 'OK', 'Open dialog', 'idle']` | **not yet settled.** The two "Note" nodes are expected — a static label and an edit that UIA names after it — but "OK" having a null reference needs the identities, so the failure message now dumps name, control type, automation id and reference for every node. The next run answers it rather than a guess |
+
+**The tenth native run** was 18 passed and 1 failed, and it answered the ninth
+run's open question rather than narrowing it: every node in the failing read came
+back with a null reference, and the dump's automation ids (1001, 1002, 1003, 1004)
+showed the elements were distinguishable. The read could see the elements; the
+registry refused to name any of them.
+
+| Question | Answer, from the code and a test that reproduces it |
+|---|---|
+| why the registry issued nothing on that read | `RefRegistry.register` treated any reference already in its table as a collision: it set the slot to `None` and returned nothing. `register_tree` registers every identity on every read, so the **second** read of a window found every reference already present and poisoned every one of them. The failing test reads the tree before it looks an element up, so its lookup was always at least a second read |
+
+The three other candidates were checked and are not what happened: the reference
+budget was not exhausted (the read is handed every identity it registers, and it
+issued none), the snapshot hash is computed after the read and the registry never
+consults it, and the registry is keyed by the task id, which did not change.
+
+What changed (`3fdd898`): ambiguity is now a property of a read, not of a task.
+`register_tree` counts the identities in the read it was given. Two elements that
+cannot be told apart in that read get no reference, and the slot they share is
+unusable. The same element seen again keeps the reference it already had. A slot
+an earlier read had to refuse is restored once a read sees exactly one element
+with that identity, so one element closing does not leave the survivor
+permanently unusable. A null reference is still never acted on, and `find_element`
+still refuses to fall back to a name-only match.
+
+Four registry tests pin it and all four are red against the previous code:
+`test_reading_the_same_window_twice_keeps_its_references`,
+`test_registering_the_same_element_again_keeps_its_reference`,
+`test_ambiguity_clears_when_a_later_read_is_unambiguous`, and the rewritten
+`test_two_indistinguishable_elements_are_both_refused`, which now puts two
+indistinguishable elements in one read — where the rule can actually be decided —
+instead of calling `register` twice and asserting that a repeated registration
+must fail. That assertion was the defect written down as a requirement: `register`
+cannot tell "this element was read twice" from "these are two elements", and only
+the whole-read call can.
+
+At the tool level, `test_a_second_read_of_the_same_window_still_issues_refs` reads
+one window twice and acts on a reference from the second read. The read payload
+now carries `ref_refusal` per node and `refs_refused`, and the native failure dump
+carries that reason, so the next run states the cause in the message instead of
+reporting an absence.
+
+**What this does not establish.** The fix is E1 evidence. It has not run on the
+owner's machine, so "a second read of a real window keeps its references" is a
+claim about the code, not about UIA. Run eleven is what would make it E3.
 
 **The eighth native run** was 16 passed, 2 failed, 4 skipped, and the failure
 messages settled both remaining questions without a guess.
@@ -235,25 +280,32 @@ glossed.
 
 ## The suite as it stands
 
-`pytest tests -q` → **363 passed, 0 failed, 0 skipped**, of which 233 are host
-tests:
+`pytest tests -q` → **414 passed, 22 skipped, 0 failed**, of which 354 are host
+tests. The 22 skips are the native scenarios (which need Windows and `--run-native`)
+and the manual ones (which need the owner at the keyboard); nothing is skipped to
+keep the suite green.
 
 | File | Tests | Covers |
 |---|---|---|
-| `tests/test_host_config.py` | 18 | T1 settings, defaults, parsing, redaction |
-| `tests/test_host_backend.py` | 24 | T3 seam, errors, refusals, caps |
-| `tests/test_host_refs.py` | 22 | T4 refs, staleness, task isolation |
-| `tests/test_host_guard.py` | 35 | T5 containment, deadlines, lease, recovery |
+| `tests/test_host_config.py` | 30 | T1 settings, defaults, parsing, redaction |
+| `tests/test_host_backend.py` | 35 | T3 seam, errors, refusals, caps |
+| `tests/test_host_refs.py` | 33 | T4 refs, staleness, task isolation, ambiguity per read |
+| `tests/test_host_guard.py` | 40 | T5 containment, deadlines, lease, recovery |
 | `tests/test_host_worker.py` | 13 | T5 worker protocol |
-| `tests/test_host_presence.py` | 24 | T5 activity signals, the vendored observer |
-| `tests/test_host_availability.py` | 19 | T5/I10–I12 grant, expiry, revocation |
+| `tests/test_host_worker_process.py` | 18 | the parent side of the worker pipe |
+| `tests/test_host_jobs.py` | 3 | the job controller against pywin32's shapes |
+| `tests/test_host_presence.py` | 25 | T5 activity signals, the vendored observer |
+| `tests/test_host_availability.py` | 20 | T5/I10–I12 grant, expiry, revocation |
 | `tests/test_host_invariants.py` | 10 | T5-I the thirteen-invariant assembly |
-| `tests/test_host_tools.py` | 23 | T6 schemas, registration, the gate |
-| `tests/test_host_verifiers.py` | 15 | T7 the five verifiers, effect unknown |
-| `tests/test_host_policy.py` | 16 | T8 classifier, approval binding |
-| `tests/test_host_worker_process.py` | 7 | the parent side of the worker pipe |
+| `tests/test_host_tools.py` | 34 | T6 schemas, registration, the gate, a second read |
+| `tests/test_host_verifiers.py` | 18 | T7 the five verifiers, effect unknown |
+| `tests/test_host_policy.py` | 28 | T8 classifier, approval binding |
+| `tests/test_host_cli.py` | 8 | the separate entry point |
+| `tests/test_host_acceptance.py` | 9 | T10 the capability report that fails a skipped run |
+| `tests/test_host_native_gate.py` | 8 | the two ways into the native suite |
+| `tests/test_host_native.py` | 22 | T9 the twelve scenarios, N1–N5, kill-quarantine (Windows only) |
 
-The Phase 0 suite is inside the same 363 and is unchanged: no Phase 0 file has
+The Phase 0 suite is inside the same 414 and is unchanged: no Phase 0 file has
 been edited, and the one place the host could have touched it (the migration
 directory) is recorded as a deviation in the implementation report.
 
