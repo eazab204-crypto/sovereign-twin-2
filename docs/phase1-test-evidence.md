@@ -132,6 +132,31 @@ now carries `ref_refusal` per node and `refs_refused`, and the native failure du
 carries that reason, so the next run states the cause in the message instead of
 reporting an absence.
 
+### A test that defended the bug
+
+`tests/test_host_refs.py::test_two_indistinguishable_elements_are_both_refused`
+called `register` twice with the same identity and asserted that the second call
+must return nothing and that the first reference must become unusable. That is
+the tenth run's failure written down as a requirement. It did not merely fail to
+catch the defect: it defended it. Anyone fixing the registry would have had to
+break a green test to do it, and the honest reading of a green suite would have
+been that the behaviour was intended.
+
+A test that encodes a bug is worse than no test, because it turns the bug into a
+specification. This one was written in good faith — the rule it meant to state,
+"two elements that cannot be told apart must not both be usable", is right — but
+it stated it at the wrong layer. `register` sees one element and cannot know
+whether it is the same element again or a second one that happens to look
+identical; only the call that is handed a whole read can tell those apart. So the
+rule is only decidable across a read, and a test that asks a single-element call
+to decide it is asking for the wrong answer.
+
+It now puts two indistinguishable elements in one read and asserts that neither
+gets a reference and that the slot they share is unusable — the same rule, at the
+layer where it can be true. What the whole episode says about the suite: the E1
+tests were green while the host could act once per window and never again, and one
+of those green tests was holding the defect in place.
+
 **What this does not establish.** The fix is E1 evidence. It has not run on the
 owner's machine, so "a second read of a real window keeps its references" is a
 claim about the code, not about UIA. Run eleven is what would make it E3.
