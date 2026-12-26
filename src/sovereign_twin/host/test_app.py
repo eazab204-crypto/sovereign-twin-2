@@ -35,8 +35,23 @@ DIALOG_TITLE = "Confirm"
 DIALOG_YES = "Yes"
 RESULT_IDLE = "idle"
 
+#: The second row of controls. They exist so every advertised action has a real
+#: control to act on: a combo box for ``select``, a check box for the toggling
+#: form of it, a second edit for ``focus``, and a window that can be closed.
+COMBO_NAME = "Choice"
+COMBO_ITEMS = ("Apple", "Banana", "Cherry")
+SECOND_FIELD_LABEL = "Second"
+CHECK_NAME = "Enable"
+CHILD_BUTTON = "Open child"
+CHILD_TITLE = "Sovereign Host Test Child"
+#: What the app reports about itself, in one static, so a test can verify the
+#: application's own state rather than the provider's opinion of it.
+STATE_LABEL = "state"
+STATE_IDLE = "state:none"
+
 CLASS_NAME = "SovereignHostTestApp"
 DIALOG_CLASS = "SovereignHostTestDialog"
+CHILD_CLASS = "SovereignHostTestChild"
 
 #: Control identifiers, used only to route WM_COMMAND.
 ID_BUTTON = 1001
@@ -44,6 +59,11 @@ ID_FIELD = 1002
 ID_DIALOG_BUTTON = 1003
 ID_RESULT = 1004
 ID_YES = 1005
+ID_STATE = 1006
+ID_COMBO = 1007
+ID_SECOND = 1008
+ID_CHECK = 1009
+ID_CHILD_BUTTON = 1010
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -66,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
             self.field = None
             self.result = None
             self.dialog = None
+            self.state = None
+            self.combo = None
+            self.second = None
+            self.check = None
+            self.child = None
 
         # -- the windows ---------------------------------------------------
 
@@ -80,9 +105,18 @@ def main(argv: list[str] | None = None) -> int:
             window_class.lpfnWndProc = message_map
             win32gui.RegisterClass(window_class)
 
+            # Registered once, not per open: RegisterClass refuses a class that
+            # already exists, and a window that can be closed and reopened must not
+            # fail on its second opening.
+            child_class = win32gui.WNDCLASS()
+            child_class.hInstance = instance
+            child_class.lpszClassName = CHILD_CLASS
+            child_class.lpfnWndProc = {win32con.WM_DESTROY: self.on_child_destroy}
+            win32gui.RegisterClass(child_class)
+
             self.hwnd = win32gui.CreateWindow(
                 CLASS_NAME, args.title, win32con.WS_OVERLAPPEDWINDOW,
-                100, 100, 460, 220, 0, 0, instance, None,
+                100, 100, 520, 380, 0, 0, instance, None,
             )
 
             win32gui.CreateWindow("STATIC", FIELD_LABEL, win32con.WS_CHILD | win32con.WS_VISIBLE,
@@ -105,6 +139,38 @@ def main(argv: list[str] | None = None) -> int:
             self.result = win32gui.CreateWindow(
                 "STATIC", RESULT_IDLE, win32con.WS_CHILD | win32con.WS_VISIBLE,
                 16, 110, 400, 24, self.hwnd, ID_RESULT, instance, None,
+            )
+            # -- the second row: one real control per advertised action ------
+            win32gui.CreateWindow("STATIC", COMBO_NAME, win32con.WS_CHILD | win32con.WS_VISIBLE,
+                                  16, 150, 60, 20, self.hwnd, 0, instance, None)
+            self.combo = win32gui.CreateWindow(
+                "COMBOBOX", "", win32con.WS_CHILD | win32con.WS_VISIBLE
+                | win32con.CBS_DROPDOWNLIST | win32con.WS_VSCROLL,
+                80, 148, 180, 120, self.hwnd, ID_COMBO, instance, None,
+            )
+            for item in COMBO_ITEMS:
+                win32gui.SendMessage(self.combo, win32con.CB_ADDSTRING, 0, item)
+            win32gui.CreateWindow("STATIC", SECOND_FIELD_LABEL,
+                                  win32con.WS_CHILD | win32con.WS_VISIBLE,
+                                  16, 190, 60, 20, self.hwnd, 0, instance, None)
+            self.second = win32gui.CreateWindow(
+                "EDIT", "", win32con.WS_CHILD | win32con.WS_VISIBLE | win32con.WS_BORDER
+                | win32con.ES_LEFT | win32con.ES_AUTOHSCROLL,
+                80, 188, 180, 24, self.hwnd, ID_SECOND, instance, None,
+            )
+            self.check = win32gui.CreateWindow(
+                "BUTTON", CHECK_NAME, win32con.WS_CHILD | win32con.WS_VISIBLE
+                | win32con.BS_AUTOCHECKBOX,
+                280, 188, 120, 24, self.hwnd, ID_CHECK, instance, None,
+            )
+            win32gui.CreateWindow(
+                "BUTTON", CHILD_BUTTON, win32con.WS_CHILD | win32con.WS_VISIBLE
+                | win32con.BS_PUSHBUTTON,
+                16, 230, 120, 30, self.hwnd, ID_CHILD_BUTTON, instance, None,
+            )
+            self.state = win32gui.CreateWindow(
+                "STATIC", STATE_IDLE, win32con.WS_CHILD | win32con.WS_VISIBLE,
+                16, 275, 460, 24, self.hwnd, ID_STATE, instance, None,
             )
             win32gui.ShowWindow(self.hwnd, win32con.SW_SHOW)
             win32gui.UpdateWindow(self.hwnd)
@@ -138,15 +204,48 @@ def main(argv: list[str] | None = None) -> int:
                                   170, 60, 80, 28, self.dialog, ID_YES, instance, None)
             win32gui.ShowWindow(self.dialog, win32con.SW_SHOW)
 
+        def open_child(self) -> None:
+            """A second top-level window, so ``close_window`` has something to close."""
+            if self.child:
+                win32gui.SetForegroundWindow(self.child)
+                return
+            self.child = win32gui.CreateWindow(
+                CHILD_CLASS, CHILD_TITLE,
+                win32con.WS_OVERLAPPEDWINDOW,
+                560, 120, 300, 160, 0, 0, instance, None,
+            )
+            win32gui.CreateWindow("STATIC", "child window",
+                                  win32con.WS_CHILD | win32con.WS_VISIBLE,
+                                  16, 16, 200, 20, self.child, 0, instance, None)
+            win32gui.ShowWindow(self.child, win32con.SW_SHOW)
+            self.report("child:open")
+
+        def on_child_destroy(self, hwnd, msg, wparam, lparam) -> None:
+            self.child = None
+
+        def report(self, text: str) -> None:
+            """Record what the application saw, for a test to read back."""
+            win32gui.SetWindowText(self.state, text)
+
         # -- the messages --------------------------------------------------
 
         def on_command(self, hwnd, msg, wparam, lparam) -> None:
             control = win32api.LOWORD(wparam)
+            notice = win32api.HIWORD(wparam)
             if control == ID_BUTTON:
                 text = win32gui.GetWindowText(self.field)
                 win32gui.SetWindowText(self.result, f"pressed:{text}")
             elif control == ID_DIALOG_BUTTON:
                 self.open_dialog()
+            elif control == ID_COMBO and notice == win32con.CBN_SELCHANGE:
+                self.report(f"combo:{win32gui.GetWindowText(self.combo)}")
+            elif control == ID_CHECK and notice == win32con.BN_CLICKED:
+                checked = win32gui.SendMessage(self.check, win32con.BM_GETCHECK, 0, 0)
+                self.report("checked" if checked else "unchecked")
+            elif control == ID_SECOND and notice == win32con.EN_SETFOCUS:
+                self.report("focus:second")
+            elif control == ID_CHILD_BUTTON:
+                self.open_child()
 
         def on_dialog_command(self, hwnd, msg, wparam, lparam) -> None:
             if win32api.LOWORD(wparam) == ID_YES:

@@ -108,21 +108,32 @@ from `src/sovereign_twin/host/acceptance.py`, which exits non-zero when the nati
 suite did not execute. Flipping the row to required closes the gap and needs the
 host report added to Phase 0's Windows job at the same time.
 
-## 7. Five of the eight actions have never been performed against a real control
+## 7. Four of the eight actions have never been performed against a real control
 
-The host exposes eight actions. The native suite performs three of them against a
-real control: `invoke`, `click` (including the physical click that a real button
-notices), and `type` into a real edit control. `close_window` is exercised only in
-the approval test, which stops before anything closes, so its actual close is
-unproven as well.
+The host exposes eight actions. Three have run against a real control on the
+owner's machine: `invoke`, `click` (including a physical click), and `type`.
+`close_window` is exercised only in the approval test, which stops before it
+closes anything.
 
-- **Unproven:** `keypress`, `set_value`, `select`, `focus`, and `close_window`'s
-  close.
-- **Why it matters:** these are the actions a planner reaches for on a form, a
-  list, or a window it wants gone, and their mapping to pywinauto is E1 only.
-- **What would close it:** one native scenario per action against the controlled
-  test app, which now has an edit control and a button and would need a combo box
-  and a focusable second control.
+This round closed the gap in the code and in the tests, and it found two defects
+doing it. Neither could have been seen from the schema, and both would have
+produced a false success receipt:
+
+- **`keypress` stringified its key list.** The schema sends `keys: ["^a"]`; the
+  provider takes one sequence; the backend sent `str(list)` and typed the literal
+  text `['^a']` into the application while reporting success.
+- **`select` dropped the item.** The item travels in `text`, and the backend called
+  `select()` with no argument, which re-selects what is already current.
+
+Both are fixed, five E1 tests pin them and are red against the previous code, and
+nine native tests now exist for the actions that had none: `keypress`, `set_value`,
+`select` on a combo box, `select` as a toggle, `focus`, `close_window`, `launch`,
+its refusal, and an unissued-reference refusal. The controlled test application was
+extended for them, without touching its existing controls.
+
+**What remains, and it is the whole of this limitation:** those nine tests have not
+run on Windows. Until they do, the five actions are NATIVE PENDING and the matrix
+says so. The remediation is a native run, not more code.
 
 ## 7a. The plan's N1 wording contradicts the detector's design
 
@@ -192,14 +203,22 @@ has no path to it, and the integrity boundary is supposed to refuse an elevated
 target — but the refusal is E1 only.
 
 The eleven native runs happened in whatever session the owner's terminal was in,
-and that was not recorded either. So two separate things are unknown: whether the
-host has ever run non-elevated on his machine (probably yes, and unrecorded), and
-whether it refuses an elevated target in practice (E1 only, and the more important
-of the two).
+and that was not recorded either, so whether the host has run non-elevated on his
+machine is unrecorded.
 
-**What would close it:** one recorded run in a non-elevated terminal, and one
-deliberate attempt from an elevated host against an elevated target, which should
-refuse.
+**What this round added:** `host/integrity.py` reads the target's mandatory
+integrity level out of its token, and `host.windows_act` refuses a target above the
+host before a single step is built — with a statement naming both levels, rather
+than an access-denied arriving from pywinauto at the moment of input. A token that
+cannot be read reports `unknown`, which is not evidence of elevation, and the
+operating system's own refusal stays behind it as the backstop. A test asserts that
+no code path in the host raises its own privileges.
+
+**What remains:** the refusal has not been observed against a real elevated window.
+`test_an_elevated_target_is_refused_natively` needs an elevated Notepad open and a
+person to start it, and it fails with that instruction rather than passing quietly.
+If the host itself is elevated the test fails and says so, because the design
+forbids an elevated host and that is a finding, not a pass.
 
 ## 10. One deliberate conservatism in the classifier
 

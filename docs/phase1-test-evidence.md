@@ -38,6 +38,26 @@ this project that was produced by the host's own suite rather than by a harness.
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
 
+**The capability-closure round: two defects found before any native run.** The
+specialist's closure brief asked for the five actions that had never been performed
+against a real control. Reading the mapping first, rather than writing tests against
+it, found two defects that would each have produced a false success receipt:
+
+| Action | The defect | Why it mattered |
+|---|---|---|
+| `keypress` | the schema sends `keys: ["^a"]` and the backend did `str()` on the list, so the application received the literal text `['^a']` | the tool reported the shortcut performed; the application saw nonsense |
+| `select` | the item travels in `text` and the backend called `select()` with no argument, which re-selects what is already current | the tool reported the item selected; nothing changed |
+
+Both are fixed in `host/windows_backend.py`, five E1 tests pin them, and all five
+fail against the previous code. `host/integrity.py` is new: it reads a target's
+mandatory integrity level and `host.windows_act` refuses a target above the host
+before a step is built. The controlled test application gained a combo box, a second
+edit, a check box and a closable child window; its existing controls are untouched.
+
+Nine native tests and one manual elevated test are written for the actions that had
+none. **None of them has run on Windows yet**, so the five actions are NATIVE
+PENDING in `docs/phase1-capability-matrix.md` and are not claimed anywhere.
+
 **The eleventh native run was green.** 19 passed, 3 skipped, 0 failed, 414
 deselected, on the owner's Windows 10 Pro 22H2 machine at 01:07 on 27 December
 2026, tip `47b341c`. The three skips are the keyboard scenarios, which need

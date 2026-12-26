@@ -407,6 +407,82 @@ def test_resolve_filters_in_python_without_provider_keywords():
     assert found.name == "OK"
 
 
+class RecordingControl(FakeControl):
+    """A control that records what the provider was asked to do to it."""
+
+    def __init__(self, name, control_type="Button", automation_id="") -> None:
+        super().__init__(name, control_type, automation_id)
+        self.calls: list[tuple] = []
+
+    def type_keys(self, keys, **kwargs):
+        self.calls.append(("type_keys", keys))
+
+    def select(self, *args):
+        self.calls.append(("select",) + args)
+
+    def set_edit_text(self, value):
+        self.calls.append(("set_edit_text", value))
+
+    def set_focus(self):
+        self.calls.append(("set_focus",))
+
+    def click_input(self):
+        self.calls.append(("click_input",))
+
+    def invoke(self):
+        self.calls.append(("invoke",))
+
+
+def _invoke_with(control, action, identity_type=None, **kwargs):
+    backend = PywinautoBackend()
+    backend._require = lambda: None                  # noqa: SLF001 - the seam under test
+    backend._probe_responsive = lambda handle: None  # noqa: SLF001
+    backend._connect = lambda handle: NoKeywordWrapper([control])  # noqa: SLF001
+    identity = ElementIdentity(window_handle=101, control_type=identity_type or "Button",
+                               automation_id="", name=control.element_info.name,
+                               class_name="Button", rect=Rect(), runtime_id=("1", "2"))
+    return backend.invoke(101, identity, action, **kwargs)
+
+
+def test_keypress_joins_the_key_list_into_one_sequence():
+    # The tool schema sends a list; the provider takes one sequence. Stringifying
+    # the list typed the literal text "['^a']" and reported success.
+    control = RecordingControl("Note", control_type="Edit")
+    result = _invoke_with(control, "key", "Edit", keys=["^a"])
+    assert control.calls == [("type_keys", "^a")]
+    assert result["keys"] == "^a"
+    assert result["performed"] is True
+
+
+def test_keypress_with_no_keys_is_refused_rather_than_sending_nothing():
+    control = RecordingControl("Note", control_type="Edit")
+    with pytest.raises(HostUnavailable) as excinfo:
+        _invoke_with(control, "key", "Edit", keys=[])
+    assert "at least one key" in str(excinfo.value)
+    assert control.calls == []
+
+
+def test_select_on_an_item_control_passes_the_item():
+    control = RecordingControl("Choice", control_type="ComboBox")
+    result = _invoke_with(control, "select", "ComboBox", text="Banana")
+    assert control.calls == [("select", "Banana")]
+    assert result["item"] == "Banana"
+
+
+def test_select_on_a_toggle_takes_no_item():
+    control = RecordingControl("Enable", control_type="CheckBox")
+    result = _invoke_with(control, "select", "CheckBox", text="ignored")
+    assert control.calls == [("select",)]
+    assert result["item"] is None
+
+
+def test_set_value_uses_the_edit_text_path_and_falls_back_to_typing():
+    control = RecordingControl("Note", control_type="Edit")
+    result = _invoke_with(control, "set_value", "Edit", text="hello")
+    assert control.calls == [("set_edit_text", "hello")]
+    assert result["value"] == "hello"
+
+
 def test_the_backend_never_passes_keywords_to_the_provider():
     source = Path("src/sovereign_twin/host/windows_backend.py").read_text(encoding="utf-8")
     assert "descendants(**" not in source, "the provider is not asked to filter"

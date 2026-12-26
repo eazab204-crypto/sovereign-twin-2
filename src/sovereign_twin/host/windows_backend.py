@@ -35,6 +35,10 @@ MAX_NODES = 400
 
 #: The actions the seam will carry. Anything else is refused before a provider
 #: sees it. The five tools (T6) are built from these, not beside them.
+#: Controls whose ``select`` takes the item to select. Everything else toggles.
+ITEM_SELECTING_CONTROLS = frozenset({"ComboBox", "ListBox", "ListItem", "TabItem",
+                                     "TreeItem", "DataItem", "MenuItem"})
+
 ACTIONS = ("invoke", "click", "type_text", "key", "set_value", "select", "focus",
            "close_window", "read_text")
 
@@ -185,6 +189,22 @@ def send_message_timeout(window_handle: int, timeout_ms: int) -> tuple[bool | No
         return False, f"no answer within {timeout_ms} ms (win32 error {ctypes.get_last_error()})"
     except Exception as exc:  # pragma: no cover - defensive
         return None, f"the probe could not run: {exc!r}"
+
+
+def _key_sequence(keys: Any) -> str:
+    """The provider's key sequence from what the tool schema sends.
+
+    The schema takes a list of key strings so a planner can say ``["^a"]`` or
+    ``["{ENTER}"]``; pywinauto takes one sequence such as ``"^a"``. Joining is the
+    whole translation, and an empty result is a refusal rather than a no-op.
+    """
+    if keys is None:
+        return ""
+    if isinstance(keys, str):
+        return keys
+    if isinstance(keys, (list, tuple)):
+        return "".join(str(part) for part in keys)
+    return str(keys)
 
 
 def select_match(candidates: Sequence[ElementIdentity], wanted: ElementIdentity,
@@ -510,8 +530,16 @@ class PywinautoBackend:
                 target.type_keys(str(kwargs.get("text", "")), with_spaces=True)
                 return {"action": action, "performed": True}
             if action == "key":
-                target.type_keys(str(kwargs.get("keys", "")), with_spaces=True)
-                return {"action": action, "performed": True}
+                # ``keys`` arrives as a list from the tool schema and as one
+                # sequence at the provider. Stringifying the list sent the literal
+                # text "['^a']" to the application, which is a false receipt: the
+                # action reported success and typed nonsense. The tenth-round
+                # defect class, caught before it reached a native run.
+                sequence = _key_sequence(kwargs.get("keys"))
+                if not sequence:
+                    raise HostUnavailable("keypress needs at least one key", action=action)
+                target.type_keys(sequence, with_spaces=True)
+                return {"action": action, "performed": True, "keys": sequence}
             if action == "invoke":
                 target.invoke()
                 return {"action": action, "performed": True}
@@ -523,8 +551,15 @@ class PywinautoBackend:
                     target.type_keys(value, with_spaces=True)
                 return {"action": action, "performed": True, "value": value}
             if action == "select":
+                # An item-selecting control takes the item; a toggle takes nothing.
+                # Dropping the text selected whatever was already current, which
+                # looked like success and changed nothing.
+                item = kwargs.get("text")
+                if identity.control_type in ITEM_SELECTING_CONTROLS and item not in (None, ""):
+                    target.select(str(item))
+                    return {"action": action, "performed": True, "item": str(item)}
                 target.select()
-                return {"action": action, "performed": True}
+                return {"action": action, "performed": True, "item": None}
             if action == "focus":
                 target.set_focus()
                 return {"action": action, "performed": True}

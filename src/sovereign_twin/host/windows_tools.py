@@ -22,7 +22,8 @@ from ..context import ExecutionContext
 from ..errors import PolicyDenied
 from ..policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
 from .config import HostSettings
-from .errors import HostUnavailable, StaleRef
+from . import integrity
+from .errors import AccessDeniedByIntegrity, HostUnavailable, StaleRef
 from .windows_backend import ElementIdentity, ElementNode, TreeRead, WindowInfo, default_backend
 from .windows_guard import WindowsGuard
 from .windows_refs import REF_HEX_LENGTH, RefRegistry, is_ref, make_ref, ref_material
@@ -361,6 +362,21 @@ def _handler_act(surface: HostSurface, context: ExecutionContext, arguments: dic
     steps = arguments["steps"]
     expect = arguments.get("expect")
 
+    # The integrity boundary, before anything else. An elevated target is refused
+    # here, with a statement the runtime can report and the owner can act on,
+    # rather than being discovered when the operating system refuses the input.
+    # A probe that cannot read a token reports "unknown", which is not evidence of
+    # elevation; the OS refusal remains the backstop in that case.
+    host_integrity = integrity.own_level()
+    target_integrity = integrity.level_for_pid(window.process_id)
+    if integrity.target_is_above_us(target_integrity, host_integrity):
+        raise AccessDeniedByIntegrity(
+            "the target window belongs to a process with higher integrity than this "
+            "host; the design does not elevate and will not act across that boundary",
+            window=window.title, target_integrity=target_integrity,
+            host_integrity=host_integrity,
+        )
+
     # The gate comes first: a refused action must not even take a screenshot.
     surface.gate(context.task_id)
 
@@ -388,6 +404,7 @@ def _handler_act(surface: HostSurface, context: ExecutionContext, arguments: dic
     effect, reason = _effect_of(baseline, post, expect)
     return {
         "window": window_payload(window),
+        "integrity": {"host": host_integrity, "target": target_integrity},
         "steps": [
             {"index": index, "action": step["action"], "ref": step.get("ref")}
             for index, step in enumerate(steps[:sent])

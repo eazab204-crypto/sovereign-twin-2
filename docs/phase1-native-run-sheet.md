@@ -57,7 +57,7 @@ number to compare against. Paste the last five lines.
 python -m pytest tests/test_host_native.py -q -m windows --run-native -rA --junitxml=native.xml
 ```
 
-Expected: 19 passed and 3 skipped. The three skips are the tests that need you at
+Expected: 28 passed and 4 skipped. The four skips are the tests that need you at
 the keyboard (step 4), and they say so in the skip reason. The suite runs only
 when asked, and `--run-native` is how you ask. Paste the whole output; if
 something fails, the failure message is the useful part, not a problem to hide.
@@ -65,7 +65,7 @@ something fails, the failure message is the useful part, not a problem to hide.
 If it hangs, it is the hung-window test; wait two minutes, then press Ctrl+C and
 paste what you have.
 
-## 4. The three tests that need you at the keyboard
+## 4. The four tests that need you at the keyboard
 
 These three are skipped unless `--run-native-manual` is passed, because each one
 needs a person to do something the machine cannot do for itself. Each prints its
@@ -92,9 +92,19 @@ python -m pytest tests/test_host_native.py -q -m windows --run-native --run-nati
 Start a video playing, then do not touch the keyboard or the mouse for two
 minutes. The test passes if no input is reported.
 
-Why these three are separate: two of them need real human input, which injected
-keystrokes are not, and the third needs two minutes of a person deliberately doing
-nothing. A suite that ran them unattended would be measuring the test harness.
+```powershell
+python -m pytest tests/test_host_native.py -q -s -m windows --run-native --run-native-manual -k "elevated"
+```
+
+Before running it, open Notepad with **Run as administrator** and leave it open.
+The test finds the elevated window and asserts the host refuses to act on it,
+naming both integrity levels. If no elevated window is open it fails and tells you
+so; if your terminal is itself elevated it fails and says that instead, because the
+design forbids an elevated host.
+
+Why these four are separate: three need real human input, which injected keystrokes
+are not, and the fourth needs an elevated application the host is supposed to
+refuse. A suite that ran them unattended would be measuring the test harness.
 
 ## 5. The capability report
 
@@ -121,7 +131,7 @@ classes; the second still lists exactly the five Phase 0 tools.
 1. The output of step 0.
 2. The summary lines of step 2.
 3. The full output of step 3, including failures.
-4. The three results from step 4.
+4. The four results from step 4.
 5. `host-acceptance.json`.
 6. The last lines of step 6.
 

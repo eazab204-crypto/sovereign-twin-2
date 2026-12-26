@@ -10,6 +10,8 @@ real desktop - is T9's job.
 from __future__ import annotations
 
 import hashlib
+import os
+from pathlib import Path
 from datetime import datetime, timezone
 
 import pytest
@@ -315,6 +317,72 @@ def test_a_second_read_of_the_same_window_still_issues_refs(registry, context):
                                      "steps": [{"action": "click", "ref": second["nodes"][0]["ref"]}]},
                   context)
     assert result["sent"] == 1
+
+
+def test_an_elevated_target_is_refused_before_anything_is_sent(registry, context, monkeypatch):
+    # The boundary the design has always claimed: a target above the host is
+    # refused with a statement, not discovered when the operating system refuses
+    # the input.
+    from sovereign_twin.host import integrity
+    from sovereign_twin.host.errors import AccessDeniedByIntegrity
+
+    monkeypatch.setattr(integrity, "own_level", lambda: "medium")
+    monkeypatch.setattr(integrity, "level_for_pid", lambda pid: "high")
+    with pytest.raises(AccessDeniedByIntegrity) as excinfo:
+        call(registry, wt.ACT, {"window_ref": wt.window_ref(WINDOW),
+                                "steps": [{"action": "click", "ref": "r0"}]}, context)
+    assert "higher integrity" in str(excinfo.value)
+    assert excinfo.value.detail["target_integrity"] == "high"
+
+
+def test_an_ordinary_target_records_both_integrity_levels(registry, context, monkeypatch):
+    from sovereign_twin.host import integrity
+
+    monkeypatch.setattr(integrity, "own_level", lambda: "medium")
+    monkeypatch.setattr(integrity, "level_for_pid", lambda pid: "medium")
+    tree = call(registry, wt.READ_TREE, {"window_ref": wt.window_ref(WINDOW)}, context)
+    result = call(registry, wt.ACT, {"window_ref": wt.window_ref(WINDOW),
+                                     "steps": [{"action": "click", "ref": tree["nodes"][0]["ref"]}]},
+                  context)
+    assert result["integrity"] == {"host": "medium", "target": "medium"}
+
+
+def test_an_unknown_integrity_does_not_block_an_ordinary_action(registry, context, monkeypatch):
+    # A token that cannot be read is not evidence of elevation, and the operating
+    # system's own refusal is still behind this.
+    from sovereign_twin.host import integrity
+
+    monkeypatch.setattr(integrity, "own_level", lambda: "unknown")
+    monkeypatch.setattr(integrity, "level_for_pid", lambda pid: "unknown")
+    tree = call(registry, wt.READ_TREE, {"window_ref": wt.window_ref(WINDOW)}, context)
+    result = call(registry, wt.ACT, {"window_ref": wt.window_ref(WINDOW),
+                                     "steps": [{"action": "click", "ref": tree["nodes"][0]["ref"]}]},
+                  context)
+    assert result["sent"] == 1
+
+
+def test_the_integrity_probe_answers_without_raising_off_windows():
+    from sovereign_twin.host import integrity
+
+    assert integrity.level_for_pid(0) == "unknown"
+    assert integrity.level_for_pid(os.getpid()) in {"unknown", "medium", "high", "low",
+                                                    "system", "untrusted"}
+    assert integrity.target_is_above_us("high", "medium") is True
+    assert integrity.target_is_above_us("medium", "medium") is False
+    assert integrity.target_is_above_us("high", "high") is False
+
+
+def test_the_host_has_no_path_to_elevation():
+    # The claim is "the design forbids elevation and has no path to it". That is
+    # checkable: nothing in the host may ask Windows to raise its own privileges.
+    source = Path("src/sovereign_twin/host/integrity.py").read_text(encoding="utf-8")
+    for forbidden in ("ShellExecute", "runas", "AdjustTokenPrivileges",
+                      "CreateProcessWithLogonW", "SetTokenInformation"):
+        assert forbidden not in source, forbidden
+    host = "\n".join(Path(p).read_text(encoding="utf-8")
+                      for p in Path("src/sovereign_twin/host").glob("*.py"))
+    for forbidden in ("ShellExecute", "AdjustTokenPrivileges", "CreateProcessWithLogonW"):
+        assert forbidden not in host, forbidden
 
 
 def test_reads_need_no_owner_grant(db):

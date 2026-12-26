@@ -142,7 +142,10 @@ def session(db, desktop, tmp_path):
     guard.acquire_lease(task.task_id)
 
     artifacts = ArtifactStore(db, tmp_path / "artifacts")
-    surface = wt.build_surface(HostSettings(enabled=True, launch_allowlist=()),
+    # The allowlist names this interpreter: the launch test starts the test
+    # application through the tool, and everything else must be refused.
+    surface = wt.build_surface(HostSettings(enabled=True,
+                                            launch_allowlist=(sys.executable.lower(),)),
                                backend=desktop, guard=guard, artifacts=artifacts,
                                foreground=lambda: _foreground_title(desktop))
     registry = ToolRegistry(db)
@@ -228,6 +231,35 @@ def find_element(session, window_ref, name):
         f"refs_refused={tree.get('refs_refused')} node_count={tree.get('node_count')} "
         f"truncated={tree.get('truncated')}; the tree has {dump}"
     )
+
+
+def control(session, window_ref, name, control_type=None):
+    """The reference for a named control, or a failure that lists what is there.
+
+    ``find_element`` matches on name alone, which is right for a button and wrong
+    for the two edits: a Win32 edit is named after the label beside it, so name and
+    control type together are what identifies one.
+    """
+    tree, _ = call(session, wt.READ_TREE, {"window_ref": window_ref})
+    for node in tree["nodes"]:
+        if node["name"] == name and node["ref"]:
+            if control_type is None or node["control_type"] == control_type:
+                return node["ref"]
+    dump = [{"name": n["name"], "type": n["control_type"], "ref": n["ref"],
+             "refusal": n.get("ref_refusal")} for n in tree["nodes"]]
+    pytest.fail(f"no usable {control_type or 'element'} named {name!r}; the tree has {dump}")
+
+
+def wait_for_name(session, window_ref, expected, timeout=15.0):
+    """Wait until the application itself reports the name, then return the tree."""
+    deadline = time.time() + timeout
+    seen: set[str] = set()
+    while time.time() < deadline:
+        seen = names_in(session, window_ref)
+        if expected in seen:
+            return seen
+        time.sleep(0.25)
+    pytest.fail(f"the application never reported {expected!r}; it reports {sorted(seen)}")
 
 
 # -- 1 to 8: the scenarios the brief names ---------------------------------
@@ -643,3 +675,208 @@ def test_killed_action_quarantines_the_session(session, app_process):
     outcome = guard.on_deadline("native-op")
     assert outcome.verified or guard.state in ("quarantined", "recovering"), outcome
     assert guard.state != "idle", "a deadline never leaves the session idle"
+
+
+# -- the five actions that had never been performed against a real control ----
+#
+# Each test acts through the registered tool and then reads the application's own
+# report of what happened, not the provider's opinion that it happened. The
+# approval gate in front of close_window is a policy-layer test
+# (test_close_window_with_unsaved_state_needs_approval); these tests are about the
+# action itself, so they call the registered handler the way the other native
+# tests do.
+
+@needs_windows
+def test_keypress_sends_a_shortcut_the_application_obeys(session, app_process):
+    """Ctrl+A in the field, then a character: the field must hold only that character.
+
+    A shortcut that was never sent leaves the earlier text in place, so the final
+    value distinguishes "the keys arrived" from "the call returned success".
+    """
+    ref = window_ref_for(session)
+    field = control(session, ref, test_app.FIELD_LABEL, "Edit")
+    ok = find_element(session, ref, test_app.BUTTON_NAME)
+    call(session, wt.ACT, {"window_ref": ref,
+                           "steps": [{"action": "type", "ref": field, "text": "abc"}]})
+    result, _ = call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "keypress", "ref": field, "keys": ["^a"]},
+                  {"action": "type", "ref": field, "text": "X"}],
+    })
+    assert result["sent"] == 2, result
+    call(session, wt.ACT, {"window_ref": ref,
+                           "steps": [{"action": "invoke", "ref": ok}]})
+    assert "pressed:X" in wait_for_name(session, ref, "pressed:X"), names_in(session, ref)
+
+
+@needs_windows
+def test_set_value_writes_the_value_the_application_reads(session, app_process):
+    ref = window_ref_for(session)
+    field = control(session, ref, test_app.FIELD_LABEL, "Edit")
+    ok = find_element(session, ref, test_app.BUTTON_NAME)
+    result, _ = call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "set_value", "ref": field, "text": "written"}],
+    })
+    assert result["sent"] == 1, result
+    call(session, wt.ACT, {"window_ref": ref,
+                           "steps": [{"action": "invoke", "ref": ok}]})
+    assert "pressed:written" in wait_for_name(session, ref, "pressed:written"), names_in(session, ref)
+
+
+@needs_windows
+def test_select_picks_the_named_item_in_a_combo_box(session, app_process):
+    ref = window_ref_for(session)
+    combo = control(session, ref, test_app.COMBO_NAME, "ComboBox")
+    call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "select", "ref": combo, "text": "Banana"}],
+    })
+    expected = f"combo:Banana"
+    assert expected in wait_for_name(session, ref, expected), names_in(session, ref)
+
+
+@needs_windows
+def test_select_toggles_a_check_box(session, app_process):
+    ref = window_ref_for(session)
+    box = control(session, ref, test_app.CHECK_NAME, "CheckBox")
+    call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "select", "ref": box}],
+    })
+    assert "checked" in wait_for_name(session, ref, "checked"), names_in(session, ref)
+
+
+@needs_windows
+def test_focus_moves_the_keyboard_focus_the_application_can_see(session, app_process):
+    ref = window_ref_for(session)
+    second = control(session, ref, test_app.SECOND_FIELD_LABEL, "Edit")
+    call(session, wt.ACT, {
+        "window_ref": ref,
+        "steps": [{"action": "focus", "ref": second}],
+    })
+    assert "focus:second" in wait_for_name(session, ref, "focus:second"), names_in(session, ref)
+
+
+@needs_windows
+def test_close_window_closes_the_window_it_names(session, app_process):
+    ref = window_ref_for(session)
+    opener = find_element(session, ref, test_app.CHILD_BUTTON)
+    call(session, wt.ACT, {"window_ref": ref,
+                           "steps": [{"action": "invoke", "ref": opener}]})
+    child_ref = None
+    deadline = time.time() + 15
+    while time.time() < deadline and child_ref is None:
+        for window in session["surface"].backend.list_windows():
+            if test_app.CHILD_TITLE in window.title:
+                child_ref = wt.window_ref(window)
+        if child_ref is None:
+            time.sleep(0.25)
+    assert child_ref, "the child window never opened"
+
+    result, verification = call(session, wt.ACT, {
+        "window_ref": child_ref,
+        "steps": [{"action": "close_window"}],
+        "expect": {"window_absent": True},
+    })
+    assert result["sent"] == 1, result
+    assert verification["ok"] is True, verification
+    titles = [w.title for w in session["surface"].backend.list_windows()]
+    assert not any(test_app.CHILD_TITLE in title for title in titles), titles
+
+
+@needs_windows
+def test_launch_starts_an_allowlisted_executable(session, app_process):
+    """The launch tool, through the registered handler, starting a real process."""
+    import psutil
+
+    title = "Sovereign Host Launched App"
+    result, _ = call(session, wt.LAUNCH, {
+        "executable": sys.executable,
+        "arguments": ["-m", "sovereign_twin.host.test_app", "--title", title],
+    })
+    pid = result["window"]["pid"]
+    try:
+        deadline = time.time() + 15
+        found = False
+        while time.time() < deadline and not found:
+            found = any(title in w.title for w in session["surface"].backend.list_windows())
+            if not found:
+                time.sleep(0.25)
+        assert found, [w.title for w in session["surface"].backend.list_windows()]
+        assert pid
+    finally:
+        try:
+            psutil.Process(pid).terminate()
+        except Exception:  # pragma: no cover - it may already be gone
+            pass
+
+
+@needs_windows
+def test_launch_refuses_an_executable_outside_the_allowlist(session, app_process):
+    with pytest.raises(PolicyDenied) as excinfo:
+        call(session, wt.LAUNCH, {"executable": "notepad.exe"})
+    assert "allowlist" in str(excinfo.value)
+
+
+@needs_windows
+def test_an_unissued_reference_is_refused_before_input(session, app_process):
+    """A reference the registry never issued must be refused, not acted on."""
+    from sovereign_twin.host.windows_refs import make_ref
+    from sovereign_twin.host.windows_backend import ElementIdentity, Rect
+
+    ref = window_ref_for(session)
+    never = make_ref(ElementIdentity(window_handle=1, control_type="Button",
+                                     automation_id="", name="Nowhere",
+                                     class_name="Button", rect=Rect()))
+    with pytest.raises(StaleRef) as excinfo:
+        call(session, wt.ACT, {"window_ref": ref,
+                               "steps": [{"action": "click", "ref": never}]})
+    assert "unknown reference" in str(excinfo.value)
+
+
+@needs_windows
+@needs_owner
+def test_an_elevated_target_is_refused_natively(session, app_process):
+    """The integrity boundary, against a real elevated window.
+
+    Needs a window whose process runs above this one: start Notepad with
+    "Run as administrator" and leave it open, then run this test with
+    --run-native-manual. With no such window the test fails with that instruction
+    rather than passing quietly, because a skipped security test that reads as a
+    pass is how a boundary stops being real.
+
+    The action chosen is deliberately harmless: the refusal happens before any
+    step is built, so if the boundary were missing this would attempt a focus on an
+    element that does not exist rather than closing anything.
+    """
+    from sovereign_twin.host import integrity
+    from sovereign_twin.host.errors import AccessDeniedByIntegrity
+
+    host_level = integrity.own_level()
+    if integrity.is_elevated(host_level):
+        pytest.fail(
+            f"this host is running at integrity {host_level!r}. The design forbids an "
+            "elevated host, so this run cannot establish the boundary. Start a normal "
+            "(non-administrator) terminal and run the suite again.")
+
+    elevated = None
+    for window in session["surface"].backend.list_windows():
+        level = integrity.level_for_pid(window.process_id)
+        if integrity.is_elevated(level):
+            elevated = (window, level)
+            break
+    if elevated is None:
+        pytest.fail(
+            "no elevated window is open. Start Notepad with 'Run as administrator', "
+            "leave it open, and run this test again with --run-native-manual.")
+
+    window, target_level = elevated
+    harmless = find_element(session, window_ref_for(session), test_app.BUTTON_NAME)
+    with pytest.raises(AccessDeniedByIntegrity) as excinfo:
+        call(session, wt.ACT, {"window_ref": wt.window_ref(window),
+                               "steps": [{"action": "focus", "ref": harmless}]})
+    assert "higher integrity" in str(excinfo.value)
+    assert excinfo.value.detail["target_integrity"] == target_level
+    assert any(w.handle == window.handle for w in session["surface"].backend.list_windows()), \
+        "the refusal must not have touched the elevated window"

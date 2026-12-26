@@ -143,6 +143,11 @@ baseline** except the two additive dependency blocks A17 already permits.
   anything beyond the machine and the runs it names.
 - **The release recommendation** is in that report. It is an acceptance with the
   limits named, not a clean bill: nothing failed, and three gaps are open.
+- **The five actions that had no native evidence.** The capability-closure round
+  fixed two mapping defects and wrote nine native tests and one manual elevated
+  test for them; see `docs/phase1-capability-matrix.md`. None of those tests has
+  run on Windows yet, so the matrix marks them NATIVE PENDING and nothing here
+  claims them.
 
 ## Release recommendation
 
