@@ -17,6 +17,7 @@ from sovereign_twin.host.availability import (
     AvailabilityService,
     AvailabilityStatus,
 )
+from sovereign_twin.host.session_schema import migrate_host
 from sovereign_twin.store import Database
 
 
@@ -34,9 +35,7 @@ class Clock:
 @pytest.fixture()
 def db(tmp_path):
     database = Database(tmp_path / "host.sqlite")
-    sql = open("src/sovereign_twin/migrations/0002_host_session.sql", encoding="utf-8").read()
-    with database.transaction():
-        database.execute_script(sql)
+    migrate_host(database, now="2026-12-26T20:00:00+00:00")
     return database
 
 
