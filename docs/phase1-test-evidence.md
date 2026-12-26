@@ -30,7 +30,15 @@ Evidence classes, as the contract defines them:
 | T5-A — final acceptance | **blocked** | — | needs N1–N5 recorded at E3 on the owner's machine; nothing in this repository can close it |
 | T10 — CI and acceptance wiring | **partly built, unrun** | the separate `windows-2022` host job and a host-owned capability report that fails a run where every native test was skipped | it has never executed; the Phase 0 gate cannot yet carry the capability name (see the conflict below) |
 
-**E2: the first Windows run happened, and it failed six assertions.** The owner
+**E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
+2026, commit `92991f6`: **370 passed, 2 skipped, 18 deselected, 0 failed**. That
+is the E2 evidence for I1, I2, I8 and I9, and it is the first Windows evidence in
+this project that was produced by the host's own suite rather than by a harness.
+
+The two skips are the Linux-only refusal paths, which cannot run on Windows by
+definition.
+
+**Before it, the first Windows run failed six assertions.** The owner
 ran the host suite on Windows 10 Pro 22H2 on 26 December 2026: **361 passed, 6
 failed, 2 skipped, 18 deselected**. All six failures were test defects, not
 product defects, and each one is recorded here rather than hidden behind a clean
@@ -105,15 +113,23 @@ directory) is recorded as a deviation in the implementation report.
 ```bash
 python -m pytest tests -q                 # everything, on any platform
 python -m pytest tests/test_host_invariants.py -q   # the thirteen invariants
-python -m sovereign_twin.host tools       # the host set (empty unless enabled)
+python -m sovereign_twin.host tools --enabled       # the five host tools
 python -m sovereign_twin tools            # the Phase 0 set, unchanged
 ```
 
-The native suite, once written, runs only on Windows and only when asked:
+The native suite runs only on Windows and only when asked. There are two ways to
+ask, and they are the same gate:
 
 ```bash
-python -m pytest tests/test_host_native.py -q -m windows
+python -m pytest tests/test_host_native.py -q -m windows --run-native
+ST_HOST_NATIVE=1 python -m pytest tests/test_host_native.py -q -m windows
 ```
+
+The flag exists because an environment variable name does not always survive the
+trip from a chat window to a terminal: `ST_HOST_NATIVE` arrived as `ST___NATIVE`
+twice, which looks like a suite that silently did nothing. `--run-native-manual`
+is the same second way in for the two scenarios that need a person at the
+keyboard. `tests/test_host_native_gate.py` holds the two paths to each other.
 
 ## T10: one conflict, and what was done instead
 

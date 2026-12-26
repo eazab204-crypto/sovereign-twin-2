@@ -140,3 +140,21 @@ def test_both_entry_points_see_the_same_task(env, capsys):
     code, payload = run(capsys, phase0_cli.main, ["status"])
     assert code == 0
     assert [t["task_id"] for t in payload["tasks"]] == [task.task_id]
+
+
+def test_the_enabled_flag_is_the_environment_variable(env, capsys, monkeypatch):
+    """--enabled must mean exactly what ST_HOST_ENABLED=1 means.
+
+    It exists because an environment variable name does not always survive being
+    typed on someone else's machine, and a mangled name looks like a host that
+    refused to start.
+    """
+    code, by_flag = run(capsys, host_cli.main, ["tools", "--enabled"])
+    assert code == 0
+    assert by_flag["host_enabled"] is True
+    assert by_flag["registered"] == list(wt.TOOL_NAMES)
+
+    monkeypatch.setenv("ST_HOST_ENABLED", "1")
+    code, by_variable = run(capsys, host_cli.main, ["tools"])
+    assert code == 0
+    assert by_variable["registered"] == by_flag["registered"]

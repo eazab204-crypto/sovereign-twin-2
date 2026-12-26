@@ -42,12 +42,23 @@ def _settings(args) -> Settings:
     return Settings.from_env(env)
 
 
-def _host_settings() -> HostSettings:
-    return HostSettings.from_env()
+def _host_settings(args=None) -> HostSettings:
+    """Host settings from the environment, or switched on for this command.
+
+    ``--enabled`` exists because an environment variable name does not always
+    survive being typed on someone else's machine: ST_HOST_ENABLED can arrive as
+    ST___ENABLED, which looks like a host that refused to start.
+    """
+    settings = HostSettings.from_env()
+    if args is not None and getattr(args, "enabled", False) and not settings.enabled:
+        import dataclasses
+
+        settings = dataclasses.replace(settings, enabled=True)
+    return settings
 
 
 def cmd_tools(args) -> int:
-    host = _host_settings()
+    host = _host_settings(args)
     with build_runtime(_settings(args), start_mcp=False, build_gateway=False) as runtime:
         registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
         if registered:
@@ -91,7 +102,7 @@ def cmd_run(args) -> int:
     plan_hint = None
     if args.plan_file:
         plan_hint = json.loads(Path(args.plan_file).read_text(encoding="utf-8"))
-    host = _host_settings()
+    host = _host_settings(args)
     with build_runtime(_settings(args)) as runtime:
         _prepare(runtime, host)
         project = runtime.tasks.create_project(args.project or "host-project")
@@ -109,7 +120,7 @@ def cmd_run(args) -> int:
 
 
 def cmd_resume(args) -> int:
-    host = _host_settings()
+    host = _host_settings(args)
     with build_runtime(_settings(args)) as runtime:
         _prepare(runtime, host)
         decision = {"approved": bool(args.approve), "decided_by": args.by,
@@ -130,11 +141,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--data-dir", help="override ST_DATA_DIR")
     parser.add_argument("--db", help="override ST_DB_PATH")
+    parser.add_argument("--enabled", action="store_true",
+                        help="run this command as if the host were enabled, without "
+                             "setting an environment variable")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("tools", help="the host tool set, and the Phase 0 set beside it").set_defaults(
-        func=cmd_tools)
-    sub.add_parser("status", help="runtime and host state").set_defaults(func=cmd_status)
+    tools = sub.add_parser("tools", help="the host tool set, and the Phase 0 set beside it")
+    tools.add_argument("--enabled", action="store_true", default=argparse.SUPPRESS,
+                       help="run as if the host were enabled")
+    tools.set_defaults(func=cmd_tools)
+    status = sub.add_parser("status", help="runtime and host state")
+    status.add_argument("--enabled", action="store_true", default=argparse.SUPPRESS,
+                        help="run as if the host were enabled")
+    status.set_defaults(func=cmd_status)
 
     run = sub.add_parser("run", help="start a task through the workflow, with host tools")
     run.add_argument("--goal", required=True)

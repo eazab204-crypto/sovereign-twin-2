@@ -46,22 +46,20 @@ from sovereign_twin.policy.registry import ToolRegistry
 from sovereign_twin.store import Database
 from sovereign_twin.tasks import TaskService
 
+from sovereign_twin.host import native_gate
+
 pytestmark = [
     pytest.mark.windows,
     pytest.mark.integration,
-    # The native suite runs only when it is asked for. A hosted runner's desktop
-    # is not the owner's desktop, and Phase 0's own Windows job must not go red
-    # because a native check could not run there. The host workflow sets
-    # ST_HOST_NATIVE=1, which is the only thing that switches this on.
-    pytest.mark.skipif(os.environ.get("ST_HOST_NATIVE") != "1",
-                       reason="the native suite runs only when asked: set ST_HOST_NATIVE=1"),
+    # The native suite runs only when it is asked for, and there are two ways to
+    # ask: --run-native, or ST_HOST_NATIVE=1. They are the same gate.
+    pytest.mark.skipif(not native_gate.native_enabled(), reason=native_gate.reason()),
 ]
 
 needs_windows = pytest.mark.skipif(sys.platform != "win32",
                                    reason="native Windows evidence only")
-needs_owner = pytest.mark.skipif(os.environ.get("ST_NATIVE_MANUAL") != "1",
-                                 reason="this scenario needs the owner at the keyboard "
-                                        "(set ST_NATIVE_MANUAL=1 to include it)")
+needs_owner = pytest.mark.skipif(not native_gate.manual_enabled(),
+                                 reason=native_gate.manual_reason())
 
 APP_COMMAND = [sys.executable, "-m", "sovereign_twin.host.test_app"]
 WORKER_COMMAND = [sys.executable, "-m", "sovereign_twin.host.windows_worker"]
