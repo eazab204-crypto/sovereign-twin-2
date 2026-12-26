@@ -46,7 +46,16 @@ from sovereign_twin.policy.registry import ToolRegistry
 from sovereign_twin.store import Database
 from sovereign_twin.tasks import TaskService
 
-pytestmark = [pytest.mark.windows, pytest.mark.integration]
+pytestmark = [
+    pytest.mark.windows,
+    pytest.mark.integration,
+    # The native suite runs only when it is asked for. A hosted runner's desktop
+    # is not the owner's desktop, and Phase 0's own Windows job must not go red
+    # because a native check could not run there. The host workflow sets
+    # ST_HOST_NATIVE=1, which is the only thing that switches this on.
+    pytest.mark.skipif(os.environ.get("ST_HOST_NATIVE") != "1",
+                       reason="the native suite runs only when asked: set ST_HOST_NATIVE=1"),
+]
 
 needs_windows = pytest.mark.skipif(sys.platform != "win32",
                                    reason="native Windows evidence only")
