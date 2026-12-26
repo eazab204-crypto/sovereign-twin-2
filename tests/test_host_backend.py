@@ -408,20 +408,44 @@ def test_resolve_filters_in_python_without_provider_keywords():
 
 
 class RecordingControl(FakeControl):
-    """A control that records what the provider was asked to do to it."""
+    """A control that records what the provider was asked to do to it.
+
+    It models the *effect* as well as the call, because a control that records a
+    call and changes nothing is exactly the false receipt these tests exist to
+    catch: ``select`` sets the value it was given, ``toggle`` flips a state, and
+    ``window_text`` reports what the control now holds.
+    """
 
     def __init__(self, name, control_type="Button", automation_id="") -> None:
         super().__init__(name, control_type, automation_id)
         self.calls: list[tuple] = []
+        self.value = ""
+        self.toggled = False
 
     def type_keys(self, keys, **kwargs):
         self.calls.append(("type_keys", keys))
 
     def select(self, *args):
         self.calls.append(("select",) + args)
+        if args:
+            self.value = str(args[0])
+
+    def toggle(self):
+        self.calls.append(("toggle",))
+        self.toggled = not self.toggled
+
+    def get_toggle_state(self):
+        return 1 if self.toggled else 0
+
+    def get_value(self):
+        return self.value
+
+    def window_text(self):
+        return self.value or self.element_info.name
 
     def set_edit_text(self, value):
         self.calls.append(("set_edit_text", value))
+        self.value = value
 
     def set_focus(self):
         self.calls.append(("set_focus",))
@@ -467,13 +491,114 @@ def test_select_on_an_item_control_passes_the_item():
     result = _invoke_with(control, "select", "ComboBox", text="Banana")
     assert control.calls == [("select", "Banana")]
     assert result["item"] == "Banana"
+    assert result["verified"] == "Banana"
 
 
-def test_select_on_a_toggle_takes_no_item():
+def test_select_on_a_toggle_uses_the_toggle_pattern():
+    # A check box exposes Toggle, not SelectionItem. Asking it for SelectionItem
+    # raised NoPatternInterfaceError on the first native run of this action.
     control = RecordingControl("Enable", control_type="CheckBox")
     result = _invoke_with(control, "select", "CheckBox", text="ignored")
-    assert control.calls == [("select",)]
-    assert result["item"] is None
+    assert control.calls == [("toggle",)]
+    assert control.toggled is True
+    assert result["verified"] == 1
+
+
+def test_select_refuses_when_the_control_did_not_change():
+    # The false receipt this action produced natively: dispatched, no error,
+    # nothing selected. It is now a refusal that names both values.
+    class DeafCombo(RecordingControl):
+        def select(self, *args):
+            self.calls.append(("select",) + args)      # records, changes nothing
+
+    control = DeafCombo("Choice", control_type="ComboBox")
+    with pytest.raises(HostUnavailable) as excinfo:
+        _invoke_with(control, "select", "ComboBox", text="Banana")
+    assert "without changing the control" in str(excinfo.value)
+    assert excinfo.value.detail["wanted"] == "Banana"
+
+
+def test_select_falls_back_to_the_item_list_when_the_direct_call_does_nothing():
+    class CollapsedCombo(RecordingControl):
+        def __init__(self):
+            super().__init__("Choice", control_type="ComboBox")
+            combo = self
+
+            class Item(RecordingControl):
+                def select(self, *args):
+                    self.calls.append(("select",) + args)
+                    combo.value = self.element_info.name     # as a real combo does
+
+            self.item = Item("Banana", control_type="ListItem")
+
+        def select(self, *args):
+            self.calls.append(("select",) + args)      # a collapsed combo: no effect
+
+        def expand(self):
+            self.calls.append(("expand",))
+
+        def collapse(self):
+            self.calls.append(("collapse",))
+
+        def items(self):
+            return [self.item]
+
+    control = CollapsedCombo()
+    result = _invoke_with(control, "select", "ComboBox", text="Banana")
+    assert ("expand",) in control.calls
+    assert ("select",) in control.item.calls
+    assert result["verified"] == "Banana"
+
+
+def test_close_window_does_not_resolve_an_element_first():
+    # Closing is a window operation: resolving a control the close is about to
+    # destroy failed as a stale reference before the close was sent.
+    class ClosingWindow:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    window = ClosingWindow()
+    backend = PywinautoBackend()
+    backend._require = lambda: None                  # noqa: SLF001
+    backend._probe_responsive = lambda handle: None  # noqa: SLF001
+    backend._connect = lambda handle: window         # noqa: SLF001
+    identity = ElementIdentity(window_handle=101, control_type="", automation_id="",
+                               name="Nowhere", class_name="", rect=Rect(), runtime_id=None)
+    result = backend.invoke(101, identity, "close_window")
+    assert window.closed is True
+    assert result["performed"] is True
+
+
+def test_launch_passes_one_command_line_not_positional_arguments(monkeypatch):
+    # Application.start()'s second positional is timeout, so unpacking arguments
+    # into it raised "got multiple values for argument 'timeout'".
+    import sys
+    import types
+
+    captured = {}
+
+    class FakeApp:
+        def __init__(self, backend=None):
+            pass
+
+        def start(self, command_line, **kwargs):
+            captured["command_line"] = command_line
+            captured["kwargs"] = kwargs
+            raise RuntimeError("stop here: the call shape is what is under test")
+
+    module = types.ModuleType("pywinauto")
+    module.Application = FakeApp
+    monkeypatch.setitem(sys.modules, "pywinauto", module)
+
+    backend = PywinautoBackend()
+    backend._require = lambda: None                  # noqa: SLF001
+    with pytest.raises(HostUnavailable):
+        backend.launch("C:\\Python312\\python.exe", ["-m", "sovereign_twin.host.test_app"])
+    assert captured["command_line"].endswith('python.exe -m sovereign_twin.host.test_app')
+    assert "timeout" in captured["kwargs"]
 
 
 def test_set_value_uses_the_edit_text_path_and_falls_back_to_typing():

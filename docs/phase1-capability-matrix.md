@@ -27,19 +27,58 @@ controlled Windows integration run; E3 the owner's Windows 10 Pro 22H2 machine.
 | 3 | Identify controls and reject ambiguity | `RefRegistry`: hashed refs, ambiguity decided per read | E3 + E2: exercised by every native test; the tenth run's defect fixed at `3fdd898` | NON-BLOCKING | none | VERIFIED |
 | 4 | Click buttons and controls | `click`, including a physical click | E3 + E2: `test_act_clicks_the_button_physically` | NON-BLOCKING | none | VERIFIED |
 | 5 | Type text | `type` | E3 + E2: `test_act_types_into_the_field` | NON-BLOCKING | none | VERIFIED |
-| 5a | Send keyboard shortcuts | `keypress` → pywinauto `type_keys` | **none yet**: `test_keypress_sends_a_shortcut_the_application_obeys` is written and awaits a native run | was BLOCKING, now pending | the mapping had a defect, fixed below; no fallback for shortcuts | NATIVE PENDING |
-| 6 | Set values in input controls | `set_value` → `set_edit_text`, falling back to typing | **none yet**: `test_set_value_writes_the_value_the_application_reads` awaits a native run | was BLOCKING, now pending | none needed if the test passes | NATIVE PENDING |
-| 7 | Select items and toggle controls | `select`, item for item-selecting controls, toggle otherwise | **none yet**: `test_select_picks_the_named_item_in_a_combo_box`, `test_select_toggles_a_check_box` | CONDITIONAL | click the item then type; both paths are implemented and the item path was defective until this round | NATIVE PENDING |
-| 8 | Focus and activate | `focus` → `set_focus` | **none yet**: `test_focus_moves_the_keyboard_focus_the_application_can_see` | CONDITIONAL | click then act, which the foreground rule already requires | NATIVE PENDING |
-| 9 | Open windows | `host.windows_launch`, executable allowlist, approval | **none yet**: `test_launch_starts_an_allowlisted_executable` and the refusal test | CONDITIONAL | the application is already open; the allowlist refuses anything unnamed | NATIVE PENDING |
-| 9a | Close windows | `close_window`, approval for every window | **none yet**: `test_close_window_closes_the_window_it_names`; the approval requirement itself is E1 + E3 | CONDITIONAL | the owner closes it | NATIVE PENDING |
+| 5a | Send keyboard shortcuts | `keypress` → pywinauto `type_keys` | **E3**: `test_keypress_sends_a_shortcut_the_application_obeys` — Ctrl+A then a character left only that character in the field | was BLOCKING, now NON-BLOCKING | none needed | VERIFIED |
+| 6 | Set values in input controls | `set_value` → `set_edit_text`, falling back to typing | **E3**: `test_set_value_writes_the_value_the_application_reads` — the application read back the value it was given | was BLOCKING, now NON-BLOCKING | none needed | VERIFIED |
+| 7 | Select items and toggle controls | `select`, pattern chosen by control type, result read back | **failed at E3, then fixed**: the combo path dispatched and changed nothing, and the check box was asked for a pattern it does not expose. Two more defects, fixed below | CONDITIONAL | click the item then type | NATIVE PENDING (awaiting the re-run) |
+| 8 | Focus and activate | `focus` → `set_focus` | **E3**: `test_focus_moves_the_keyboard_focus_the_application_can_see` — the application reported the focus arriving | CONDITIONAL | click then act, which the foreground rule already requires | VERIFIED |
+| 9 | Open windows | `host.windows_launch`, executable allowlist, approval | **failed at E3, then fixed**: `Application.start` was given positional arguments where its second parameter is `timeout` | CONDITIONAL | the application is already open; the allowlist refuses anything unnamed | NATIVE PENDING (awaiting the re-run) |
+| 9a | Close windows | `close_window`, approval for every window; the window path no longer resolves an element | **failed at E3, then fixed**: it resolved an element the close was about to destroy and refused as stale | CONDITIONAL | the owner closes it | NATIVE PENDING (awaiting the re-run) |
 | 10 | Dialogs, confirmations, application errors | `invoke` on the dialog, `window_absent` post-condition, unresponsive reported not retried, stale ref refused | E3 + E2: three native tests | NON-BLOCKING | none | VERIFIED |
 | 11 | Save, open and verify files through the desktop | no host-specific capability; it is typing into a dialog | none | CONDITIONAL | use the runtime's file tools rather than the GUI, which is safer and already proven | CONDITIONAL |
 | 12 | Elevated applications | `host/integrity.py` reads the target's integrity level; `host.windows_act` refuses a target above the host before any step is built | **none yet**: `test_an_elevated_target_is_refused_natively` needs an elevated window and a person | CONDITIONAL | the owner performs elevated steps; the refusal is the boundary | NATIVE PENDING |
 | 13 | Owner activity vs agent input | vendored observer, presence-only; injected input filtered | E3: key 2.58 s, lock 14.08 s, video 120.15 s, injected ignored | NON-BLOCKING | boundary: one machine, local session | VERIFIED |
 | 14 | Recovery from timeouts, stale refs, process failure, uncertain outcomes | guard, job object, quarantine, `effect_unknown` verifiers | E3 + E2: killed action quarantined, unresponsive reported, stale ref refused | NON-BLOCKING | none | VERIFIED |
 
-## 1. The two defects this round found, before any native run
+## 1. Four more defects, found by the first native run
+
+The first native run of the new tests was **24 passed, 4 failed, 4 skipped**. The
+four failures were all code, not tests, and none of them was a claim the API or the
+E1 tests could have contradicted:
+
+| Action | The defect | The fix |
+|---|---|---|
+| `select` on a combo box | dispatched, raised nothing, changed nothing: a false success receipt | the result is now read back from the control; if it did not change, the item list is tried, and if it still did not change the action is refused with the wanted and actual values |
+| `select` on a check box | `NoPatternInterfaceError`: a check box exposes Toggle, not SelectionItem | the pattern is chosen by control type, and the toggle state is read back |
+| `close_window` | resolved an element the close was about to destroy, and refused as a stale reference before sending anything | closing is a window operation and no longer resolves an element at all |
+| `launch` | `Application.start() got multiple values for argument 'timeout'`: the arguments were unpacked positionally into pywinauto's second parameter | one command line is built with explicit quoting and passed as a single argument, with an E1 test pinning the call shape |
+
+Two of the four are the same failure mode as the two found by reading: a call that
+returns success while the desktop is unchanged. That is the pattern worth carrying
+into the next round: **every action that returns must read the desktop back.**
+
+### Why the test application publishes its state on a timer
+
+This is a property of UI Automation, not a quirk of the test application, and it
+will happen to a real one: **a change made through UIA can alter a control without
+the application ever receiving the notification a user's change would produce.**
+Selecting a combo box item programmatically can set the selection without
+`CBN_SELCHANGE`; the equivalent holds for other controls and their notifications.
+
+Two consequences follow, and both are now how this project works.
+
+- A verification that waits for the application's own notification will report a
+  control that really did change as broken. The controlled application therefore
+  publishes the combo box and check box state on a timer, reading the controls
+  themselves rather than trusting its own message queue.
+- The runtime verifies an action by reading the control back, never by waiting for
+  an event. `select` reads the value it just set and refuses if it did not take;
+  that is what turned a false success receipt into a refusal.
+
+The same property explains why a real application may look unchanged to its own
+logs after the host acted on it, and why "the application did not notice" is not
+evidence that the host did nothing.
+
+## 2. The two defects found before any native run
 
 Neither was visible from the API, the schema or the E1 tests, and both would have
 produced a **false success receipt**: the tool reports the action performed, and
@@ -54,9 +93,9 @@ the application is unchanged.
   current. Fixed: an item-selecting control receives the item, a toggle receives
   nothing, and the result records which happened.
 
-Five E1 tests pin both, and all five are red against the previous code.
+Five E1 tests pin both, and all five are red against the previous code. Nine E1 tests now pin the four native failures as well.
 
-## 2. What this round changed, and what it did not
+## 3. What this round changed, and what it did not
 
 Changed: the two mappings above; the integrity boundary in `host.windows_act`; the
 controlled test application extended with a combo box, a second edit, a check box
@@ -67,7 +106,7 @@ Not changed: Phase 0, the Phase 0 gate, the five-tool surface, the approval ladd
 the guard, and the reference rules. No new orchestration or policy authority was
 introduced, and no dependency was added.
 
-## 3. Application compatibility, stated as a boundary rather than a claim
+## 4. Application compatibility, stated as a boundary rather than a claim
 
 The evidence supports Win32 and UIA controls, and nothing else. That is not a
 formulation; it is what has run.
@@ -85,7 +124,7 @@ what it does not.** A vision or OCR layer would be the only way past that, and t
 round did not build one: the brief requires evaluating mature projects first, and
 no core workflow has yet been shown to need it.
 
-## 4. Security boundaries, stated plainly
+## 5. Security boundaries, stated plainly
 
 - **Containment is not a sandbox.** The job object bounds a worker's lifetime and
   guarantees whole-job termination. It does not confine file access, network access
@@ -99,13 +138,13 @@ no core workflow has yet been shown to need it.
   passes the Phase 0 approval ladder, and `launch` additionally requires an
   executable named in the owner's allowlist.
 
-## 5. Acceptance status
+## 6. Acceptance status
 
 Phase 1 is **accepted with named conditions**, on the evidence recorded in
 `docs/phase1-native-windows-report.md` and `docs/phase1-test-evidence.md`.
 
-- No unresolved BLOCKING limitation remains once the two pending action tests pass
-  natively: both are written, and neither can be claimed until it has run.
+- No unresolved BLOCKING limitation remains: `keypress` and `set_value` were the
+  two, and both passed natively on real controls.
 - The conditional capabilities have fallbacks that are safe today, and each is
   named in the matrix rather than implied.
 - The documentation matches the implementation at the commit this file ships with;

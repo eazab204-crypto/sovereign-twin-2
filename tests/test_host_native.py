@@ -732,7 +732,7 @@ def test_select_picks_the_named_item_in_a_combo_box(session, app_process):
         "window_ref": ref,
         "steps": [{"action": "select", "ref": combo, "text": "Banana"}],
     })
-    expected = f"combo:Banana"
+    expected = test_app.COMBO_STATE_PREFIX + "Banana"
     assert expected in wait_for_name(session, ref, expected), names_in(session, ref)
 
 
@@ -744,7 +744,8 @@ def test_select_toggles_a_check_box(session, app_process):
         "window_ref": ref,
         "steps": [{"action": "select", "ref": box}],
     })
-    assert "checked" in wait_for_name(session, ref, "checked"), names_in(session, ref)
+    expected = test_app.CHECK_STATE_PREFIX + "on"
+    assert expected in wait_for_name(session, ref, expected), names_in(session, ref)
 
 
 @needs_windows

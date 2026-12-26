@@ -54,9 +54,19 @@ mandatory integrity level and `host.windows_act` refuses a target above the host
 before a step is built. The controlled test application gained a combo box, a second
 edit, a check box and a closable child window; its existing controls are untouched.
 
-Nine native tests and one manual elevated test are written for the actions that had
-none. **None of them has run on Windows yet**, so the five actions are NATIVE
-PENDING in `docs/phase1-capability-matrix.md` and are not claimed anywhere.
+Nine native tests and one manual elevated test were written for the actions that had
+none, and the first native run of them was **24 passed, 4 failed, 4 skipped**:
+
+| Result | What it means |
+|---|---|
+| `keypress`, `set_value`, `focus` passed | the two BLOCKING actions are closed at E3, on real controls, through the registered tool |
+| `select` on a combo box failed | it dispatched, raised nothing and changed nothing: a false receipt. Now read back, with the item-list path as a second attempt and a refusal when neither changes the control |
+| `select` on a check box failed | `NoPatternInterfaceError`: the pattern is now chosen by control type, and a toggle is read back through its own state |
+| `close_window` failed | it resolved an element the close was about to destroy; closing no longer resolves an element |
+| `launch` failed | `Application.start` was given positional arguments where its second parameter is `timeout`; it now takes one command line, and an E1 test pins the call shape |
+
+Nine more E1 tests pin those four, and the four native tests remain NATIVE PENDING
+in the matrix until they re-run.
 
 **The eleventh native run was green.** 19 passed, 3 skipped, 0 failed, 414
 deselected, on the owner's Windows 10 Pro 22H2 machine at 01:07 on 27 December

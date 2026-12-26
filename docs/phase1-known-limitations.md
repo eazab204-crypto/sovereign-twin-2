@@ -131,9 +131,16 @@ nine native tests now exist for the actions that had none: `keypress`, `set_valu
 its refusal, and an unissued-reference refusal. The controlled test application was
 extended for them, without touching its existing controls.
 
-**What remains, and it is the whole of this limitation:** those nine tests have not
-run on Windows. Until they do, the five actions are NATIVE PENDING and the matrix
-says so. The remediation is a native run, not more code.
+The first native run of those tests was 24 passed, 4 failed, 4 skipped. `keypress`,
+`set_value` and `focus` passed on real controls, which closes the two BLOCKING
+items. Four failed, all in the code: `select` on a combo box dispatched and changed
+nothing; `select` on a check box was asked for a pattern it does not expose;
+`close_window` resolved an element the close was about to destroy; `launch` unpacked
+its arguments into pywinauto's `timeout` parameter. All four are fixed and pinned by
+E1 tests.
+
+**What remains:** `select`, `close_window` and `launch` are NATIVE PENDING until the
+re-run, and the matrix says so rather than assuming the fix worked.
 
 ## 7a. The plan's N1 wording contradicts the detector's design
 

@@ -39,6 +39,11 @@ MAX_NODES = 400
 ITEM_SELECTING_CONTROLS = frozenset({"ComboBox", "ListBox", "ListItem", "TabItem",
                                      "TreeItem", "DataItem", "MenuItem"})
 
+#: Controls that expose the Toggle pattern rather than SelectionItem. Asking a
+#: check box for SelectionItem raises NoPatternInterfaceError: the first native run
+#: of this action did exactly that.
+TOGGLE_CONTROLS = frozenset({"CheckBox", "RadioButton"})
+
 ACTIONS = ("invoke", "click", "type_text", "key", "set_value", "select", "focus",
            "close_window", "read_text")
 
@@ -205,6 +210,86 @@ def _key_sequence(keys: Any) -> str:
     if isinstance(keys, (list, tuple)):
         return "".join(str(part) for part in keys)
     return str(keys)
+
+
+def _toggle(target: Any) -> None:
+    """Toggle a check box or radio button through the pattern it exposes."""
+    toggle = getattr(target, "toggle", None)
+    if callable(toggle):
+        toggle()
+        return
+    target.select()
+
+
+def _toggle_state(target: Any) -> Any:
+    getter = getattr(target, "get_toggle_state", None)
+    if not callable(getter):
+        return None
+    try:
+        return getter()
+    except Exception:
+        return None
+
+
+def _current_text(target: Any) -> str | None:
+    """What the control says it currently holds, by whichever accessor works."""
+    for name in ("get_value", "selected_text", "window_text"):
+        reader = getattr(target, name, None)
+        if not callable(reader):
+            continue
+        try:
+            value = reader()
+        except Exception:
+            continue
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else ""
+        return str(value)
+    return None
+
+
+def _select_item(target: Any, item: str) -> None:
+    """Select one item, and if the direct call does nothing, go through the list.
+
+    A collapsed combo box can accept ``select(item)`` and change nothing. The
+    second attempt expands it, selects the item wrapper itself, and collapses it
+    again; the caller then reads the control back and refuses if it is unchanged.
+    """
+    target.select(item)
+    if _current_text(target) == item:
+        return
+    expand = getattr(target, "expand", None)
+    items = getattr(target, "items", None)
+    collapse = getattr(target, "collapse", None)
+    if not callable(expand) or not callable(items):
+        return
+    try:
+        expand()
+    except Exception:
+        return
+    try:
+        for candidate in items():
+            label = None
+            for reader in ("window_text", "name"):
+                value = getattr(candidate, reader, None)
+                if callable(value):
+                    try:
+                        label = value()
+                    except Exception:
+                        label = None
+                    if label:
+                        break
+            if label is None:
+                info = getattr(candidate, "element_info", None)
+                label = getattr(info, "name", None)
+            if str(label) == item:
+                candidate.select()
+                break
+    finally:
+        if callable(collapse):
+            try:
+                collapse()
+            except Exception:
+                pass
 
 
 def select_match(candidates: Sequence[ElementIdentity], wanted: ElementIdentity,
@@ -519,6 +604,12 @@ class PywinautoBackend:
             raise HostUnavailable(f"unknown action {action!r}", action=action)
         self._probe_responsive(window_handle)
         try:
+            if action == "close_window":
+                # Closing is a window operation. Resolving an element first asked
+                # the provider for a control that the close is about to destroy,
+                # which failed as a stale reference before the close was sent.
+                self._connect(window_handle).close()
+                return {"action": action, "performed": True}
             wrapper = self._connect(window_handle)
             wrappers, candidates = self._candidates(wrapper, window_handle, identity)
             chosen = select_match(candidates, identity, window_handle)
@@ -551,22 +642,31 @@ class PywinautoBackend:
                     target.type_keys(value, with_spaces=True)
                 return {"action": action, "performed": True, "value": value}
             if action == "select":
-                # An item-selecting control takes the item; a toggle takes nothing.
-                # Dropping the text selected whatever was already current, which
-                # looked like success and changed nothing.
+                # The pattern is chosen by control type, and the result is read
+                # back. A select that returns without changing the control is a
+                # false receipt, which is exactly what the first native run of this
+                # action produced: dispatched, no error, nothing selected.
                 item = kwargs.get("text")
-                if identity.control_type in ITEM_SELECTING_CONTROLS and item not in (None, ""):
-                    target.select(str(item))
-                    return {"action": action, "performed": True, "item": str(item)}
-                target.select()
-                return {"action": action, "performed": True, "item": None}
+                item = str(item) if item not in (None, "") else None
+                if identity.control_type in TOGGLE_CONTROLS:
+                    _toggle(target)
+                    return {"action": action, "performed": True, "item": None,
+                            "verified": _toggle_state(target)}
+                before = _current_text(target)
+                if item is None:
+                    target.select()
+                else:
+                    _select_item(target, item)
+                after = _current_text(target)
+                if item is not None and after != item:
+                    raise HostUnavailable(
+                        "select returned without changing the control",
+                        control=identity.name, wanted=item, actual=after, before=before,
+                    )
+                return {"action": action, "performed": True, "item": item,
+                        "verified": after}
             if action == "focus":
                 target.set_focus()
-                return {"action": action, "performed": True}
-            if action == "close_window":
-                # Closing is a window operation: it takes the whole window, not
-                # one control inside it.
-                self._connect(window_handle).close()
                 return {"action": action, "performed": True}
             if action == "read_text":
                 try:
@@ -598,10 +698,17 @@ class PywinautoBackend:
         # The executable allowlist is enforced by the tool layer before this is
         # called; the seam does not guess about policy.
         try:
+            import subprocess
+
             from pywinauto import Application
 
+            # ``start`` takes one command line, not an executable plus positional
+            # arguments: its second positional is ``timeout``, so unpacking args
+            # into it raised "got multiple values for argument 'timeout'". The
+            # command line is built here, where the quoting is explicit.
+            command_line = subprocess.list2cmdline([str(executable), *[str(a) for a in args]])
             app = Application(backend=self.backend).start(
-                executable, *args, timeout=15, create_new_console=False
+                command_line, timeout=15, create_new_console=False
             )
             window = app.top_window()
             return self._window_info(window)

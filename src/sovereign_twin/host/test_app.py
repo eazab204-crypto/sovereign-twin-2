@@ -48,6 +48,13 @@ CHILD_TITLE = "Sovereign Host Test Child"
 #: application's own state rather than the provider's opinion of it.
 STATE_LABEL = "state"
 STATE_IDLE = "state:none"
+#: Mirrors of the two controls a programmatic change may not notify about. A
+#: selection made through UI Automation can set the control's value without the
+#: application ever receiving CBN_SELCHANGE, so the application publishes the
+#: control's own state on a timer instead of trusting its own notifications.
+COMBO_STATE_PREFIX = "combo:"
+CHECK_STATE_PREFIX = "check:"
+MIRROR_TIMER = 1
 
 CLASS_NAME = "SovereignHostTestApp"
 DIALOG_CLASS = "SovereignHostTestDialog"
@@ -87,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
             self.result = None
             self.dialog = None
             self.state = None
+            self.combo_state = None
+            self.check_state = None
             self.combo = None
             self.second = None
             self.check = None
@@ -98,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
             message_map = {
                 win32con.WM_DESTROY: self.on_destroy,
                 win32con.WM_COMMAND: self.on_command,
+                win32con.WM_TIMER: self.on_timer,
             }
             window_class = win32gui.WNDCLASS()
             window_class.hInstance = instance
@@ -170,8 +180,19 @@ def main(argv: list[str] | None = None) -> int:
             )
             self.state = win32gui.CreateWindow(
                 "STATIC", STATE_IDLE, win32con.WS_CHILD | win32con.WS_VISIBLE,
-                16, 275, 460, 24, self.hwnd, ID_STATE, instance, None,
+                16, 275, 300, 24, self.hwnd, ID_STATE, instance, None,
             )
+            self.combo_state = win32gui.CreateWindow(
+                "STATIC", COMBO_STATE_PREFIX + "none",
+                win32con.WS_CHILD | win32con.WS_VISIBLE,
+                330, 275, 170, 24, self.hwnd, 0, instance, None,
+            )
+            self.check_state = win32gui.CreateWindow(
+                "STATIC", CHECK_STATE_PREFIX + "off",
+                win32con.WS_CHILD | win32con.WS_VISIBLE,
+                16, 300, 200, 24, self.hwnd, 0, instance, None,
+            )
+            win32gui.SetTimer(self.hwnd, MIRROR_TIMER, 250, None)
             win32gui.ShowWindow(self.hwnd, win32con.SW_SHOW)
             win32gui.UpdateWindow(self.hwnd)
 
@@ -222,6 +243,24 @@ def main(argv: list[str] | None = None) -> int:
 
         def on_child_destroy(self, hwnd, msg, wparam, lparam) -> None:
             self.child = None
+
+        def on_timer(self, hwnd, msg, wparam, lparam) -> None:
+            if wparam != MIRROR_TIMER:
+                return
+            self.mirror()
+
+        def mirror(self) -> None:
+            """Publish what the two controls actually hold, however they changed."""
+            if not self.combo_state or not self.check_state:
+                return
+            text = win32gui.GetWindowText(self.combo) or "none"
+            wanted = COMBO_STATE_PREFIX + text
+            if win32gui.GetWindowText(self.combo_state) != wanted:
+                win32gui.SetWindowText(self.combo_state, wanted)
+            checked = win32gui.SendMessage(self.check, win32con.BM_GETCHECK, 0, 0)
+            wanted = CHECK_STATE_PREFIX + ("on" if checked else "off")
+            if win32gui.GetWindowText(self.check_state) != wanted:
+                win32gui.SetWindowText(self.check_state, wanted)
 
         def report(self, text: str) -> None:
             """Record what the application saw, for a test to read back."""
