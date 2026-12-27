@@ -11,6 +11,11 @@ on:
   push:
     branches: ["phase-0-reuse-first"]
   workflow_dispatch:
+    inputs:
+      target_host_agent:
+        description: "This release enables the Windows Host Agent, so its evidence is required"
+        type: boolean
+        default: true
 
 concurrency:
   group: phase-0-release-gate
@@ -23,6 +28,12 @@ jobs:
     permissions:
       actions: read
       contents: read
+    env:
+      # Whether this release enables the Windows Host Agent. A release that does
+      # targets it, and then its evidence is required rather than optional. A
+      # release that does not must not be blocked by the host's absence, which is
+      # why this is a release setting and not a constant in the gate.
+      TARGET_HOST_AGENT: ${{ github.event.inputs.target_host_agent || 'true' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -80,14 +91,59 @@ jobs:
           gh run download "${ohl%% *}" -n openhands-task -D evidence/openhands
           ls -R evidence
 
+      # The host capability is required only for a release that targets it, and
+      # the artifact is only evidence if it belongs to this commit. Both of those
+      # are decided outside this file: the SHA check is in
+      # sovereign_twin.acceptance.evidence, the decision is in
+      # sovereign_twin.acceptance.gate. This step collects and passes them on.
+      - name: Wait for the host job of this commit, and validate its evidence
+        if: env.TARGET_HOST_AGENT == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/host
+          entry=""
+          for attempt in $(seq 1 60); do
+            entry=$(gh run list --commit "$SHA" --workflow .github/workflows/windows-host.yml --limit 1 \
+              --json databaseId,status,conclusion --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"' \
+              2>/dev/null || true)
+            echo "host attempt $attempt: [$entry]"
+            case "$entry" in *" completed success"*) break;; esac
+            sleep 30
+          done
+          case "$entry" in
+            *" completed success"*) ;;
+            "") echo "the Windows Host Agent has no run for $SHA"; exit 1;;
+            *) echo "the Windows Host Agent did not succeed for $SHA: $entry"; exit 1;;
+          esac
+          run_id="${entry%% *}"
+          gh run view "$run_id" --json headSha --jq .headSha > run-sha.txt
+          echo "host run $run_id on $(cat run-sha.txt)"
+          gh run download "$run_id" -n phase1-windows-host -D evidence/host
+          python -m sovereign_twin.acceptance.evidence \
+            --sha "$SHA" \
+            --run-id "$run_id" \
+            --run-sha "$(cat run-sha.txt)" \
+            --artifact-dir evidence/host \
+            --out evidence/host/validated.json
+
       - name: Aggregate release decision
         run: |
-          python -m sovereign_twin gate \
-            --report windows=evidence/windows/acceptance-windows.json \
-            --report ollama=evidence/ollama/acceptance-ollama.json \
-            --report openhands=evidence/openhands/openhands-report.json \
-            --require single_runtime,langgraph_orchestration,mcp_gateway,model_gateway,playwright,persistence_recovery,approval_and_default_deny,audit_and_receipts,end_to_end,windows_compatibility,ollama_inference,openhands \
-            | tee release-decision.json
+          set -euo pipefail
+          args=(
+            --report windows=evidence/windows/acceptance-windows.json
+            --report ollama=evidence/ollama/acceptance-ollama.json
+            --report openhands=evidence/openhands/openhands-report.json
+            --require single_runtime,langgraph_orchestration,mcp_gateway,model_gateway,playwright,persistence_recovery,approval_and_default_deny,audit_and_receipts,end_to_end,windows_compatibility,ollama_inference,openhands
+          )
+          if [ "${TARGET_HOST_AGENT}" = "true" ]; then
+            args+=(--report host=evidence/host/validated.json --target windows_host_agent)
+          else
+            echo "this release does not target the Windows Host Agent; its evidence is not required"
+          fi
+          python -m sovereign_twin gate "${args[@]}" | tee release-decision.json
 
       - name: Upload the release decision
         if: always()
