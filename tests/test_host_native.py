@@ -114,6 +114,18 @@ def app_process(desktop, tmp_path):
             if code is not None:
                 pytest.fail(
                     f"the test application exited with code {code} before opening a window\n{output()}")
+            try:
+                grown = err_path.stat().st_size
+            except OSError:  # pragma: no cover - the file always exists here
+                grown = 0
+            if grown > 4000:
+                # Running, not starting, and writing without stopping: an error loop.
+                # Waiting out the twenty-second timeout twenty-one times is how the
+                # run at 7846260 spent seven minutes on one repeated traceback.
+                process.kill()
+                pytest.fail(
+                    f"the test application wrote {grown} bytes to stderr without opening a "
+                    f"window: that is an error loop\n{output()}")
             time.sleep(0.1)
         process.kill()
         pytest.fail(f"the test application did not open a window within 20 s\n{output()}")
@@ -285,6 +297,31 @@ def wait_for_name(session, window_ref, expected, timeout=15.0):
             return seen
         time.sleep(0.25)
     pytest.fail(f"the application never reported {expected!r}; it reports {sorted(seen)}")
+
+
+@needs_windows
+def test_the_test_application_starts_and_stays_up_without_erroring(tmp_path):
+    """The application on its own, for a few seconds, with its output attached.
+
+    Two things are asserted, because two different failures happened here. It must
+    exit cleanly after closing itself, which catches a crash at startup. And its
+    stderr must be quiet, which catches an error loop: a window procedure raising
+    inside the message loop produced an unbounded stream of tracebacks while the
+    window itself kept running, and nothing in the suite could see it.
+
+    Every other test in this file depends on this window coming up, so this test
+    runs first in spirit if not in order, and fails in seconds rather than minutes.
+    """
+    out_path = tmp_path / "start.out"
+    err_path = tmp_path / "start.err"
+    started = time.time()
+    with open(out_path, "wb") as out, open(err_path, "wb") as err:
+        finished = subprocess.run([*APP_COMMAND, "--exit-after", "5"],
+                                  stdout=out, stderr=err, timeout=90)
+    elapsed = time.time() - started
+    stdout = out_path.read_text(encoding="utf-8", errors="replace")
+    stderr = err_path.read_text(encoding="utf-8", errors="replace")
+    test_app.check_run(finished.returncode, elapsed, stdout, stderr, minimum_seconds=3.0)
 
 
 # -- 1 to 8: the scenarios the brief names ---------------------------------
@@ -751,14 +788,22 @@ def test_set_value_writes_the_value_the_application_reads(session, app_process):
 
 @needs_windows
 def test_select_picks_the_named_item_in_a_combo_box(session, app_process):
+    """The combo box's own value is the evidence, not the application's report.
+
+    A selection made through UI Automation can change a control without the
+    application ever receiving CBN_SELCHANGE, so waiting for the application to
+    announce the change would call a working control broken. The post-condition
+    reads the control back instead.
+    """
     ref = window_ref_for(session)
     combo = control(session, ref, test_app.COMBO_NAME, "ComboBox")
-    call(session, wt.ACT, {
+    result, verification = call(session, wt.ACT, {
         "window_ref": ref,
         "steps": [{"action": "select", "ref": combo, "text": "Banana"}],
+        "expect": {"element_value_equals": {test_app.COMBO_NAME: "Banana"}},
     })
-    expected = test_app.COMBO_STATE_PREFIX + "Banana"
-    assert expected in wait_for_name(session, ref, expected), names_in(session, ref)
+    assert result["sent"] == 1, result
+    assert verification["ok"] is True, verification
 
 
 @needs_windows
@@ -906,24 +951,3 @@ def test_an_elevated_target_is_refused_natively(session, app_process):
     assert excinfo.value.detail["target_integrity"] == target_level
     assert any(w.handle == window.handle for w in session["surface"].backend.list_windows()), \
         "the refusal must not have touched the elevated window"
-
-
-@needs_windows
-def test_the_test_application_starts_and_exits_cleanly(tmp_path):
-    """The application on its own, in seconds, with its output attached.
-
-    Every other test in this file depends on this window coming up. Discovering
-    that it cannot by waiting twenty seconds, twenty-one times, is how the run at
-    fcff708 spent seven minutes learning one fact.
-    """
-    out_path = tmp_path / "start.out"
-    err_path = tmp_path / "start.err"
-    with open(out_path, "wb") as out, open(err_path, "wb") as err:
-        finished = subprocess.run([*APP_COMMAND, "--exit-after", "3"],
-                                  stdout=out, stderr=err, timeout=60)
-    written = "\n".join(
-        f"{label}:\n{path.read_text(encoding='utf-8', errors='replace').strip()}"
-        for label, path in (("stdout", out_path), ("stderr", err_path))
-        if path.read_text(encoding="utf-8", errors="replace").strip()
-    )
-    assert finished.returncode == 0, f"exit code {finished.returncode}\n{written}"

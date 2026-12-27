@@ -1,24 +1,26 @@
-"""The controlled test application must be able to start. Checked in seconds.
+"""The controlled test application must start, stay up, and say why if it cannot.
 
-This file exists because of a one-line defect that cost seven minutes and
-twenty-one timeouts: the application called ``win32gui.SetTimer``, which does not
-exist, and died before its window was created. Every native test that needed the
-window failed with "the test application did not open a window within 20 s", and
-the traceback was going to a stream nobody read.
+This file exists because of two defects that reached a Windows machine and cost
+real time. First, the application called ``win32gui.SetTimer``, which does not
+exist, and died before its window was created: twenty-one tests each waited twenty
+seconds and reported "did not open a window". Second, the replacement timer ran a
+handler inside the message loop that returned nothing, and the application produced
+an unbounded stream of tracebacks while the window kept running.
 
-Two guards live here, and both run on any platform:
+Both are checked here, on any platform, in milliseconds:
 
-* the application's startup path is executed against **strict** stand-ins for the
-  three pywin32 modules, which expose only the names the real modules have. Asking
-  for anything else fails here, in milliseconds, instead of on a Windows machine;
-* the timer it starts is checked to go through ``test_app.set_timer``, so it cannot
-  quietly go back to a module that does not own the call.
+* the startup path runs against **strict** stand-ins for the three pywin32 modules
+  that expose only the names the real modules have, so a call to something that does
+  not exist fails here rather than on a Windows machine;
+* the application is asserted to install no timer-driven work at all, because that
+  is the shape both defects had: work running inside the message loop;
+* a startup failure must print its traceback and return non-zero, because the tests
+  that need the window capture that stream and put it in the failure message.
 """
 
 from __future__ import annotations
 
 import sys
-import types
 
 import pytest
 
@@ -26,17 +28,15 @@ from sovereign_twin.host import test_app
 
 
 #: What ``win32gui`` actually provides, as far as this application may use it.
-#: Anything outside this list is a name that does not exist, which is exactly the
-#: defect this file was written for.
 WIN32GUI_NAMES = {
     "WNDCLASS", "CreateWindow", "RegisterClass", "SendMessage", "ShowWindow",
     "UpdateWindow", "PumpMessages", "PostQuitMessage", "GetWindowText",
     "SetWindowText", "DestroyWindow", "SetForegroundWindow", "GetParent",
-    "GetDlgCtrlID", "GetClassName",
+    "GetDlgCtrlID", "GetClassName", "PostMessage",
 }
 
 WIN32CON_NAMES = {
-    "WM_DESTROY", "WM_COMMAND", "WM_TIMER", "WS_OVERLAPPEDWINDOW", "WS_CHILD",
+    "WM_DESTROY", "WM_COMMAND", "WM_CLOSE", "WS_OVERLAPPEDWINDOW", "WS_CHILD",
     "WS_VISIBLE", "WS_BORDER", "WS_POPUP", "WS_CAPTION", "WS_SYSMENU", "WS_VSCROLL",
     "ES_LEFT", "ES_AUTOHSCROLL", "BS_PUSHBUTTON", "BS_AUTOCHECKBOX", "SW_SHOW",
     "CB_ADDSTRING", "CBS_DROPDOWNLIST", "CBN_SELCHANGE", "EN_SETFOCUS",
@@ -65,47 +65,27 @@ class Strict:
             f"have it either, and the application must not ask for it")
 
 
-class _Function:
-    """A ctypes function: settable ``restype``/``argtypes``, and callable."""
-
-    def __init__(self, record) -> None:
-        self.restype = None
-        self.argtypes = None
-        self._record = record
-
-    def __call__(self, *args):
-        return self._record(*args)
-
-
-class FakeUser32:
-    """The only Windows call the application makes outside pywin32."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple] = []
-        self.SetTimer = _Function(self._set_timer)
-
-    def _set_timer(self, hwnd, timer_id, elapse, callback):
-        self.calls.append((hwnd.value if hasattr(hwnd, "value") else hwnd,
-                           timer_id.value if hasattr(timer_id, "value") else timer_id,
-                           elapse, callback))
-        return 42
-
-
 @pytest.fixture()
 def app_world(monkeypatch):
-    """The three pywin32 modules, strict, plus a user32 that records its calls."""
+    """The three pywin32 modules, strict, and a record of every window created."""
     created: list[tuple] = []
+    posted: list[tuple] = []
+
+    class WNDCLASS:                       # noqa: N801 - the pywin32 name
+        """What pywin32's WNDCLASS is: an object with settable attributes."""
 
     def create_window(*args, **kwargs):
         created.append(args)
         return 1234
 
-    class WNDCLASS:                       # noqa: N801 - the pywin32 name
-        """What pywin32's WNDCLASS is: an object with settable attributes."""
+    def post_message(*args, **kwargs):
+        posted.append(args)
+        return 1
 
     gui = Strict("win32gui", WIN32GUI_NAMES, {"CreateWindow": create_window,
                                               "PumpMessages": lambda: None,
                                               "GetWindowText": lambda hwnd: "",
+                                              "PostMessage": post_message,
                                               "WNDCLASS": WNDCLASS})
     con = Strict("win32con", WIN32CON_NAMES, {name: 1 for name in WIN32CON_NAMES})
     api = Strict("win32api", {"GetModuleHandle", "LOWORD", "HIWORD"},
@@ -115,12 +95,7 @@ def app_world(monkeypatch):
     monkeypatch.setitem(sys.modules, "win32gui", gui)
     monkeypatch.setitem(sys.modules, "win32con", con)
     monkeypatch.setitem(sys.modules, "win32api", api)
-
-    import ctypes
-
-    user32 = FakeUser32()
-    monkeypatch.setattr(ctypes, "WinDLL", lambda *a, **k: user32, raising=False)
-    return {"created": created, "user32": user32, "gui": gui}
+    return {"created": created, "posted": posted, "gui": gui}
 
 
 def test_the_application_starts_against_the_names_the_real_modules_have(app_world):
@@ -129,29 +104,63 @@ def test_the_application_starts_against_the_names_the_real_modules_have(app_worl
     assert test_app.main(["--title", "Stub App"]) == 0
     titles = [call[1] for call in app_world["created"] if len(call) > 1]
     assert "Stub App" in titles, titles
-    assert app_world["user32"].calls, "the mirror timer must be started"
 
 
-def test_the_mirror_timer_goes_through_the_helper(app_world):
-    test_app.main(["--title", "Stub App"])
-    (hwnd, timer_id, elapse, callback), = app_world["user32"].calls[:1]
-    assert hwnd == 1234
-    assert timer_id == test_app.MIRROR_TIMER
-    assert elapse == 250
-    assert callback is None
+def test_the_application_installs_no_timer_driven_work():
+    # Both defects that reached Windows were work running inside the message loop:
+    # a timer callback the module did not have, and a handler that returned nothing.
+    # The application now starts none at all, and this says so.
+    source = (__import__("pathlib").Path(test_app.__file__)).read_text(encoding="utf-8")
+    for forbidden in ("SetTimer", "WM_TIMER", "kill_timer", "KillTimer"):
+        assert forbidden not in source, (
+            f"{forbidden} is back in the test application: timer-driven work inside "
+            f"the message loop is the shape of both defects this file exists for")
 
 
-def test_exit_after_uses_its_own_timer_id(app_world):
-    assert test_app.main(["--title", "Stub App", "--exit-after", "0.01"]) == 0
-    ids = [call[1] for call in app_world["user32"].calls]
-    assert test_app.MIRROR_TIMER in ids
-    assert test_app.EXIT_TIMER in ids
-    assert test_app.EXIT_TIMER != test_app.MIRROR_TIMER
+def test_exit_after_closes_through_the_window_not_a_timer(app_world):
+    assert test_app.main(["--title", "Stub App", "--exit-after", "0.05"]) == 0
+    # The close is posted as WM_CLOSE, which every window already handles.
+    import time
+
+    deadline = time.time() + 2
+    while time.time() < deadline and not app_world["posted"]:
+        time.sleep(0.02)
+    assert app_world["posted"], "no WM_CLOSE was posted by --exit-after"
+    assert app_world["posted"][0][1] == 1      # win32con.WM_CLOSE in the stand-in
+
+
+def test_every_handler_returns_an_lresult_even_when_it_returns_nothing():
+    # pywin32 requires an integer from every message-map handler. A handler that
+    # returned None raised inside the window procedure, and on a timer that fired
+    # four times a second it raised forever.
+    assert test_app.reply(lambda *a: None)(1, 2, 3, 4) == 0
+    assert test_app.reply(lambda *a: 7)(1, 2, 3, 4) == 7
+    source = (__import__("pathlib").Path(test_app.__file__)).read_text(encoding="utf-8")
+    for bare in ("WM_COMMAND: self.", "WM_DESTROY: self.", "WM_COMMAND: self.on"):
+        assert bare not in source, f"a handler is installed unwrapped: {bare}"
+
+
+def test_a_clean_run_passes_the_check():
+    test_app.check_run(0, 5.0, "test-app: showing", "test-app: showing\n")
+
+
+def test_an_error_loop_is_caught_by_the_check():
+    # The shape of the defect that reached the owner's machine: the window stays up
+    # and the stream never stops.
+    loop = ("Traceback (most recent call last):\n"
+            "TypeError: WNDPROC return value cannot be converted to LRESULT\n") * 200
+    with pytest.raises(AssertionError) as excinfo:
+        test_app.check_run(0, 5.0, "", loop)
+    assert "error loop" in str(excinfo.value) or "reported an error" in str(excinfo.value)
+
+
+def test_a_run_that_dies_immediately_is_caught_by_the_check():
+    with pytest.raises(AssertionError) as excinfo:
+        test_app.check_run(2, 0.4, "", "test-app: the test application failed to start")
+    assert "did not stay up" in str(excinfo.value) or "exit code" in str(excinfo.value)
 
 
 def test_a_startup_failure_is_reported_rather_than_swallowed(app_world, capsys):
-    # A window that cannot be created must say so on stderr and return non-zero,
-    # because the tests that need it capture that stream and put it in the failure.
     def broken(*args, **kwargs):
         raise RuntimeError("CreateWindow refused")
 

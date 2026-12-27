@@ -38,6 +38,55 @@ this project that was produced by the host's own suite rather than by a harness.
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
 
+**The fix for that was a second regression, and a worse one.** The replacement
+started a WM_TIMER to publish control state. The handler ran inside the message
+loop and returned nothing, and pywin32 requires an integer LRESULT, so every tick
+raised; the application stayed up and produced an unbounded stream of
+
+```
+TypeError: WPARAM is simple, so must be an int object (got NoneType)
+WNDPROC return value cannot be converted to LRESULT
+```
+
+That is an error loop rather than a crash, and it is harder to see: the window is
+there, the process is alive, and the only evidence is a stream nobody was reading.
+
+Two structural changes, neither of which patches a handler:
+
+- **the timer is gone.** State is published from the controls' own notifications,
+  and anything that needs certainty is verified by reading the control's value back
+  through the tool rather than by waiting for the application to announce it. The
+  only thing left on a clock is `--exit-after`, which posts `WM_CLOSE` from a
+  thread: a message every window already handles, so nothing new runs inside the
+  loop.
+- **every message-map handler is wrapped** in `test_app.reply`, which coerces a
+  `None` return to `0`. A handler can no longer return something pywin32 cannot
+  convert, however it is written.
+
+**Why the startup test did not catch it.** Three reasons, and all three are fixed.
+It asserted only the exit code and waited up to sixty seconds for a process that,
+under the loop, was never going to exit, so its failure would have been a mute
+timeout. It never read stderr, so the tracebacks it captured were written to a file
+nobody opened. And `--exit-after` could not have worked at all in that commit: its
+timer id collided with the mirror's, so the mirror handler consumed the very
+message that was supposed to close the window. The test also sat at the end of the
+file, so twenty-one other tests each spent twenty seconds first.
+
+Now: it runs first, `--exit-after` closes through `WM_CLOSE`, and `check_run`
+judges a run on three separate grounds, a crash (exit code), a process that did not
+stay up (elapsed), and an error loop (a traceback, or a stderr stream that keeps
+growing while the window is fine). The judgement itself is tested against a
+simulated loop and a simulated crash on any platform, and the `app_process` fixture
+now fails within a second when the child writes more than 4 kB to stderr without
+opening a window.
+
+**What is not claimed here:** the loop was not reproduced on the build machine. It
+cannot be: there is no Windows message loop and no pywin32 there. What is claimed is
+narrower and checkable: the application installs no timer-driven work at all, every
+handler returns an int through `reply`, and the first native test now runs the
+application for five seconds and fails on a traceback, on a growing stream, or on an
+early exit, with its output attached.
+
 **The native run at `fcff708` was a regression, and it was the test application.**
 7 passed, 4 failed, 21 errors, 433 s. Every one of the 21 errors was the same
 thing: "the test application did not open a window within 20 s", at 20 s each.

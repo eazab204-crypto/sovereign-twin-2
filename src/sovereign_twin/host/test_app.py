@@ -49,16 +49,17 @@ CHILD_TITLE = "Sovereign Host Test Child"
 #: application's own state rather than the provider's opinion of it.
 STATE_LABEL = "state"
 STATE_IDLE = "state:none"
-#: Mirrors of the two controls a programmatic change may not notify about. A
-#: selection made through UI Automation can set the control's value without the
-#: application ever receiving CBN_SELCHANGE, so the application publishes the
-#: control's own state on a timer instead of trusting its own notifications.
+#: What the application reports about the two controls. These are published from
+#: the controls' own notifications, never from a timer: a selection made through
+#: UI Automation can change a control without the application seeing a
+#: notification, so a test that needs certainty reads the control's value back
+#: through the tool rather than waiting for the application to announce it.
 COMBO_STATE_PREFIX = "combo:"
 CHECK_STATE_PREFIX = "check:"
-MIRROR_TIMER = 2
-#: The ``--exit-after`` timer. Distinct from the mirror, because a WM_TIMER
-#: carries only the id: sharing one meant the exit was swallowed by the mirror.
-EXIT_TIMER = 1
+#: How long ``--exit-after`` waits before closing the window. The close goes
+#: through WM_CLOSE, which is a message every window already handles, rather than
+#: through a timer callback: a window procedure that can raise inside the message
+#: loop is a class of bug, and this application had one.
 
 CLASS_NAME = "SovereignHostTestApp"
 DIALOG_CLASS = "SovereignHostTestDialog"
@@ -77,23 +78,43 @@ ID_CHECK = 1009
 ID_CHILD_BUTTON = 1010
 
 
-def set_timer(hwnd: int, timer_id: int, elapse_ms: int) -> int:
-    """Start a WM_TIMER for this window, without guessing which module owns it.
+def check_run(returncode: int, elapsed: float, stdout: str, stderr: str,
+              *, minimum_seconds: float = 3.0) -> None:
+    """Judge one run of this application: clean exit, stayed up, quiet output.
 
-    ``win32gui`` has no ``SetTimer``: the first native run of the extended test
-    application died on ``AttributeError: module 'win32gui' has no attribute
-    'SetTimer'`` before the window existed, and every test that needed the window
-    timed out waiting for it. The call goes to ``user32`` through ctypes, where the
-    signature is explicit and there is no module to be wrong about.
+    The application defines what a clean run looks like, so that the native test and
+    the platform-independent tests judge it the same way. Three failures are named
+    separately because they are different bugs: a crash (exit code), a process that
+    did not stay up (elapsed), and an error loop (a traceback, or a stream that keeps
+    growing while the window is fine).
     """
-    import ctypes
+    written = f"stdout:\n{stdout}\nstderr:\n{stderr}"
+    assert returncode == 0, f"exit code {returncode}\n{written}"
+    assert elapsed >= minimum_seconds, (
+        f"the application exited after {elapsed:.1f}s, before its own close timer; "
+        f"it did not stay up\n{written}")
+    assert "Traceback" not in stderr, (
+        f"the application reported an error while running\n{written}")
+    assert len(stderr) < 2000, (
+        f"stderr grew to {len(stderr)} bytes in {elapsed:.1f}s: that is an error loop, "
+        f"not a message\n{written[:4000]}")
 
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.SetTimer.restype = ctypes.c_void_p
-    user32.SetTimer.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint,
-                                ctypes.c_void_p)
-    return int(user32.SetTimer(ctypes.c_void_p(int(hwnd)), ctypes.c_void_p(int(timer_id)),
-                               int(elapse_ms), None) or 0)
+
+def reply(handler):
+    """Wrap a window-procedure handler so it always returns an LRESULT.
+
+    pywin32 requires an integer return from every handler in a message map, and a
+    handler that returns nothing raises inside the window procedure. On a timer that
+    fired four times a second, that produced an unbounded stream of tracebacks while
+    the window kept running: an error loop that no test could see.
+
+    Wrapping at the point the map is built means no handler can reintroduce it,
+    however it is written.
+    """
+    def wrapped(hwnd, msg, wparam, lparam):
+        result = handler(hwnd, msg, wparam, lparam)
+        return 0 if result is None else int(result)
+    return wrapped
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -117,8 +138,6 @@ def main(argv: list[str] | None = None) -> int:
             self.result = None
             self.dialog = None
             self.state = None
-            self.combo_state = None
-            self.check_state = None
             self.combo = None
             self.second = None
             self.check = None
@@ -128,9 +147,8 @@ def main(argv: list[str] | None = None) -> int:
 
         def create(self) -> None:
             message_map = {
-                win32con.WM_DESTROY: self.on_destroy,
-                win32con.WM_COMMAND: self.on_command,
-                win32con.WM_TIMER: self.on_timer,
+                win32con.WM_DESTROY: reply(self.on_destroy),
+                win32con.WM_COMMAND: reply(self.on_command),
             }
             window_class = win32gui.WNDCLASS()
             window_class.hInstance = instance
@@ -144,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
             child_class = win32gui.WNDCLASS()
             child_class.hInstance = instance
             child_class.lpszClassName = CHILD_CLASS
-            child_class.lpfnWndProc = {win32con.WM_DESTROY: self.on_child_destroy}
+            child_class.lpfnWndProc = {win32con.WM_DESTROY: reply(self.on_child_destroy)}
             win32gui.RegisterClass(child_class)
 
             self.hwnd = win32gui.CreateWindow(
@@ -215,18 +233,6 @@ def main(argv: list[str] | None = None) -> int:
                 "STATIC", STATE_IDLE, win32con.WS_CHILD | win32con.WS_VISIBLE,
                 16, 275, 300, 24, self.hwnd, ID_STATE, instance, None,
             )
-            self.combo_state = win32gui.CreateWindow(
-                "STATIC", COMBO_STATE_PREFIX + "none",
-                win32con.WS_CHILD | win32con.WS_VISIBLE,
-                330, 275, 170, 24, self.hwnd, 0, instance, None,
-            )
-            self.check_state = win32gui.CreateWindow(
-                "STATIC", CHECK_STATE_PREFIX + "off",
-                win32con.WS_CHILD | win32con.WS_VISIBLE,
-                16, 300, 200, 24, self.hwnd, 0, instance, None,
-            )
-            self.mark("mirror timer")
-            set_timer(self.hwnd, MIRROR_TIMER, 250)
             self.mark("showing")
             win32gui.ShowWindow(self.hwnd, win32con.SW_SHOW)
             win32gui.UpdateWindow(self.hwnd)
@@ -259,8 +265,8 @@ def main(argv: list[str] | None = None) -> int:
             if self.dialog:
                 win32gui.SetForegroundWindow(self.dialog)
                 return
-            message_map = {win32con.WM_DESTROY: self.on_dialog_destroy,
-                           win32con.WM_COMMAND: self.on_dialog_command}
+            message_map = {win32con.WM_DESTROY: reply(self.on_dialog_destroy),
+                           win32con.WM_COMMAND: reply(self.on_dialog_command)}
             window_class = win32gui.WNDCLASS()
             window_class.hInstance = instance
             window_class.lpszClassName = DIALOG_CLASS
@@ -303,34 +309,6 @@ def main(argv: list[str] | None = None) -> int:
         def on_child_destroy(self, hwnd, msg, wparam, lparam) -> None:
             self.child = None
 
-        def on_timer(self, hwnd, msg, wparam, lparam) -> None:
-            if wparam == EXIT_TIMER:
-                win32gui.PostQuitMessage(0)
-                return
-            if wparam != MIRROR_TIMER:
-                return
-            try:
-                self.mirror()
-            except Exception:
-                # Publishing state is a convenience for the tests. It must never
-                # be able to take the application down: a timer that raises inside
-                # the message loop kills the window the tests are driving, and the
-                # failure then looks like "the application did not start".
-                pass
-
-        def mirror(self) -> None:
-            """Publish what the two controls actually hold, however they changed."""
-            if not self.combo_state or not self.check_state:
-                return
-            text = win32gui.GetWindowText(self.combo) or "none"
-            wanted = COMBO_STATE_PREFIX + text
-            if win32gui.GetWindowText(self.combo_state) != wanted:
-                win32gui.SetWindowText(self.combo_state, wanted)
-            checked = win32gui.SendMessage(self.check, win32con.BM_GETCHECK, 0, 0)
-            wanted = CHECK_STATE_PREFIX + ("on" if checked else "off")
-            if win32gui.GetWindowText(self.check_state) != wanted:
-                win32gui.SetWindowText(self.check_state, wanted)
-
         def report(self, text: str) -> None:
             """Record what the application saw, for a test to read back."""
             win32gui.SetWindowText(self.state, text)
@@ -346,10 +324,10 @@ def main(argv: list[str] | None = None) -> int:
             elif control == ID_DIALOG_BUTTON:
                 self.open_dialog()
             elif control == ID_COMBO and notice == win32con.CBN_SELCHANGE:
-                self.report(f"combo:{win32gui.GetWindowText(self.combo)}")
+                self.report(COMBO_STATE_PREFIX + (win32gui.GetWindowText(self.combo) or "none"))
             elif control == ID_CHECK and notice == win32con.BN_CLICKED:
                 checked = win32gui.SendMessage(self.check, win32con.BM_GETCHECK, 0, 0)
-                self.report("checked" if checked else "unchecked")
+                self.report(CHECK_STATE_PREFIX + ("on" if checked else "off"))
             elif control == ID_SECOND and notice == win32con.EN_SETFOCUS:
                 self.report("focus:second")
             elif control == ID_CHILD_BUTTON:
@@ -380,10 +358,17 @@ def main(argv: list[str] | None = None) -> int:
         print("the test application failed to start", file=sys.stderr, flush=True)
         return 2
     if args.exit_after:
-        timer = set_timer(app.hwnd, EXIT_TIMER, int(args.exit_after * 1000))
-        if not timer:
-            print("test-app: the exit timer could not be set", file=sys.stderr, flush=True)
-            return 3
+        import threading
+
+        def close_soon() -> None:
+            # WM_CLOSE, not a timer callback: the window closes through the path a
+            # person's click takes, and nothing runs inside the message loop that
+            # the loop does not already handle.
+            win32gui.PostMessage(app.hwnd, win32con.WM_CLOSE, 0, 0)
+
+        timer = threading.Timer(max(0.1, float(args.exit_after)), close_soon)
+        timer.daemon = True
+        timer.start()
     win32gui.PumpMessages()
     return 0
 
