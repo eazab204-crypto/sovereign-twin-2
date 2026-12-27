@@ -316,8 +316,18 @@ def test_the_test_application_starts_and_stays_up_without_erroring(tmp_path):
     err_path = tmp_path / "start.err"
     started = time.time()
     with open(out_path, "wb") as out, open(err_path, "wb") as err:
-        finished = subprocess.run([*APP_COMMAND, "--exit-after", "5"],
-                                  stdout=out, stderr=err, timeout=90)
+        try:
+            finished = subprocess.run([*APP_COMMAND, "--exit-after", "5"],
+                                      stdout=out, stderr=err, timeout=30)
+        except subprocess.TimeoutExpired:
+            # It was asked to close itself after five seconds and had not done so
+            # after thirty. That is the error loop: running, not exiting, and
+            # writing without stopping.
+            pytest.fail(
+                "the test application did not close itself within 30 s of being asked "
+                "to close after 5 s: it is running but not exiting, which is an error "
+                f"loop\nstdout:\n{out_path.read_text(encoding='utf-8', errors='replace')}"
+                f"\nstderr:\n{err_path.read_text(encoding='utf-8', errors='replace')[:4000]}")
     elapsed = time.time() - started
     stdout = out_path.read_text(encoding="utf-8", errors="replace")
     stderr = err_path.read_text(encoding="utf-8", errors="replace")

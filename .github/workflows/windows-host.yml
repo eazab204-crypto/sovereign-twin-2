@@ -61,8 +61,13 @@ jobs:
           python -m sovereign_twin.host tools > host-tools.json
           python -c "import json;d=json.load(open('host-tools.json'));assert len(d['registered'])==5, d;print(d['registered'])"
 
+      # --run-native is passed explicitly as well as ST_HOST_NATIVE=1, so the step
+      # says what it is doing rather than depending on an environment variable that
+      # has failed to survive a terminal twice on the owner's machine. The four
+      # keyboard scenarios are excluded by their own gate: a hosted runner has no
+      # person at the keyboard, and enabling them would fail rather than skip.
       - name: Native suite (real UIA, real input, real kills)
-        run: python -m pytest tests/test_host_native.py -q -m windows -rA --junitxml=native.xml
+        run: python -m pytest tests/test_host_native.py -q -m windows --run-native -rA --junitxml=native.xml
 
       - name: Host capability (a skipped native suite is a failure, not a pass)
         if: always()
