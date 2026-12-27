@@ -1,0 +1,160 @@
+"""T6: the separate entry point, and the Phase 0 one left alone.
+
+Two claims are being tested here. The first is that the host entry point adds
+exactly five tools to the registry the unchanged ``build_runtime`` produces, and
+that the Phase 0 entry point still produces exactly the Phase 0 set. The second
+is that both entry points are looking at the same runtime state, because they
+are the same runtime over the same database.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from sovereign_twin import cli as phase0_cli
+from sovereign_twin.app import build_runtime
+from sovereign_twin.host import cli as host_cli
+from sovereign_twin.host import windows_tools as wt
+from sovereign_twin.host.config import HostSettings
+
+PHASE0_TOOLS = (
+    "artifact.write_text",
+    "browser.extract",
+    "demo.record_effect",
+    "model.complete",
+    "software.openhands_task",
+)
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    values = {
+        "ST_DATA_DIR": str(tmp_path / "data"),
+        "ST_DB_PATH": str(tmp_path / "data" / "test.db"),
+        "ST_CHECKPOINT_PATH": str(tmp_path / "data" / "checkpoints.db"),
+        "ST_ARTIFACTS_DIR": str(tmp_path / "artifacts"),
+        "ST_OPENHANDS_WORKSPACE": str(tmp_path / "data" / "software"),
+        "ST_PROVIDER_ORDER": "ollama",
+        "ST_LOG_LEVEL": "CRITICAL",
+        "ST_LOG_FORMAT": "json",
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("ST_HOST_ENABLED", raising=False)
+    return monkeypatch
+
+
+def run(capsys, main, argv):
+    code = main(argv)
+    out = capsys.readouterr().out
+    return code, (json.loads(out) if out.strip() else None)
+
+
+# -- disabled by default --------------------------------------------------
+
+def test_the_host_entry_lists_nothing_when_disabled(env, capsys):
+    code, payload = run(capsys, host_cli.main, ["tools"])
+    assert code == 0
+    assert payload["host_enabled"] is False
+    assert payload["registered"] == []
+    assert payload["tools"] == []
+    assert payload["phase0_tools"] == list(PHASE0_TOOLS)
+
+
+def test_the_disabled_host_entry_builds_no_provider(env, capsys, monkeypatch):
+    def refuse(**kwargs):
+        raise AssertionError("a disabled host must not construct a backend")
+
+    monkeypatch.setattr(wt, "default_backend", refuse)
+    code, payload = run(capsys, host_cli.main, ["tools"])
+    assert code == 0
+    assert payload["registered"] == []
+
+
+def test_the_host_entry_lists_the_five_tools_when_enabled(env, capsys, monkeypatch):
+    monkeypatch.setenv("ST_HOST_ENABLED", "1")
+    code, payload = run(capsys, host_cli.main, ["tools"])
+    assert code == 0
+    assert payload["registered"] == list(wt.TOOL_NAMES)
+    risks = {tool["name"]: tool["risk"] for tool in payload["tools"]}
+    assert risks == {
+        wt.LIST_WINDOWS: "low",
+        wt.READ_TREE: "low",
+        wt.SCREENSHOT: "low",
+        wt.ACT: "medium",
+        wt.LAUNCH: "high",
+    }
+    assert payload["phase0_tools"] == list(PHASE0_TOOLS)
+
+
+# -- the Phase 0 registry is untouched ------------------------------------
+
+def test_the_phase0_entry_point_lists_exactly_its_own_tools(env, capsys):
+    code, payload = run(capsys, phase0_cli.main, ["tools"])
+    assert code == 0
+    assert [tool["name"] for tool in payload] == list(PHASE0_TOOLS)
+
+
+def test_the_host_registry_is_the_phase0_registry_plus_five(env):
+    from sovereign_twin.config import Settings
+
+    settings = Settings.from_env()
+    with build_runtime(settings, start_mcp=False, build_gateway=False) as runtime:
+        before = runtime.registry.names()
+        registered = wt.register_windows_tools(runtime.registry, HostSettings(enabled=True),
+                                               runtime.artifacts)
+        after = runtime.registry.names()
+    assert before == list(PHASE0_TOOLS)
+    assert registered == list(wt.TOOL_NAMES)
+    assert after == sorted(before + list(wt.TOOL_NAMES))
+
+
+def test_the_disabled_host_leaves_the_registry_exactly_as_it_was(env):
+    from sovereign_twin.config import Settings
+
+    settings = Settings.from_env()
+    with build_runtime(settings, start_mcp=False, build_gateway=False) as runtime:
+        before = runtime.registry.names()
+        assert wt.register_windows_tools(runtime.registry, HostSettings(enabled=False),
+                                         runtime.artifacts) == []
+        assert runtime.registry.names() == before
+
+
+# -- one runtime, two doors -----------------------------------------------
+
+def test_both_entry_points_see_the_same_task(env, capsys):
+    from sovereign_twin.config import Settings
+
+    settings = Settings.from_env()
+    with build_runtime(settings, start_mcp=False, build_gateway=False) as runtime:
+        project = runtime.tasks.create_project("shared-project")
+        task = runtime.tasks.create(project_id=project["project_id"], goal="a shared goal")
+
+    code, payload = run(capsys, host_cli.main, ["status"])
+    assert code == 0
+    assert [t["task_id"] for t in payload["tasks"]] == [task.task_id]
+    assert payload["entry"] == "sovereign_twin.host"
+
+    code, payload = run(capsys, phase0_cli.main, ["status"])
+    assert code == 0
+    assert [t["task_id"] for t in payload["tasks"]] == [task.task_id]
+
+
+def test_the_enabled_flag_is_the_environment_variable(env, capsys, monkeypatch):
+    """--enabled must mean exactly what ST_HOST_ENABLED=1 means.
+
+    It exists because an environment variable name does not always survive being
+    typed on someone else's machine, and a mangled name looks like a host that
+    refused to start.
+    """
+    code, by_flag = run(capsys, host_cli.main, ["tools", "--enabled"])
+    assert code == 0
+    assert by_flag["host_enabled"] is True
+    assert by_flag["registered"] == list(wt.TOOL_NAMES)
+
+    monkeypatch.setenv("ST_HOST_ENABLED", "1")
+    code, by_variable = run(capsys, host_cli.main, ["tools"])
+    assert code == 0
+    assert by_variable["registered"] == by_flag["registered"]

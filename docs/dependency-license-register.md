@@ -26,6 +26,24 @@ accurately, because that changes the day this becomes a product.
 | `openhands-sdk` | >=1.73,<2 | MIT | requires Python >= 3.12 |
 | `openhands-tools` | >=1.73,<2 | MIT | standard tool implementations |
 
+## Windows Host Agent extra (Phase 1, T1)
+
+Added by T1. Windows-only packages carry `sys_platform == "win32"` markers in
+both manifests, so the Phase 0 Linux install path is unchanged. Licence values
+below were read from the package metadata on PyPI, with the source named.
+
+| Package | Version | Licence | Source of the licence value | Why |
+|---|---|---|---|---|
+| `pywinauto` | 0.6.9 | BSD-3-Clause | PyPI JSON classifier `License :: OSI Approved :: BSD License`; repo `LICENSE` | the desktop provider (D1) |
+| `Pillow` | 13.0.0 | MIT-CMU | PyPI JSON `license_expression: MIT-CMU`; repo `LICENSE` | screenshot processing |
+| `pywin32` | 312 | PSF-2.0 | PyPI JSON `license: PSF`; classifier `Python Software Foundation License` | job objects, session state, last-input time |
+| `comtypes` | 1.5.1 | MIT | PyPI JSON `license_expression: MIT`; repo `LICENSE.txt` | COM/UIA binding under pywinauto's uia backend |
+| `psutil` | 7.2.2 | BSD-3-Clause | PyPI JSON `license: BSD-3-Clause`; repo `LICENSE` | child supervision in the guard |
+
+None of the five is GPL or AGPL. `pywin32` and `comtypes` are pulled by
+pywinauto anyway; they are pinned explicitly so the native gate records the
+versions the containment design was written against.
+
 Transitive packages come with their own licences (mostly MIT/BSD/Apache-2.0);
 `pip install` resolves them. No GPL or AGPL package is a direct dependency.
 

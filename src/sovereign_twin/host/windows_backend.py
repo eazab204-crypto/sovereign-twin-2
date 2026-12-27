@@ -1,0 +1,741 @@
+"""The desktop provider seam (T3).
+
+One protocol, two implementations, and no Windows import at module import time:
+
+* ``WindowsBackend`` - the six-method contract every provider satisfies.
+* ``NullBackend`` - refuses everything. It is what runs off Windows, and what
+  runs when the host is disabled, so a missing provider is a refusal rather than
+  a crash.
+* ``PywinautoBackend`` - the real provider, over pywinauto's ``uia`` and
+  ``win32`` backends, imported lazily inside the methods.
+
+The seam exists so that nothing above it can reach a Windows API directly: every
+read, every action and every screenshot goes through these six methods, which is
+what lets the guard, the tools and the tests share one boundary.
+"""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from typing import Any, Protocol, Sequence, runtime_checkable
+
+from .errors import (
+    AccessDeniedByIntegrity,
+    ApplicationUnresponsive,
+    HostTimeout,
+    HostUnavailable,
+    StaleRef,
+)
+
+#: Caps applied to every tree read. They are limits on what one read may return,
+#: not tuning knobs: a tree larger than this is truncated and the caller is told.
+MAX_DEPTH = 8
+MAX_NODES = 400
+
+#: The actions the seam will carry. Anything else is refused before a provider
+#: sees it. The five tools (T6) are built from these, not beside them.
+#: Controls whose ``select`` takes the item to select. Everything else toggles.
+ITEM_SELECTING_CONTROLS = frozenset({"ComboBox", "ListBox", "ListItem", "TabItem",
+                                     "TreeItem", "DataItem", "MenuItem"})
+
+#: Controls that expose the Toggle pattern rather than SelectionItem. Asking a
+#: check box for SelectionItem raises NoPatternInterfaceError: the first native run
+#: of this action did exactly that.
+TOGGLE_CONTROLS = frozenset({"CheckBox", "RadioButton"})
+
+ACTIONS = ("invoke", "click", "type_text", "key", "set_value", "select", "focus",
+           "close_window", "read_text")
+
+#: How long a responsiveness probe waits for a window to answer.
+RESPONSIVE_PROBE_MS = 750
+
+
+@dataclass(frozen=True)
+class Rect:
+    left: int = 0
+    top: int = 0
+    right: int = 0
+    bottom: int = 0
+
+    @property
+    def width(self) -> int:
+        return max(0, self.right - self.left)
+
+    @property
+    def height(self) -> int:
+        return max(0, self.bottom - self.top)
+
+    def as_tuple(self) -> tuple[int, int, int, int]:
+        return (self.left, self.top, self.right, self.bottom)
+
+
+@dataclass(frozen=True)
+class WindowInfo:
+    handle: int
+    title: str
+    class_name: str
+    process_id: int
+    rect: Rect
+    visible: bool
+    backend: str
+
+
+@dataclass(frozen=True)
+class ElementIdentity:
+    """Everything that identifies one element, and nothing that can be cached.
+
+    ``runtime_id`` is None for the win32 backend, which has no such concept; the
+    other fields carry the identity there.
+    """
+
+    window_handle: int
+    control_type: str
+    automation_id: str
+    name: str
+    class_name: str
+    rect: Rect
+    runtime_id: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class ElementNode:
+    identity: ElementIdentity
+    depth: int
+    enabled: bool
+    children: tuple["ElementNode", ...] = ()
+
+
+@dataclass(frozen=True)
+class TreeRead:
+    window: WindowInfo
+    nodes: tuple[ElementNode, ...]
+    node_count: int
+    truncated: bool
+    max_depth: int
+    max_nodes: int
+
+
+@runtime_checkable
+class WindowsBackend(Protocol):
+    """The six methods every provider satisfies."""
+
+    def list_windows(self) -> tuple[WindowInfo, ...]: ...
+
+    def read_tree(self, window_handle: int) -> TreeRead: ...
+
+    def resolve(self, window_handle: int, identity: ElementIdentity) -> ElementIdentity: ...
+
+    def invoke(self, window_handle: int, identity: ElementIdentity, action: str, **kwargs: Any) -> dict[str, Any]: ...
+
+    def screenshot(self, window_handle: int) -> bytes: ...
+
+    def launch(self, executable: str, args: Sequence[str] = ()) -> WindowInfo: ...
+
+
+class NullBackend:
+    """Refuses every operation. The off-Windows and disabled-host provider."""
+
+    def __init__(self, reason: str = "no Windows desktop provider is available") -> None:
+        self.reason = reason
+
+    def _refuse(self) -> None:
+        raise HostUnavailable(self.reason)
+
+    def list_windows(self) -> tuple[WindowInfo, ...]:
+        self._refuse()
+
+    def read_tree(self, window_handle: int) -> TreeRead:
+        self._refuse()
+
+    def resolve(self, window_handle: int, identity: ElementIdentity) -> ElementIdentity:
+        self._refuse()
+
+    def invoke(self, window_handle: int, identity: ElementIdentity, action: str, **kwargs: Any) -> dict[str, Any]:
+        self._refuse()
+
+    def screenshot(self, window_handle: int) -> bytes:
+        self._refuse()
+
+    def launch(self, executable: str, args: Sequence[str] = ()) -> WindowInfo:
+        self._refuse()
+
+
+def send_message_timeout(window_handle: int, timeout_ms: int) -> tuple[bool | None, str]:
+    """Ask a window whether it is answering. Returns (answered, detail).
+
+    ``answered`` is True when Windows reported success, False when the window did
+    not answer in time, and None when this platform has no such API. The detail
+    string carries the API's own error code, because "the window is hung" and "the
+    call was refused" are different facts and the second one is not the window's
+    fault.
+    """
+    if not sys.platform.startswith("win"):
+        return None, "no Windows message API on this platform"
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+        user32.SendMessageTimeoutW.argtypes = [
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_ssize_t),
+        ]
+        SMTO_ABORTIFHUNG = 0x0002
+        WM_NULL = 0x0000
+        result = ctypes.c_ssize_t(0)
+        answered = user32.SendMessageTimeoutW(
+            wintypes.HWND(window_handle), WM_NULL, 0, 0, SMTO_ABORTIFHUNG,
+            int(timeout_ms), ctypes.byref(result),
+        )
+        if answered:
+            return True, f"answered within {timeout_ms} ms"
+        return False, f"no answer within {timeout_ms} ms (win32 error {ctypes.get_last_error()})"
+    except Exception as exc:  # pragma: no cover - defensive
+        return None, f"the probe could not run: {exc!r}"
+
+
+def _key_sequence(keys: Any) -> str:
+    """The provider's key sequence from what the tool schema sends.
+
+    The schema takes a list of key strings so a planner can say ``["^a"]`` or
+    ``["{ENTER}"]``; pywinauto takes one sequence such as ``"^a"``. Joining is the
+    whole translation, and an empty result is a refusal rather than a no-op.
+    """
+    if keys is None:
+        return ""
+    if isinstance(keys, str):
+        return keys
+    if isinstance(keys, (list, tuple)):
+        return "".join(str(part) for part in keys)
+    return str(keys)
+
+
+def _toggle(target: Any) -> None:
+    """Toggle a check box or radio button through the pattern it exposes."""
+    toggle = getattr(target, "toggle", None)
+    if callable(toggle):
+        toggle()
+        return
+    target.select()
+
+
+def _toggle_state(target: Any) -> Any:
+    getter = getattr(target, "get_toggle_state", None)
+    if not callable(getter):
+        return None
+    try:
+        return getter()
+    except Exception:
+        return None
+
+
+def _current_text(target: Any) -> str | None:
+    """What the control says it currently holds, by whichever accessor works."""
+    for name in ("get_value", "selected_text", "window_text"):
+        reader = getattr(target, name, None)
+        if not callable(reader):
+            continue
+        try:
+            value = reader()
+        except Exception:
+            continue
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else ""
+        return str(value)
+    return None
+
+
+def _select_item(target: Any, item: str) -> None:
+    """Select one item, and if the direct call does nothing, go through the list.
+
+    A collapsed combo box can accept ``select(item)`` and change nothing. The
+    second attempt expands it, selects the item wrapper itself, and collapses it
+    again; the caller then reads the control back and refuses if it is unchanged.
+    """
+    target.select(item)
+    if _current_text(target) == item:
+        return
+    expand = getattr(target, "expand", None)
+    items = getattr(target, "items", None)
+    collapse = getattr(target, "collapse", None)
+    if not callable(expand) or not callable(items):
+        return
+    try:
+        expand()
+    except Exception:
+        return
+    try:
+        for candidate in items():
+            label = None
+            for reader in ("window_text", "name"):
+                value = getattr(candidate, reader, None)
+                if callable(value):
+                    try:
+                        label = value()
+                    except Exception:
+                        label = None
+                    if label:
+                        break
+            if label is None:
+                info = getattr(candidate, "element_info", None)
+                label = getattr(info, "name", None)
+            if str(label) == item:
+                candidate.select()
+                break
+    finally:
+        if callable(collapse):
+            try:
+                collapse()
+            except Exception:
+                pass
+
+
+def select_match(candidates: Sequence[ElementIdentity], wanted: ElementIdentity,
+                 window_handle: int) -> ElementIdentity:
+    """Pick the one element a reference names, or refuse.
+
+    Zero matches and more than one match are both refusals: an action is never
+    sent to an element chosen by a guess.
+    """
+    matches = [c for c in candidates if PywinautoBackend._matches(c, wanted)]
+    if not matches:
+        raise StaleRef("the element is no longer present", handle=int(window_handle))
+    if len(matches) > 1:
+        raise StaleRef(
+            "the reference is ambiguous: more than one element matches",
+            handle=int(window_handle), matches=len(matches),
+        )
+    return matches[0]
+
+
+class PywinautoBackend:
+    """The real provider, over pywinauto.
+
+    pywinauto and pywin32 are imported inside the methods, never at module
+    scope: the Linux suite imports this module and must stay importable.
+    """
+
+    def __init__(self, *, backend: str = "uia", max_depth: int = MAX_DEPTH,
+                 max_nodes: int = MAX_NODES) -> None:
+        if backend not in {"uia", "win32"}:
+            raise ValueError(f"unknown pywinauto backend {backend!r}")
+        self.backend = backend
+        self.max_depth = max_depth
+        self.max_nodes = max_nodes
+        self._dpi_declared = False
+
+    # -- availability -----------------------------------------------------
+
+    @staticmethod
+    def available() -> bool:
+        if not sys.platform.startswith("win"):
+            return False
+        try:
+            import pywinauto  # noqa: F401
+        except Exception:
+            return False
+        return True
+
+    def _require(self) -> None:
+        if not self.available():
+            raise HostUnavailable(
+                "pywinauto is not importable on this platform; the host needs Windows"
+            )
+
+    def _declare_dpi_awareness(self) -> None:
+        """Declare DPI awareness once, so rectangles are physical pixels.
+
+        Failure is not fatal: the read still works, and the caller records the
+        coordinates it got.
+        """
+        if self._dpi_declared:
+            return
+        self._dpi_declared = True
+        try:
+            import ctypes
+
+            # PROCESS_PER_MONITOR_DPI_AWARE = 2, and the newer per-monitor-v2
+            # context where the build supports it.
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except Exception:
+                ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+    # -- helpers ----------------------------------------------------------
+
+    @staticmethod
+    def _rect(rectangle: Any) -> Rect:
+        try:
+            return Rect(int(rectangle.left), int(rectangle.top),
+                        int(rectangle.right), int(rectangle.bottom))
+        except Exception:
+            return Rect()
+
+    def _identity(self, wrapper: Any, window_handle: int) -> ElementIdentity:
+        info = getattr(wrapper, "element_info", None)
+        runtime_id = None
+        if info is not None:
+            try:
+                raw = info.runtime_id
+                runtime_id = tuple(str(part) for part in raw) if raw else None
+            except Exception:
+                runtime_id = None
+        return ElementIdentity(
+            window_handle=int(window_handle),
+            control_type=str(getattr(info, "control_type", "") or ""),
+            automation_id=str(getattr(info, "automation_id", "") or ""),
+            name=str(getattr(info, "name", "") or ""),
+            class_name=str(getattr(info, "class_name", "") or ""),
+            rect=self._rect(getattr(info, "rectangle", None)),
+            runtime_id=runtime_id,
+        )
+
+    def _window_info(self, wrapper: Any) -> WindowInfo:
+        info = getattr(wrapper, "element_info", None)
+        return WindowInfo(
+            handle=int(getattr(info, "handle", 0) or 0),
+            title=str(getattr(info, "name", "") or ""),
+            class_name=str(getattr(info, "class_name", "") or ""),
+            process_id=int(getattr(info, "process_id", 0) or 0),
+            rect=self._rect(getattr(info, "rectangle", None)),
+            visible=bool(getattr(wrapper, "is_visible", lambda: False)()),
+            backend=self.backend,
+        )
+
+    def _normalize(self, exc: BaseException, *, action: str) -> Exception:
+        """Map a provider exception onto the host taxonomy."""
+        name = type(exc).__name__
+        if isinstance(exc, (HostUnavailable, StaleRef, HostTimeout, AccessDeniedByIntegrity)):
+            return exc
+        if "ElementNotFound" in name or "ElementNotEnabled" in name or "NoSuchElement" in name:
+            return StaleRef(f"{action}: the element is gone", action=action, cause=name)
+        if "ElementNotVisible" in name or "WindowNotVisible" in name:
+            return StaleRef(f"{action}: the element is not visible", action=action, cause=name)
+        if "Timeout" in name:
+            return HostTimeout(f"{action}: timed out", action=action, cause=name)
+        if "AccessDenied" in str(exc) or "E_ACCESSDENIED" in str(exc):
+            return AccessDeniedByIntegrity(f"{action}: access denied by the operating system",
+                                           action=action, cause=name)
+        if "InvalidWindowHandle" in name or "InvalidHandle" in name:
+            return StaleRef(f"{action}: the window handle is no longer valid",
+                            action=action, cause=name)
+        return HostUnavailable(f"{action}: provider failure ({name}: {exc})",
+                               action=action, cause=name)
+
+    def _connect(self, window_handle: int) -> Any:
+        from pywinauto import Application
+
+        app = Application(backend=self.backend).connect(handle=int(window_handle))
+        return app.window(handle=int(window_handle))
+
+    def _probe_responsive(self, window_handle: int) -> None:
+        """Refuse to work against a window that does not answer.
+
+        The probe asks Windows, not pywinauto. ``SendMessageTimeout`` returns
+        non-zero when the window answered in time and zero when it did not; the
+        *message result* is deliberately not consulted, because ``WM_NULL`` is
+        defined to return 0 and a healthy window would therefore look exactly
+        like a hung one. That mistake made every window look unresponsive on the
+        first native run, which is why this function is shaped this way and why a
+        healthy window is now a test.
+        """
+        answered, detail = send_message_timeout(int(window_handle), RESPONSIVE_PROBE_MS)
+        if answered is None:
+            # No Windows API here at all: the probe is a safety net, and its
+            # absence proves nothing about the window.
+            return
+        if not answered:
+            raise ApplicationUnresponsive(
+                "the window did not answer the responsiveness probe",
+                handle=int(window_handle), detail=detail,
+            )
+
+    # -- the six methods --------------------------------------------------
+
+    def list_windows(self) -> tuple[WindowInfo, ...]:
+        self._require()
+        self._declare_dpi_awareness()
+        try:
+            return self._enumerate_top_level()
+        except Exception as exc:
+            raise self._normalize(exc, action="list_windows") from exc
+
+    def _enumerate_top_level(self) -> tuple[WindowInfo, ...]:
+        """Every visible top-level window, from Win32 rather than from UIA.
+
+        ``EnumWindows`` walks the real top-level window list, which includes an
+        owned dialog. A UIA desktop walk does not: in the accessibility tree an
+        owned window is nested under its owner, so a dialog that is plainly a
+        window on screen is missing from the desktop's child list. The eighth
+        native run is what showed the difference.
+        """
+        import win32gui
+        import win32process
+
+        found: list[WindowInfo] = []
+        seen: set[int] = set()
+
+        def callback(handle: int, _param: object) -> bool:
+            if handle in seen or not win32gui.IsWindowVisible(handle):
+                return True
+            seen.add(handle)
+            try:
+                left, top, right, bottom = win32gui.GetWindowRect(handle)
+                _, pid = win32process.GetWindowThreadProcessId(handle)
+                found.append(WindowInfo(
+                    handle=int(handle),
+                    title=win32gui.GetWindowText(handle),
+                    class_name=win32gui.GetClassName(handle),
+                    process_id=int(pid or 0),
+                    rect=Rect(int(left), int(top), int(right), int(bottom)),
+                    visible=True,
+                    backend=self.backend,
+                ))
+            except Exception:
+                pass
+            return True
+
+        win32gui.EnumWindows(callback, None)
+        return tuple(found)
+
+    def read_tree(self, window_handle: int) -> TreeRead:
+        self._require()
+        self._declare_dpi_awareness()
+        self._probe_responsive(window_handle)
+        try:
+            wrapper = self._connect(window_handle)
+            window = self._window_info(wrapper)
+            state = {"count": 0, "truncated": False}
+
+            def walk(node: Any, depth: int) -> ElementNode | None:
+                if depth > self.max_depth or state["count"] >= self.max_nodes:
+                    state["truncated"] = True
+                    return None
+                state["count"] += 1
+                children: list[ElementNode] = []
+                if depth < self.max_depth:
+                    try:
+                        descendants = node.children()
+                    except Exception:
+                        descendants = []
+                    for child in descendants:
+                        built = walk(child, depth + 1)
+                        if built is not None:
+                            children.append(built)
+                return ElementNode(
+                    identity=self._identity(node, window_handle),
+                    depth=depth,
+                    enabled=bool(getattr(node, "is_enabled", lambda: True)()),
+                    children=tuple(children),
+                )
+
+            nodes: list[ElementNode] = []
+            for child in wrapper.children():
+                built = walk(child, 1)
+                if built is not None:
+                    nodes.append(built)
+            return TreeRead(
+                window=window, nodes=tuple(nodes), node_count=state["count"],
+                truncated=state["truncated"], max_depth=self.max_depth,
+                max_nodes=self.max_nodes,
+            )
+        except Exception as exc:
+            raise self._normalize(exc, action="read_tree") from exc
+
+    def resolve(self, window_handle: int, identity: ElementIdentity) -> ElementIdentity:
+        self._require()
+        try:
+            wrapper = self._connect(window_handle)
+            _, candidates = self._candidates(wrapper, window_handle, identity)
+            return select_match(candidates, identity, window_handle)
+        except StaleRef:
+            raise
+        except Exception as exc:
+            raise self._normalize(exc, action="resolve") from exc
+
+    def _candidates(self, wrapper: Any, window_handle: int,
+                    wanted: ElementIdentity) -> tuple[list[Any], list[ElementIdentity]]:
+        """Every descendant, filtered here rather than by the provider.
+
+        The previous version asked pywinauto to filter, with keyword arguments
+        (``auto_id``, ``title``) that this version's ``build_condition`` does not
+        accept. Chasing the right keyword for each pywinauto release would couple
+        the host to versions it cannot pin, so the filter is done in Python
+        against the identity fields, which are ours. It is slower and it is
+        version-independent; the walk stops as soon as a second match is found,
+        because a second match is a refusal anyway.
+        """
+        wrappers: list[Any] = []
+        candidates: list[ElementIdentity] = []
+        for child in wrapper.descendants():
+            current = self._identity(child, window_handle)
+            if not self._matches(current, wanted):
+                continue
+            wrappers.append(child)
+            candidates.append(current)
+            if len(candidates) > 1:
+                break
+        return wrappers, candidates
+
+    @staticmethod
+    def _matches(current: ElementIdentity, wanted: ElementIdentity) -> bool:
+        """Identity comparison: every field that can change must still agree."""
+        if wanted.runtime_id and current.runtime_id and current.runtime_id != wanted.runtime_id:
+            return False
+        if wanted.control_type and current.control_type != wanted.control_type:
+            return False
+        if wanted.automation_id and current.automation_id != wanted.automation_id:
+            return False
+        if wanted.name and current.name != wanted.name:
+            return False
+        if wanted.class_name and current.class_name != wanted.class_name:
+            return False
+        if wanted.rect != Rect() and current.rect != wanted.rect:
+            return False
+        return True
+
+    def invoke(self, window_handle: int, identity: ElementIdentity, action: str, **kwargs: Any) -> dict[str, Any]:
+        self._require()
+        if action not in ACTIONS:
+            raise HostUnavailable(f"unknown action {action!r}", action=action)
+        self._probe_responsive(window_handle)
+        try:
+            if action == "close_window":
+                # Closing is a window operation. Resolving an element first asked
+                # the provider for a control that the close is about to destroy,
+                # which failed as a stale reference before the close was sent.
+                self._connect(window_handle).close()
+                return {"action": action, "performed": True}
+            wrapper = self._connect(window_handle)
+            wrappers, candidates = self._candidates(wrapper, window_handle, identity)
+            chosen = select_match(candidates, identity, window_handle)
+            target = wrappers[candidates.index(chosen)]
+            if action == "click":
+                target.click_input()
+                return {"action": action, "performed": True}
+            if action == "type_text":
+                target.type_keys(str(kwargs.get("text", "")), with_spaces=True)
+                return {"action": action, "performed": True}
+            if action == "key":
+                # ``keys`` arrives as a list from the tool schema and as one
+                # sequence at the provider. Stringifying the list sent the literal
+                # text "['^a']" to the application, which is a false receipt: the
+                # action reported success and typed nonsense. The tenth-round
+                # defect class, caught before it reached a native run.
+                sequence = _key_sequence(kwargs.get("keys"))
+                if not sequence:
+                    raise HostUnavailable("keypress needs at least one key", action=action)
+                target.type_keys(sequence, with_spaces=True)
+                return {"action": action, "performed": True, "keys": sequence}
+            if action == "invoke":
+                target.invoke()
+                return {"action": action, "performed": True}
+            if action == "set_value":
+                value = str(kwargs.get("text", ""))
+                try:
+                    target.set_edit_text(value)
+                except Exception:
+                    target.type_keys(value, with_spaces=True)
+                return {"action": action, "performed": True, "value": value}
+            if action == "select":
+                # The pattern is chosen by control type, and the result is read
+                # back. A select that returns without changing the control is a
+                # false receipt, which is exactly what the first native run of this
+                # action produced: dispatched, no error, nothing selected.
+                item = kwargs.get("text")
+                item = str(item) if item not in (None, "") else None
+                if identity.control_type in TOGGLE_CONTROLS:
+                    _toggle(target)
+                    return {"action": action, "performed": True, "item": None,
+                            "verified": _toggle_state(target)}
+                before = _current_text(target)
+                if item is None:
+                    target.select()
+                else:
+                    _select_item(target, item)
+                after = _current_text(target)
+                if item is not None and after != item:
+                    raise HostUnavailable(
+                        "select returned without changing the control",
+                        control=identity.name, wanted=item, actual=after, before=before,
+                    )
+                return {"action": action, "performed": True, "item": item,
+                        "verified": after}
+            if action == "focus":
+                target.set_focus()
+                return {"action": action, "performed": True}
+            if action == "read_text":
+                # The same order the select verification uses: a combo box has no
+                # get_value() on a dropdown list and its window_text() is the label
+                # beside it, so selected_text() is what actually holds the selection.
+                # Reading only get_value/window_text made a working selection look
+                # like a failed one on the CI runner.
+                return {"action": action, "value": str(_current_text(target) or "")}
+            raise HostUnavailable(f"unknown action {action!r}", action=action)
+        except (StaleRef, HostUnavailable):
+            raise
+        except Exception as exc:
+            raise self._normalize(exc, action=action) from exc
+
+    def screenshot(self, window_handle: int) -> bytes:
+        self._require()
+        try:
+            wrapper = self._connect(window_handle)
+            image = wrapper.capture_as_image()
+            import io
+
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            return buffer.getvalue()
+        except Exception as exc:
+            raise self._normalize(exc, action="screenshot") from exc
+
+    def launch(self, executable: str, args: Sequence[str] = (),
+               timeout_s: float = 20.0) -> WindowInfo:
+        """Start a process and return the window it opens.
+
+        Not pywinauto's ``Application.start``: that waits for input idle on the
+        child, and a child that is not a GUI process yet — ``python.exe`` running a
+        module that creates its window afterwards — is refused with
+        ``WaitForInputIdle: the specified process is not a GUI process`` (error
+        1471). The tool's contract is "the window appeared", not "the process
+        reached idle", so this starts the process and waits for a window owned by
+        its pid, which is the thing the caller actually needs.
+        """
+        self._require()
+        import subprocess
+        import time
+
+        command = [str(executable), *[str(arg) for arg in args]]
+        try:
+            process = subprocess.Popen(command, close_fds=True)
+        except OSError as exc:
+            raise self._normalize(exc, action="launch") from exc
+
+        deadline = time.monotonic() + max(0.1, float(timeout_s))
+        while time.monotonic() < deadline:
+            for window in self.list_windows():
+                if window.process_id == process.pid:
+                    return window
+            if process.poll() is not None:
+                raise HostUnavailable(
+                    "the process exited before opening a window",
+                    executable=str(executable), exit_code=process.returncode,
+                )
+            time.sleep(0.2)
+        raise HostTimeout(
+            f"the process started but no window owned by pid {process.pid} appeared "
+            f"within {timeout_s:.0f} s",
+            executable=str(executable), pid=process.pid,
+        )
+
+
+def default_backend(**kwargs: Any) -> WindowsBackend:
+    """The provider to use: pywinauto where it can run, a refusal everywhere else."""
+    if PywinautoBackend.available():
+        return PywinautoBackend(**kwargs)
+    return NullBackend("no Windows desktop provider is available on this platform")

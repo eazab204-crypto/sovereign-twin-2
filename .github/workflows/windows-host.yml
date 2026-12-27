@@ -1,0 +1,86 @@
+name: Phase 1 Windows Host Agent
+
+# The host's own Windows job, separate from Phase 0's.
+#
+# Two reasons it is separate rather than a step in windows.yml: Phase 0's job is
+# protected by A17 and its green state is evidence in its own right, and the
+# native suite needs an interactive desktop, which is a different claim from
+# "the Phase 0 suite passes on Windows".
+#
+# What a green run here establishes: E2 for the host unit and adapter tests on
+# Windows Server 2022, and the native suite's own result on that runner. What it
+# cannot establish, whatever it says: Windows 10 behaviour, the owner's DPI and
+# applications, or the activity detector. Those are E3 and only his machine
+# produces them.
+
+on:
+  push:
+    branches: ["phase-0-reuse-first"]
+  workflow_dispatch:
+
+jobs:
+  host-agent:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      ST_HOST_ENABLED: "1"
+      ST_HOST_NATIVE: "1"
+      ST_HOST_BACKEND: "pywinauto"
+      ST_HOST_LAUNCH_ALLOWLIST: "notepad.exe"
+      ST_LOG_LEVEL: "WARNING"
+      ST_PROVIDER_ORDER: "localtest"
+      ST_LOCALTEST_ENABLED: "true"
+      ST_BROWSER_HEADLESS: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies, including the five approved host pins
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e ".[host]"
+          python -c "import pywinauto, win32api, comtypes, psutil; print('host pins import')"
+
+      # The whole test tree runs in this job, and two Phase 0 tests drive a real
+      # browser. Without the browser binary they fail with "Executable doesn't
+      # exist", which is an environment failure rather than a code failure: the
+      # first two runs of this job failed exactly that way.
+      - name: Install Chromium for Playwright
+        run: python -m playwright install chromium
+
+      - name: Host unit and adapter tests on Windows
+        run: python -m pytest tests -q -m "not windows"
+
+      - name: The five tools register on Windows
+        run: |
+          python -m sovereign_twin.host tools > host-tools.json
+          python -c "import json;d=json.load(open('host-tools.json'));assert len(d['registered'])==5, d;print(d['registered'])"
+
+      # --run-native is passed explicitly as well as ST_HOST_NATIVE=1, so the step
+      # says what it is doing rather than depending on an environment variable that
+      # has failed to survive a terminal twice on the owner's machine. The four
+      # keyboard scenarios are excluded by their own gate: a hosted runner has no
+      # person at the keyboard, and enabling them would fail rather than skip.
+      - name: Native suite (real UIA, real input, real kills)
+        run: python -m pytest tests/test_host_native.py -q -m windows --run-native -rA --junitxml=native.xml
+
+      - name: Host capability (a skipped native suite is a failure, not a pass)
+        if: always()
+        run: |
+          python -m sovereign_twin.host.acceptance --junit native.xml --out host-acceptance.json --commit "${{ github.sha }}"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-windows-host
+          path: |
+            host-tools.json
+            native.xml
+            host-acceptance.json
+          if-no-files-found: warn

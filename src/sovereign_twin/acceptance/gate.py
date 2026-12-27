@@ -13,6 +13,12 @@ every required capability is PASS in at least one job's evidence, and no job
 reported FAIL for it. Optional capabilities never block; they are still
 reported, because "not verified" and "verified absent" are different facts.
 
+Optional is not the same as unenforced. A capability the release actually targets
+is required for that release, through ``targeted``: a Windows release that enables
+the Windows Host Agent must not be accepted without host evidence, and a release
+that does not target it must not be blocked by its absence. That is the difference
+between "we did not verify it here" and "we shipped without it".
+
 This module is deliberately free of I/O so it can be unit-tested directly and
 so the same rules apply in CI and on a laptop.
 """
@@ -61,6 +67,10 @@ SPECS: dict[str, CapabilitySpec] = {
         CapabilitySpec("audit_and_receipts", True, CORE, "ledger and receipts verify"),
         CapabilitySpec("end_to_end", True, CORE, "the unified scenario finishes and verifies"),
         CapabilitySpec("windows_compatibility", True, PLATFORM, "the suite and scenario run on Windows"),
+        # Phase 1 host capability. Optional until the native suite is stable, as
+        # the Phase 1 plan requires; the host job's own step already refuses a run
+        # where the native tests did not execute.
+        CapabilitySpec("windows_host_agent", False, PLATFORM, "the host tools run against a real Windows desktop"),
         CapabilitySpec("openhands", True, INTEGRATED, "OpenHands executes a bounded task"),
         CapabilitySpec("ollama_inference", True, INTEGRATED, "Ollama completes an inference request"),
         CapabilitySpec("cloud_provider", False, OPTIONAL, "a free-tier cloud model answers"),
@@ -69,6 +79,36 @@ SPECS: dict[str, CapabilitySpec] = {
 }
 
 REQUIRED = tuple(name for name, spec in SPECS.items() if spec.required)
+
+#: The Phase 1 host capability. Optional by default, required once a release
+#: targets it, which is the policy the Phase 1 closure brief asks for.
+HOST_CAPABILITY = "windows_host_agent"
+
+
+def targeted_capabilities(*, host_agent_enabled: bool = False) -> tuple[str, ...]:
+    """The optional capabilities this release targets, and so must prove.
+
+    A release that enables the Windows Host Agent targets it. A release that does
+    not enable it targets nothing extra, and stays unblocked by its absence.
+    """
+    return (HOST_CAPABILITY,) if host_agent_enabled else ()
+
+
+def _is_evidence(entry: dict) -> bool:
+    """Whether a PASS is backed by tests that actually ran.
+
+    The host report carries counts, and a PASS with zero executed tests, or with
+    failures in the counts behind it, is not evidence. Reports without counts are
+    judged on their status alone, which is how every other capability is judged.
+    """
+    if entry.get("status") != Status.PASS.value:
+        return False
+    counts = entry.get("counts")
+    if not counts:
+        return True
+    return (int(counts.get("executed") or 0) > 0
+            and int(counts.get("failures") or 0) == 0
+            and int(counts.get("errors") or 0) == 0)
 
 
 @dataclass
@@ -215,14 +255,22 @@ def evaluate_observations(obs: dict) -> list[Capability]:
     return caps
 
 
-def aggregate(reports: dict[str, dict], *, required: list[str] | None = None) -> dict:
+def aggregate(reports: dict[str, dict], *, required: list[str] | None = None,
+              targeted: tuple[str, ...] | list[str] = ()) -> dict:
     """Combine per-job evidence into one decision.
 
     A required capability is PASS only if some job reports PASS for it. A FAIL
     anywhere is kept: a real failure is never overridden by another job's
     success.
+
+    ``targeted`` names the optional capabilities this release enables. They are
+    required here, for this decision only, and a name the gate does not know is
+    ignored rather than guessed at.
     """
     required = list(required or REQUIRED)
+    for name in targeted:
+        if name in SPECS and name not in required:
+            required.append(name)
     per_capability: dict[str, dict] = {}
     for name in SPECS:
         entries = []
@@ -245,11 +293,12 @@ def aggregate(reports: dict[str, dict], *, required: list[str] | None = None) ->
                 chosen = dict(max(entries, key=lambda e: _RANK[Status(e["status"])]))
         per_capability[name] = chosen
 
-    missing = [name for name in required if per_capability[name]["status"] != Status.PASS.value]
+    missing = [name for name in required if not _is_evidence(per_capability[name])]
     accepted = not missing
     return {
         "accepted": accepted,
         "required": required,
+        "targeted": list(targeted),
         "missing": missing,
         "jobs": sorted(reports),
         "capabilities": per_capability,

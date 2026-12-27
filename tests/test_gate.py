@@ -140,6 +140,113 @@ def test_openhands_requires_a_created_artifact_not_just_an_installed_package():
     assert _statuses(ran)["openhands"] is Status.PASS
 
 
+# -- the host capability is required when a release targets it, and only then
+
+def _host_report(status: str, *, executed: int, failures: int = 0, errors: int = 0,
+                 skipped: int = 0) -> dict:
+    return {"capabilities": [{
+        "name": "windows_host_agent",
+        "status": status,
+        "detail": f"{executed} native tests executed and passed, {skipped} skipped",
+        "job": "host",
+        "required": True,
+        "group": "platform",
+        "counts": {"tests": executed + skipped, "executed": executed, "failures": failures,
+                   "errors": errors, "skipped": skipped},
+    }]}
+
+
+def _core_reports() -> dict:
+    """A release whose Phase 0 capabilities all pass, and no host evidence at all."""
+    jobs = {
+        "unified": evaluate_observations(_obs(job="unified")),
+        "windows": evaluate_observations(_obs(job="windows", platform="Windows-2022Server")),
+        "openhands": evaluate_observations(_obs(
+            job="openhands", openhands={"skipped": False, "executed": True,
+                                        "created_files": ["NOTES.md"]})),
+        "ollama": evaluate_observations(_obs(
+            job="ollama", ollama={"reachable": True, "model_present": True, "inference_ok": True})),
+    }
+    return {job: {"capabilities": [c.to_dict() for c in caps]} for job, caps in jobs.items()}
+
+
+def test_a_release_that_does_not_target_the_host_is_not_blocked_by_its_absence():
+    result = aggregate(_core_reports())
+    assert result["accepted"] is True, result["missing"]
+    assert "windows_host_agent" not in result["required"]
+    assert result["capabilities"]["windows_host_agent"]["status"] == Status.INCOMPLETE.value
+
+
+def test_a_windows_release_that_enables_the_host_requires_host_evidence():
+    result = aggregate(_core_reports(), targeted=("windows_host_agent",))
+    assert result["accepted"] is False
+    assert result["missing"] == ["windows_host_agent"]
+    assert result["targeted"] == ["windows_host_agent"]
+    assert exit_code(result) == 3
+
+
+def test_a_host_failure_blocks_a_release_that_enables_the_host():
+    reports = {**_core_reports(),
+               "host": _host_report("FAIL", executed=25, failures=4, skipped=4)}
+    result = aggregate(reports, targeted=("windows_host_agent",))
+    assert result["accepted"] is False
+    assert result["missing"] == ["windows_host_agent"]
+
+
+def test_a_host_pass_with_nothing_executed_is_not_evidence():
+    reports = {**_core_reports(), "host": _host_report("PASS", executed=0, skipped=33)}
+    result = aggregate(reports, targeted=("windows_host_agent",))
+    assert result["accepted"] is False, "a PASS with no executed test was accepted"
+    assert result["missing"] == ["windows_host_agent"]
+
+
+def test_a_host_pass_with_failures_in_its_counts_is_not_evidence():
+    reports = {**_core_reports(),
+               "host": _host_report("PASS", executed=29, failures=1, skipped=4)}
+    result = aggregate(reports, targeted=("windows_host_agent",))
+    assert result["accepted"] is False
+    assert result["missing"] == ["windows_host_agent"]
+
+
+def test_a_real_host_pass_satisfies_a_release_that_enables_the_host():
+    reports = {**_core_reports(), "host": _host_report("PASS", executed=29, skipped=4)}
+    result = aggregate(reports, targeted=("windows_host_agent",))
+    assert result["accepted"] is True, result["missing"]
+    assert result["capabilities"]["windows_host_agent"]["status"] == Status.PASS.value
+
+
+def test_targeting_an_unknown_capability_is_ignored_rather_than_invented():
+    result = aggregate(_core_reports(), targeted=("no_such_capability",))
+    assert result["accepted"] is True, result["missing"]
+    assert "no_such_capability" not in result["required"]
+
+
+def test_targeted_capabilities_follows_whether_the_host_is_enabled():
+    from sovereign_twin.acceptance.gate import targeted_capabilities
+
+    assert targeted_capabilities(host_agent_enabled=True) == ("windows_host_agent",)
+    assert targeted_capabilities() == ()
+
+
+def test_the_cli_can_target_the_host_and_then_refuses_a_release_without_it(tmp_path, capsys):
+    from sovereign_twin.cli import main
+
+    path = tmp_path / "unified.json"
+    path.write_text(json.dumps(_core_reports()["unified"]), encoding="utf-8")
+    code = main(["gate", "--report", f"unified={path}",
+                 "--require", "single_runtime", "--target", "windows_host_agent"])
+    assert code == 3
+    assert "windows_host_agent" in capsys.readouterr().out
+
+
+def test_the_cli_without_the_target_does_not_block_on_the_host(tmp_path):
+    from sovereign_twin.cli import main
+
+    path = tmp_path / "unified.json"
+    path.write_text(json.dumps(_core_reports()["unified"]), encoding="utf-8")
+    assert main(["gate", "--report", f"unified={path}", "--require", "single_runtime"]) == 0
+
+
 def test_every_required_capability_has_a_spec():
     for name in REQUIRED:
         assert name in SPECS

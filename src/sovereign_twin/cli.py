@@ -92,7 +92,8 @@ def cmd_gate(args) -> int:
         _print({"error": "no reports supplied"})
         return 3
     required = [r.strip() for r in (args.require or "").split(",") if r.strip()] or None
-    result = aggregate(reports, required=required)
+    targeted = tuple(t.strip() for t in (getattr(args, "target", "") or "").split(",") if t.strip())
+    result = aggregate(reports, required=required, targeted=targeted)
     _print(result)
     return exit_code(result)
 
@@ -286,6 +287,9 @@ def build_parser() -> argparse.ArgumentParser:
     gate = sub.add_parser("gate", help="aggregate acceptance evidence into a release decision")
     gate.add_argument("--report", action="append", default=[], help="name=path to an acceptance JSON")
     gate.add_argument("--require", default="", help="comma-separated capability names that must PASS")
+    gate.add_argument("--target", default="",
+                      help="comma-separated optional capabilities this release enables, "
+                           "which become required for this decision (for example windows_host_agent)")
     gate.set_defaults(func=cmd_gate)
 
     recover = sub.add_parser("recover", help="scan for, or resolve, uncertain operations")
