@@ -38,6 +38,20 @@ this project that was produced by the host's own suite rather than by a harness.
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
 
+**The Windows CI native step is green: 29 passed, 4 skipped, 0 failed in 22.15 s,
+and the capability report says `PASS` with "29 native tests executed and passed, 4
+skipped"** (`80ce487`, run
+https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52032765568). Every
+action this round set out to close has now been performed through the registered tool
+against real Win32 controls on a real Windows desktop: `keypress`, `set_value`,
+`select` on a combo box and as a toggle, `focus`, `close_window`, and `launch`
+including its refusal. The four skips are the keyboard and elevated scenarios, which
+need a person.
+
+That is **E2**, not E3: it is Windows Server 2022 on a hosted runner, not the owner's
+Windows 10 machine. What remains unproven is what only his machine can show — the
+four keyboard scenarios, and the same 29 tests on Windows 10.
+
 **The first Windows CI run of the rewritten application was 28 passed, 1 failed,
 4 skipped, and the failure was the verifier rather than the action.**
 `test_select_picks_the_named_item_in_a_combo_box` reported
