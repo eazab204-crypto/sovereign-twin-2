@@ -222,12 +222,11 @@ has no path to it, and the integrity boundary is supposed to refuse an elevated
 target — but the refusal is E1 only.
 
 The eleven native runs happened in whatever session the owner's terminal was in,
-and that was not recorded either. It is recorded now, and the answer is not the one
-the design wants: **his machine has UAC disabled machine-wide** (`EnableLUA = 0`,
-`ConsentPromptBehaviorAdmin = 0`), so every process runs at High integrity and
-PowerShell cannot be started non-elevated. There is no medium-integrity session on
-that machine without enabling UAC and rebooting, which nobody is asking him to do
-tonight.
+and that was not recorded either. When it was finally recorded, the answer was not
+the one the design wants: **the machine shipped with UAC disabled machine-wide**
+(`EnableLUA = 0`, `ConsentPromptBehaviorAdmin = 0`), so every process ran at High
+integrity and PowerShell could not be started non-elevated. There was no
+medium-integrity session on that machine without enabling UAC and rebooting.
 
 **What this round added:** `host/integrity.py` reads the target's mandatory
 integrity level out of its token, and `host.windows_act` refuses a target above the

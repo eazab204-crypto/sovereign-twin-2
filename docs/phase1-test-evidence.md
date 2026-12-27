@@ -28,7 +28,7 @@ Evidence classes, as the contract defines them:
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
 | T9 — native suite | **E3, green, in the supported posture** (owner's machine, `b2eb30b`) | 29 passed, 4 skipped, 1 warning in 44.50 s from a medium-integrity window after UAC was enabled, with `keypress`, `set_value`, `select` (combo and toggle), `focus`, `close_window` and `launch` with its refusal among the 29. The earlier 41.60 s run from an elevated host is superseded, not counted | nothing in the automated suite; the owner scenarios are recorded separately and now pass against tests that can fail, and the elevated-session path is the separate manual test |
 | T5-A — final acceptance | **closed at `47b341c` on the suite as it stood** (22 of 22), then reopened by a larger suite; at `b2eb30b` the 29 automated ones pass at E3 in the supported posture, the elevated refusal passed for the first time, and all four owner scenarios pass at `4f37150` against tests that can fail | at `47b341c` every scenario then in the suite passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | the four owner scenarios on the current suite, and nothing about elevation |
-| T10 — CI and acceptance wiring | **green since the setup fix, and green at the tip this file ships with** | the separate `windows-2022` host job: the unit step green (457 passed, 3 skipped, 33 deselected at this tip; the count moves as tests are added), 29 passed and 4 skipped in the native step in 23.66 s, capability `PASS` with "29 native tests executed and passed, 4 skipped", and the report records the runner's own integrity: `high`, so it cannot establish the boundary either; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
+| T10 — CI and acceptance wiring | **green since the setup fix, and green on the merged `main` at `cf13e6f`** | the separate `windows-2022` host job: the unit step green (476 passed, 3 skipped, 33 deselected at that commit; the count moves as tests are added), 29 passed and 4 skipped in the native step in 22.29 s, capability `PASS` with "29 native tests executed and passed, 4 skipped", and the report records the runner's own integrity: `high`, so it cannot establish the boundary either; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
 
 **E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
 2026, commit `92991f6`: **370 passed, 2 skipped, 18 deselected, 0 failed**. That
@@ -151,6 +151,15 @@ found only because the numbers looked too good:
 The real-input test gained the same baseline and now reports which kinds of input it
 saw. All three were fixed at `4825748` and re-run at `4f37150`, which is where the
 numbers in the table above come from.
+
+### The merged code, accepted on his machine
+
+**At `cf13e6f`, the merge commit, the native suite gave 29 passed, 4 skipped, 1
+warning in 43.55 s, with no `HOST INTEGRITY` banner, and the capability report
+returned PASS for that commit: 29 executed, 4 skipped, 0 failures, `posture`
+`medium`, `establishes_integrity_boundary: true`.** The merge changed no files, so
+this is the same tree the branch carried at `28f307b`, and it is the first E3 run
+taken against what `main` now holds rather than against a branch.
 
 **The earlier E3 rows in this document are provisional for the same reason.** UAC was
 off for the whole project until tonight, so T0's Playwright probe and T2's pywinauto
