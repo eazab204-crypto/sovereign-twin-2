@@ -38,6 +38,21 @@ this project that was produced by the host's own suite rather than by a harness.
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
 
+**The first Windows CI run of the rewritten application was 28 passed, 1 failed,
+4 skipped, and the failure was the verifier rather than the action.**
+`test_select_picks_the_named_item_in_a_combo_box` reported
+`element_value_equals {Choice: Banana}` unsatisfied, while the backend's own read-back
+of the control had already returned "Banana". The two read the control differently:
+`select` used `get_value → selected_text → window_text`, and the verifier's
+`read_text` used only `get_value → window_text`. A dropdown-list combo box has no
+`get_value()`, and its `window_text()` is the label beside it, so the verifier was
+reading "Choice" and calling a working selection a failure.
+
+`read_text` now uses the same order as the verification that acts, and an E1 test
+pins it. The lesson mirrors the earlier ones: a verifier that reads a control the
+wrong way fails a correct action — a false negative rather than a false receipt, and
+it costs the same trust.
+
 **`launch` failed twice before it worked, and the second failure is the instructive
 one.** The first was ours: the arguments were unpacked positionally into
 `Application.start`'s second parameter, which is `timeout`. The second was
