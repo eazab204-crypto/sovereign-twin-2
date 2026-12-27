@@ -8,10 +8,10 @@ tip it names.
 **Machine:** the owner's Windows 10 Pro 22H2, build 10.0.19045, Python 3.12.10.
 **Branch:** `phase-0-reuse-first`.
 **Green native run:** tip `b2eb30b`, 27 December 2026, evening EET: 29 passed,
-4 skipped, 0 failed in 41.60 s, collected from a host at High integrity on a machine
-with UAC disabled. That is not the posture the design supports, and no window on
-that machine sits above the host, so the integrity boundary cannot be exercised
-there at all.
+4 skipped, 1 warning in 44.50 s, from a medium-integrity window after UAC was
+enabled on the machine. That is the posture the design supports.
+**Superseded:** an earlier run at the same tip, 41.60 s, was collected from a host at
+High integrity with UAC disabled, where no window sits above the host.
 **The run before it:** tip `47b341c`, 27 December 2026, 01:07 EET: 22 of 22, on the
 suite as it stood then.
 **Suite as it stands at `b2eb30b`:** 33 native scenarios, 29 of which run unattended
@@ -21,10 +21,11 @@ and 4 of which need a person; 439 passed, 33 skipped on the build machine.
 
 | What ran | Where | Result |
 |---|---|---|
-| The automated native suite, at `b2eb30b` | the owner's machine | **29 passed, 4 skipped, 0 failed in 41.60 s** |
+| The automated native suite, at `b2eb30b`, medium host | the owner's machine | **29 passed, 4 skipped, 1 warning in 44.50 s** |
+| The same suite, at `b2eb30b`, elevated host | the owner's machine, earlier the same evening | 29 passed, 4 skipped in 41.60 s, **superseded**: the posture is one the design forbids |
 | The keyboard scenarios, at `47b341c` | the owner's machine, run separately | **3 passed** (2.58 s, 14.08 s, 120.15 s) |
-| The owner scenarios, at `b2eb30b` | the owner's machine, run separately | `reports_real_input` **passed** (8.86 s), `lock_and_unlock` **passed** (5.73 s), `video_or_reading` not yet run, and the elevated refusal **cannot be shown** on a machine where every process is at High integrity |
-| The elevated refusal | nowhere | **unproven**: no machine used so far has had a window above the host |
+| The owner scenarios, at `b2eb30b`, medium host | the owner's machine, run separately | `reports_real_input` 1.02 s, `lock_and_unlock` 2.25 s, `video_or_reading` 120.27 s, `elevated` 1.67 s. The first three are **not evidence**: their tests could pass without the thing they claimed, and are fixed at `4825748`, awaiting one run |
+| The elevated refusal, at `b2eb30b`, medium host | the owner's machine | **passed** in 1.67 s against a Notepad started with `Run as administrator`, naming both levels and leaving the window untouched |
 | The native suite in total | the owner's machine | **22 of 22 at `47b341c`**, then **29 of 29 automated at `b2eb30b`**, with the four owner scenarios still to run |
 | The host tests on Windows | `windows-2022` CI | **green at every tip it has run since the Chromium step was added**, most recently `b2eb30b`: 436 passed, 3 skipped, 33 deselected, and 29 passed with 4 skipped in the native step (see §5) |
 | The whole suite off Windows | build machine | 439 passed, 33 skipped |
@@ -102,12 +103,12 @@ which is where it now lives. Fixed at `3fdd898`, green natively at `47b341c`.
 
 **Not proven anywhere:**
 
-- `video_or_reading` on the suite as it stands: the other two owner scenarios ran at
-  `b2eb30b`, this one has not;
-- the elevated-session path. The design forbids elevation and refuses an elevated
-  target, but that refusal has not been exercised natively on any machine: his runs
-  at High integrity with UAC disabled, so no window sits above the host there, and
-  the test refuses to run from an elevated host by design;
+- the three owner scenarios against the strengthened tests: the numbers from
+  `b2eb30b` came from tests that could not fail (the video clock) or could pass
+  without a lock (no baseline), and they are fixed at `4825748` and awaiting a run;
+- the elevated-session path on any machine other than his, and on CI: the
+  `windows-2022` runner is at High integrity, so no window there sits above the host
+  and the refusal cannot be exercised;
 - a real screenshot matching the real screen beyond the tamper check;
 - any application other than the controlled Win32 test app and Notepad.
 
@@ -184,19 +185,19 @@ ran there, because they skip, which is why the CI native result is 19 of 22.
 in §4 named in the acceptance.** The host has driven a real Windows desktop end to
 end, reading, referencing, invoking, clicking, typing, keying shortcuts, setting
 values, selecting, focusing, launching, closing, verifying and refusing, with 29 of
-29 automated native tests passing on the owner's machine at `b2eb30b`, a Windows CI
+29 automated native tests passing on the owner's machine at `b2eb30b` from a medium
+host, a Windows CI
 job that is green at every tip it has run since its own setup was fixed, and no
 failing test anywhere; what it has not done is prove the four owner scenarios, the
 elevated refusal among them, or that its CI job stays green over time.
 
 The three items that would change this verdict are, in order of value: time and
 dependency churn passing over the host job without a failure, so that its green
-state becomes a history rather than a state; one run of the suite from a host at
-medium integrity on a machine with UAC enabled, which is the only way the integrity
-boundary can be exercised and the only posture the design supports; and
-`video_or_reading` on the suite as it stands.
+state becomes a history rather than a state; one run of the three owner scenarios
+against the strengthened tests at `4825748`, because the numbers from `b2eb30b` came
+from tests that could not fail; and a medium-integrity CI path, without which the
+integrity boundary stays an owner-machine claim.
 
-The third item is new and it is not a code defect: his machine cannot produce a
-medium-integrity session without enabling UAC and rebooting, so the supported
-posture has not been exercised on his hardware, and the acceptance should say so
-rather than let a green count imply otherwise.
+The posture itself is no longer open. He enabled UAC on 27 December, and the run at
+`b2eb30b` is the first taken in the posture the design supports: medium host,
+elevated target, refusal shown.

@@ -26,8 +26,8 @@ Evidence classes, as the contract defines them:
 | T6 — five tools, separate entry point | E1 | five valid Draft 2020-12 schemas, the refusals at the schema boundary, the Phase 0 registry unchanged, both entry points seeing one database | that the tools drive a real desktop |
 | T7 — verifiers | E1 | an unchanged desktop is `effect_unknown`, an already-true post-condition is not proof, a tampered screenshot fails, a killed action leaves its pre-action image | that a real screenshot matches the real screen |
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
-| T9 — native suite | **E3, green, from an elevated host** (owner's machine, `b2eb30b`) | 29 passed, 4 skipped, 0 failed in 41.60 s on 27 December 2026: the run that carries this round's fixes, with `keypress`, `set_value`, `select` (combo and toggle), `focus`, `close_window` and `launch` with its refusal among the 29 | the supported posture, which his UAC-disabled machine cannot produce; the integrity boundary, which no elevated host can establish; the video scenario, not yet run on the current suite |
-| T5-A — final acceptance | **closed at `47b341c` on the suite as it stood** (22 of 22); the suite now holds 33 scenarios, and at `b2eb30b` the 29 automated ones pass at E3 with two of the four owner scenarios, while the elevated one cannot be shown on that machine | at `47b341c` every scenario then in the suite passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | the four owner scenarios on the current suite, and nothing about elevation |
+| T9 — native suite | **E3, green, in the supported posture** (owner's machine, `b2eb30b`) | 29 passed, 4 skipped, 1 warning in 44.50 s from a medium-integrity window after UAC was enabled, with `keypress`, `set_value`, `select` (combo and toggle), `focus`, `close_window` and `launch` with its refusal among the 29. The earlier 41.60 s run from an elevated host is superseded, not counted | the three owner scenarios, which are being re-run against strengthened tests; and nothing in the automated suite proves the elevated-session path, which is the separate manual test |
+| T5-A — final acceptance | **closed at `47b341c` on the suite as it stood** (22 of 22), then reopened by a larger suite; at `b2eb30b` the 29 automated ones pass at E3 in the supported posture and the elevated refusal passed for the first time, with three owner scenarios awaiting the strengthened re-run | at `47b341c` every scenario then in the suite passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | the four owner scenarios on the current suite, and nothing about elevation |
 | T10 — CI and acceptance wiring | **green since the setup fix, most recently `1d55318`** (27 December 2026) | the separate `windows-2022` host job: the unit step green (447 passed, 3 skipped, 33 deselected; the count moves as tests are added), 29 passed and 4 skipped in the native step in 25.44 s, capability `PASS` with "29 native tests executed and passed, 4 skipped", and the report now records the runner's own integrity: `high`, so it cannot establish the boundary either; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
 
 **E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
@@ -67,51 +67,82 @@ E2 evidence and nothing from his machine. They now have both, and so do `keypres
 One machine fact belongs in the record: `git` is still not on his PATH, so every git
 command ran as `& "C:\Program Files\Git\cmd\git.exe"`.
 
-**The run was collected from an elevated host, and that is not a detail.** His
-machine has UAC disabled machine-wide (`EnableLUA = 0`,
-`ConsentPromptBehaviorAdmin = 0`), so every process runs at High integrity:
-`whoami /groups` reports `Mandatory Label\High Mandatory Level`, and PowerShell
-started from Start and from Win+R both come up as "Administrator: Windows
-PowerShell". There is no medium-integrity session on that machine without enabling
-UAC and rebooting.
+**The first E3 run was collected from an elevated host, and it is superseded.** The
+machine shipped with UAC disabled machine-wide (`EnableLUA = 0`,
+`ConsentPromptBehaviorAdmin = 0`), so every process ran at High integrity:
+`whoami /groups` reported `Mandatory Label\High Mandatory Level`, and PowerShell
+started from Start or from Win+R both came up as "Administrator: Windows
+PowerShell". The 29 tests passed there in 41.60 s, and the number was real, but the
+posture was the one the design forbids: no window on that machine sat above the
+host, so the integrity boundary could not be exercised at all.
 
-Two things follow, and both belong in the record rather than in a footnote:
+**He then enabled UAC** (`EnableLUA = 1`, `ConsentPromptBehaviorAdmin = 5`),
+rebooted, and `whoami /groups` now reports `Mandatory Label\Medium Mandatory
+Level` in a window whose title has no "Administrator:". That is the posture the
+design supports, and it is the first time the host has run in it.
 
-- the numbers above are a real measurement from a real desktop, taken in a posture
-  the design forbids. They establish what they establish: 29 automated native
-  scenarios pass on Windows 10 Pro 22H2. They cannot establish the integrity
-  boundary, because on that machine no window sits above the host.
-- nothing in the suite said so. No automated test asserted the host's own integrity
-  level, which is why an elevated run passes silently and reads as a clean E3. That
-  gap is closed at `54c5af5` and after: the acceptance report now records the host's
-  own integrity level, refuses an owner-machine claim made from an elevated host,
-  and the native suite prints the reason at the end of every run collected from one.
+**The medium-host run, at `b2eb30b` on 27 December 2026: 29 passed, 4 skipped, 1
+warning in 44.50 s.** It was run with `--basetemp`, because the pytest temp folder
+the elevated session created under `AppData\Local\Temp` now denies access to a
+medium process; an attempt without the flag died with 26 `PermissionError` errors
+before any test ran. That is an artefact of changing the posture on a machine, not
+a product defect, and it is recorded here because it will happen to anyone who
+follows the same path.
 
-**CI is no better, and that is the larger finding.** The `windows-2022` runner
-reports `high` too: the run at `1d55318` prints the new banner and writes
-`"host_integrity": "high", "establishes_integrity_boundary": false` into
-`host-acceptance.json`. So neither evidence class has ever exercised the host in the
-posture the design supports. E2 is not a stronger claim than E3 on this point; it is
-the same claim from a different machine.
+**The integrity boundary is now exercised for the first time.**
+`test_an_elevated_target_is_refused_natively` passed in 1.67 s from the medium
+window, with Notepad started elevated through `Start-Process notepad -Verb runAs`:
+the host read the target's level, refused before building a step, named both levels
+in the refusal, and left the elevated window untouched. That claim is sound because
+the test asserts the target's level and the window's survival, not merely that
+something was refused.
 
-What E2 and E3 therefore are, at this commit: measured, from an unsupported posture.
-What they are not: the supported-posture evidence an acceptance would need, and not
-the integrity boundary.
+**The CI runner is at High integrity as well, and that limitation stands.** The
+`windows-2022` host job prints the banner and writes `"host_integrity": "high",
+"establishes_integrity_boundary": false` into `host-acceptance.json` at `1d55318`,
+so E2 cannot cover the supported posture either: the runner is elevated, and no
+window sits above the host there. His machine can now do what the runner cannot,
+which is why the integrity boundary is an E3 claim and not an E2 one.
 
 ### The four owner scenarios, at `b2eb30b`
 
-| Scenario | Result | What it shows |
+| Scenario | Result as reported | Is it evidence? |
 |---|---|---|
-| `test_win32_reports_real_input` | 1 passed, 32 deselected, 8.86 s | a key pressed by hand is reported, on the suite as it stands |
-| `test_win32_detects_lock_and_unlock` | 1 passed, 32 deselected, 5.73 s | Win+L was noticed. Faster than the 14.08 s of the `47b341c` run; recorded as observed, and worth a second look from a medium-integrity session before it is leaned on |
-| `test_win32_does_not_treat_video_or_reading_as_input` | not yet run at this commit | |
-| `test_an_elevated_target_is_refused_natively` | **cannot be shown on this machine** | every window is at the host's own level, and the test refuses to run at all from an elevated host |
+| `test_win32_reports_real_input` | 1 passed, 32 deselected, 1.02 s | **partly**: the event it sees is recorded after the detector starts, so the owner did produce input, but the test accepted any input and did not say which, and it could not tell a keypress from a mouse move |
+| `test_win32_detects_lock_and_unlock` | 1 passed, 32 deselected, 2.25 s | **no**: the test passed on the first non-empty answer from `session_probe`, which reports a reason whenever `OpenInputDesktop` fails, and it had no baseline and no unlock step. 2.25 s is fast enough to be a probe failing rather than a lock happening |
+| `test_win32_does_not_treat_video_or_reading_as_input` | 1 passed, 32 deselected, 120.27 s | **no**: the assertion compared the detector's monotonic timestamps with `time.time()` and was therefore true whatever happened. The test slept two minutes and could not fail |
+| `test_an_elevated_target_is_refused_natively` | 1 passed, 32 deselected, 1.67 s | **yes**: it asserts the target's integrity level appears in the refusal and that the window survives |
 
-**The mistaken re-run is recorded as a mistake, not as a defect.** The lock scenario
-was run a second time by accident, with a video started instead of Win+L pressed,
-and it failed after 121.04 s with "Failed: the lock was not detected within 120 s".
-That is the test doing its job: it waited two minutes for a lock that never came.
-The 5.73 s pass above is the result for that scenario.
+**So three of the four numbers above are not evidence, and the tests behind them
+were fixed at `4825748` rather than recorded as passes.** Two defects, both of the
+kind that reads as green:
+
+- the video test's clock. `last <= time.time()` against the adapter's monotonic
+  timestamps is true on any machine that has not been up for fifty years, so the
+  scenario could never fail. It now compares monotonic to monotonic and prints the
+  interval it observed.
+- the lock test's baseline. It accepted any non-empty probe answer as a lock, so a
+  probe that fails for an environmental reason would pass in a second. It now
+  requires the probe to say "not locked" first, to change when Win+L is pressed,
+  and to change back when the session is unlocked. A probe stuck on "locked" fails
+  instead of passing.
+
+The real-input test gained the same baseline and now reports which kinds of input it
+saw. The three need one more run on his machine before any of them is cited as E3
+evidence.
+
+**The earlier E3 rows in this document are provisional for the same reason.** UAC was
+off for the whole project until tonight, so T0's Playwright probe and T2's pywinauto
+smoke on 26 December, T4 and the 22 of 22 at `47b341c`, and the three keyboard
+timings (2.58 s, 14.08 s, 120.15 s) were all collected from a High-integrity host.
+They are measurements; they are not the supported posture, and the video timing
+among them came from the test that could not fail.
+
+**The mistaken re-run is recorded as a mistake, not as a defect.** During the
+elevated run the lock scenario was run a second time by accident, with a video
+started instead of Win+L pressed, and it failed after 121.04 s with "Failed: the
+lock was not detected within 120 s". That is the test doing its job: it waited two
+minutes for a lock that never came.
 
 What E3 does not cover at this commit: the four owner scenarios, three keyboard ones
 and the elevated refusal, and nothing about an elevated session beyond that refusal.

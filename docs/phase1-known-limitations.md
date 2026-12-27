@@ -228,11 +228,15 @@ cannot be read reports `unknown`, which is not evidence of elevation, and the
 operating system's own refusal stays behind it as the backstop. A test asserts that
 no code path in the host raises its own privileges.
 
-**What remains:** the refusal has not been observed against a real elevated window,
-and on his machine it cannot be: with UAC off, an "elevated" Notepad is at the same
-level as the host, and the test refuses to run from an elevated host at all rather
-than passing quietly. So the boundary is unproven on his hardware for an
-environmental reason, not because the code failed a test.
+**What changed on 27 December:** he enabled UAC (`EnableLUA = 1`,
+`ConsentPromptBehaviorAdmin = 5`) and rebooted, so the machine now runs at Medium
+integrity and the boundary could finally be exercised. It was: with Notepad started
+through `Run as administrator`, the host refused the target, named both integrity
+levels, and left the window untouched. That is the first E3 evidence of the refusal,
+and it exists because the posture changed, not because the code changed.
+
+What remains is coverage rather than proof: the CI runner is at High integrity, so
+the same test cannot run there, and the boundary is an E3 claim only.
 
 **What was added for it:** the acceptance report records the host's own integrity
 level and refuses an owner-machine claim made from an elevated host, and the native
