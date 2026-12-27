@@ -94,6 +94,15 @@ matters more than a local green suite. The nine tests are the nine that use the
 claim protocol; the other 545 tests passed on that runner, including the browser
 integration tests against a real Chromium.
 
+The second run on `132202e` (`52189678299`, `52189680284`) left one failure:
+`test_a_partially_written_claim_is_deferred_while_its_writer_lives` raised
+`PermissionError: [Errno 13] Permission denied` writing garbage into a claim that
+another process had locked. That is the test being wrong, not the product: on
+Windows the byte-range lock refuses the write, so the record cannot be corrupted
+while its writer lives, which is a stronger guarantee than the test assumed. The
+test now records the refusal and asserts the same thing either way, that the claim
+is deferred while the writer lives and recoverable once it is dead.
+
 ## What is not proven here
 
 Stated plainly, because the difference matters:

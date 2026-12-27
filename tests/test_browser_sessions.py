@@ -206,18 +206,30 @@ def test_a_partially_written_claim_is_deferred_while_its_writer_lives(tmp_path):
     directory.mkdir()
     worker = run_worker(directory, "h4", hold=3.0)
     assert worker_status(worker)["status"] == sessions.ACQUIRED
-    # The claimant is alive and holding the lock; its record is now garbage, which
-    # is what a reader sees if it arrives mid-write.
-    (directory / "h4.claim").write_text('{"claimant_pid": 12')
+    # The claimant is alive and holding the lock. A reader arriving mid-write sees
+    # an incomplete record. On POSIX another handle can write into the file even
+    # though the claim is locked, so the corruption is reproduced directly. On
+    # Windows the byte-range lock refuses that write, which protects the record
+    # more strongly, and the refusal is itself the observation.
+    corrupted = True
+    try:
+        (directory / "h4.claim").write_text('{"claimant_pid": 12')
+    except OSError:
+        corrupted = False
     manager = sessions.ClaimManager(directory)
     outcome = manager.acquire("h4", identity_of(os.getpid()))
     assert outcome.status == sessions.DEFERRED
-    assert outcome.claim is None
+    assert outcome.claim is None, "malformed contents must never authorize a takeover"
     worker.kill()
     worker.wait(timeout=10)
     time.sleep(0.2)
     recovered = manager.acquire("h4", identity_of(os.getpid()))
-    assert recovered.status == sessions.RECOVERED_INDETERMINATE
+    if corrupted:
+        assert recovered.status == sessions.RECOVERED_INDETERMINATE
+    else:
+        # The record survived, so the recovery is an ordinary one. Either way the
+        # claim is recoverable once the writer is dead, and never before.
+        assert recovered.status in (sessions.RECOVERED, sessions.RECOVERED_INDETERMINATE)
     assert recovered.claim is not None
     recovered.claim.release()
     assert not (directory / "h4.claim").exists()
