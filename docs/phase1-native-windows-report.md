@@ -15,7 +15,7 @@ High integrity with UAC disabled, where no window sits above the host.
 **The run before it:** tip `47b341c`, 27 December 2026, 01:07 EET: 22 of 22, on the
 suite as it stood then.
 **Suite as it stands at `b2eb30b`:** 33 native scenarios, 29 of which run unattended
-and 4 of which need a person; 439 passed, 33 skipped on the build machine.
+and 4 of which need a person; 450 passed, 33 skipped on the build machine.
 
 ## 1. The result
 
@@ -24,7 +24,8 @@ and 4 of which need a person; 439 passed, 33 skipped on the build machine.
 | The automated native suite, at `b2eb30b`, medium host | the owner's machine | **29 passed, 4 skipped, 1 warning in 44.50 s** |
 | The same suite, at `b2eb30b`, elevated host | the owner's machine, earlier the same evening | 29 passed, 4 skipped in 41.60 s, **superseded**: the posture is one the design forbids |
 | The keyboard scenarios, at `47b341c` | the owner's machine, run separately | **3 passed** (2.58 s, 14.08 s, 120.15 s) |
-| The owner scenarios, at `b2eb30b`, medium host | the owner's machine, run separately | `reports_real_input` 1.02 s, `lock_and_unlock` 2.25 s, `video_or_reading` 120.27 s, `elevated` 1.67 s. The first three are **not evidence**: their tests could pass without the thing they claimed, and are fixed at `4825748`, awaiting one run |
+| The owner scenarios, at `4f37150`, medium host | the owner's machine, run separately | **all four passed**: `reports_real_input` 1.35 s, `lock_and_unlock` 10.79 s, `video_or_reading` 120.28 s, `elevated` 1.67 s. The first three were re-run against tests fixed at `4825748`; the earlier 2.25 s and 120.27 s are withdrawn |
+| The same three, at `b2eb30b` | the owner's machine, earlier | 1.02 s, 2.25 s, 120.27 s, **not evidence**: two of the tests could pass without the thing they claimed |
 | The elevated refusal, at `b2eb30b`, medium host | the owner's machine | **passed** in 1.67 s against a Notepad started with `Run as administrator`, naming both levels and leaving the window untouched |
 | The native suite in total | the owner's machine | **22 of 22 at `47b341c`**, then **29 of 29 automated at `b2eb30b`**, with the four owner scenarios still to run |
 | The host tests on Windows | `windows-2022` CI | **green at every tip it has run since the Chromium step was added**, most recently `b2eb30b`: 436 passed, 3 skipped, 33 deselected, and 29 passed with 4 skipped in the native step (see §5) |
@@ -103,12 +104,11 @@ which is where it now lives. Fixed at `3fdd898`, green natively at `47b341c`.
 
 **Not proven anywhere:**
 
-- the three owner scenarios against the strengthened tests: the numbers from
-  `b2eb30b` came from tests that could not fail (the video clock) or could pass
-  without a lock (no baseline), and they are fixed at `4825748` and awaiting a run;
 - the elevated-session path on any machine other than his, and on CI: the
   `windows-2022` runner is at High integrity, so no window there sits above the host
-  and the refusal cannot be exercised;
+  and the refusal cannot be exercised there;
+- the detector's behaviour on any other machine, and in a remote or multi-monitor
+  session: the four owner scenarios are one desktop, one session;
 - a real screenshot matching the real screen beyond the tamper check;
 - any application other than the controlled Win32 test app and Notepad.
 
@@ -193,10 +193,9 @@ elevated refusal among them, or that its CI job stays green over time.
 
 The three items that would change this verdict are, in order of value: time and
 dependency churn passing over the host job without a failure, so that its green
-state becomes a history rather than a state; one run of the three owner scenarios
-against the strengthened tests at `4825748`, because the numbers from `b2eb30b` came
-from tests that could not fail; and a medium-integrity CI path, without which the
-integrity boundary stays an owner-machine claim.
+state becomes a history rather than a state; a medium-integrity CI path, without
+which the integrity boundary stays an owner-machine claim; and a second desktop for
+the four owner scenarios, since every one of them ran on one machine in one session.
 
 The posture itself is no longer open. He enabled UAC on 27 December, and the run at
 `b2eb30b` is the first taken in the posture the design supports: medium host,

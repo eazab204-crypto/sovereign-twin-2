@@ -36,7 +36,7 @@ controlled Windows integration run; E3 the owner's Windows 10 Pro 22H2 machine.
 | 10 | Dialogs, confirmations, application errors | `invoke` on the dialog, `window_absent` post-condition, unresponsive reported not retried, stale ref refused | E3 + E2: three native tests | NON-BLOCKING | none | VERIFIED |
 | 11 | Save, open and verify files through the desktop | no host-specific capability; it is typing into a dialog | none | CONDITIONAL | use the runtime's file tools rather than the GUI, which is safer and already proven | CONDITIONAL |
 | 12 | Elevated applications | `host/integrity.py` reads the target's integrity level; `host.windows_act` refuses a target above the host before any step is built | **E3, and only E3**: from a medium-integrity window with an elevated Notepad, `test_an_elevated_target_is_refused_natively` passed at `b2eb30b`, naming both levels and leaving the window untouched. E2 cannot cover it, because the CI runner is at High integrity | CONDITIONAL | the owner performs elevated steps; the refusal is the boundary | VERIFIED (E3) |
-| 13 | Owner activity vs agent input | vendored observer, presence-only; injected input filtered | **E3, partially**: injected input is filtered (an automated test), and real input is reported (E3 at `b2eb30b`). The lock and video scenarios are being re-run: the tests behind the earlier numbers could pass without the thing they claimed, and were fixed at `4825748` | NON-BLOCKING | boundary: one machine, local session | VERIFIED for injected input; **pending** for the lock and video scenarios |
+| 13 | Owner activity vs agent input | vendored observer, presence-only; injected input filtered | **E3**: injected input is filtered (an automated test); real input is reported; a lock and the unlock after it are seen (10.79 s); two minutes of video with nobody touching the machine is not activity (120.28 s). The last three at `4f37150`, against tests fixed at `4825748` that can fail | NON-BLOCKING | boundary: one machine, local session | VERIFIED |
 | 14 | Recovery from timeouts, stale refs, process failure, uncertain outcomes | guard, job object, quarantine, `effect_unknown` verifiers | E3 + E2: killed action quarantined, unresponsive reported, stale ref refused | NON-BLOCKING | none | VERIFIED |
 
 ## 1. Four more defects, found by the first native run
@@ -181,10 +181,10 @@ Phase 1 is **accepted with named conditions**, on the evidence recorded in
   the posture the design supports: medium host, elevated target, refusal shown. The
   CI runner is still at High integrity, which the host job's own report records, so
   E2 does not cover this and the claim rests on E3.
-- **Three owner scenarios are not yet evidence.** The lock and video tests could
-  pass without the thing they claimed, and the real-input test could not say what it
-  saw. They are fixed at `4825748` and need one run on his machine before they are
-  cited.
+- **Three owner scenarios were not evidence until tonight.** The lock and video
+  tests could pass without the thing they claimed, and the real-input test could not
+  say what it saw. They were fixed at `4825748` and re-run at `4f37150`, where the
+  lock took 10.79 s and the video 120.28 s: numbers a broken probe cannot produce.
 - The conditional capabilities have fallbacks that are safe today, and each is
   named in the matrix rather than implied.
 - The documentation matches the implementation at the commit this file ships with;

@@ -37,9 +37,11 @@ integration run at `92991f6`: 370 passed, 2 skipped, 18 deselected, 0 failed.
 
 ## 2. T9 has run, and T5-A is closed
 
-`tests/test_host_native.py` holds 22 scenarios and all 22 passed at E3 on the
-owner's Windows 10 Pro 22H2 machine at tip `47b341c`: 19 automated, then the three
-keyboard scenarios separately (2.58 s, 14.08 s, 120.15 s).
+`tests/test_host_native.py` held 22 scenarios at tip `47b341c`, and all 22 passed at
+E3 on the owner's Windows 10 Pro 22H2 machine: 19 automated, then the three keyboard
+scenarios separately (2.58 s, 14.08 s, 120.15 s). Two of those three timings came
+from tests that have since been found unable to fail, so they are history rather than
+evidence; the suite now holds 33 scenarios, and the current numbers are in section 8.
 
 The earlier form of this section said the first native run should be expected to
 need corrections because the accessibility names the test app exposes could not be
@@ -158,12 +160,19 @@ design decision rather than a test fix.
 ## 8. The activity detector is proven on one machine, and only there
 
 The vendored OpenAdapt observer is wired in presence-only, with its licence and
-notice, and the hand-written detector is the fallback. At E3 on the owner's machine
-the observer reports a key pressed by hand (2.58 s), ignores injected input, notices
-a workstation lock (14.08 s), and reports nothing while a video plays for two
-minutes with nobody touching the machine.
+notice, and the hand-written detector is the fallback. At E3 on the owner's machine,
+at `4f37150` from a medium-integrity window, the observer reports input from the
+owner's hands (1.35 s), ignores injected input, sees a workstation lock and the
+unlock after it (10.79 s), and reports nothing while a video plays for two minutes
+with nobody touching the machine (120.28 s).
 
-- **Proven:** those four things, on that machine, in an interactive session.
+The lock and video numbers were 2.25 s and 120.27 s before the tests were fixed, and
+those two were not evidence: the video test's assertion was true whatever happened,
+and the lock test had no baseline. The gap between 2.25 s and 10.79 s is the gap
+between a probe that fails and a person locking a workstation.
+
+- **Proven:** those four things, on that machine, in an interactive session, against
+  tests that can fail.
 - **Not proven:** any other machine, an RDP or remote session, multiple monitors, a
   session that is locked for hours, a machine with a hardware input device that
   looks synthetic, or the fallback detector rather than the observer.

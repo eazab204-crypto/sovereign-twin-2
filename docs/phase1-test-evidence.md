@@ -26,8 +26,8 @@ Evidence classes, as the contract defines them:
 | T6 — five tools, separate entry point | E1 | five valid Draft 2020-12 schemas, the refusals at the schema boundary, the Phase 0 registry unchanged, both entry points seeing one database | that the tools drive a real desktop |
 | T7 — verifiers | E1 | an unchanged desktop is `effect_unknown`, an already-true post-condition is not proof, a tampered screenshot fails, a killed action leaves its pre-action image | that a real screenshot matches the real screen |
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
-| T9 — native suite | **E3, green, in the supported posture** (owner's machine, `b2eb30b`) | 29 passed, 4 skipped, 1 warning in 44.50 s from a medium-integrity window after UAC was enabled, with `keypress`, `set_value`, `select` (combo and toggle), `focus`, `close_window` and `launch` with its refusal among the 29. The earlier 41.60 s run from an elevated host is superseded, not counted | the three owner scenarios, which are being re-run against strengthened tests; and nothing in the automated suite proves the elevated-session path, which is the separate manual test |
-| T5-A — final acceptance | **closed at `47b341c` on the suite as it stood** (22 of 22), then reopened by a larger suite; at `b2eb30b` the 29 automated ones pass at E3 in the supported posture and the elevated refusal passed for the first time, with three owner scenarios awaiting the strengthened re-run | at `47b341c` every scenario then in the suite passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | the four owner scenarios on the current suite, and nothing about elevation |
+| T9 — native suite | **E3, green, in the supported posture** (owner's machine, `b2eb30b`) | 29 passed, 4 skipped, 1 warning in 44.50 s from a medium-integrity window after UAC was enabled, with `keypress`, `set_value`, `select` (combo and toggle), `focus`, `close_window` and `launch` with its refusal among the 29. The earlier 41.60 s run from an elevated host is superseded, not counted | nothing in the automated suite; the owner scenarios are recorded separately and now pass against tests that can fail, and the elevated-session path is the separate manual test |
+| T5-A — final acceptance | **closed at `47b341c` on the suite as it stood** (22 of 22), then reopened by a larger suite; at `b2eb30b` the 29 automated ones pass at E3 in the supported posture, the elevated refusal passed for the first time, and all four owner scenarios pass at `4f37150` against tests that can fail | at `47b341c` every scenario then in the suite passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | the four owner scenarios on the current suite, and nothing about elevation |
 | T10 — CI and acceptance wiring | **green since the setup fix, most recently `1d55318`** (27 December 2026) | the separate `windows-2022` host job: the unit step green (447 passed, 3 skipped, 33 deselected; the count moves as tests are added), 29 passed and 4 skipped in the native step in 25.44 s, capability `PASS` with "29 native tests executed and passed, 4 skipped", and the report now records the runner's own integrity: `high`, so it cannot establish the boundary either; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
 
 **E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
@@ -104,32 +104,50 @@ so E2 cannot cover the supported posture either: the runner is elevated, and no
 window sits above the host there. His machine can now do what the runner cannot,
 which is why the integrity boundary is an E3 claim and not an E2 one.
 
-### The four owner scenarios, at `b2eb30b`
+### The four owner scenarios, at `4f37150`, medium host
 
-| Scenario | Result as reported | Is it evidence? |
+All four were run from the medium-integrity window after the strengthened tests
+landed, one command each, with `--basetemp`:
+
+| Scenario | Result | Is it evidence? |
 |---|---|---|
-| `test_win32_reports_real_input` | 1 passed, 32 deselected, 1.02 s | **partly**: the event it sees is recorded after the detector starts, so the owner did produce input, but the test accepted any input and did not say which, and it could not tell a keypress from a mouse move |
-| `test_win32_detects_lock_and_unlock` | 1 passed, 32 deselected, 2.25 s | **no**: the test passed on the first non-empty answer from `session_probe`, which reports a reason whenever `OpenInputDesktop` fails, and it had no baseline and no unlock step. 2.25 s is fast enough to be a probe failing rather than a lock happening |
-| `test_win32_does_not_treat_video_or_reading_as_input` | 1 passed, 32 deselected, 120.27 s | **no**: the assertion compared the detector's monotonic timestamps with `time.time()` and was therefore true whatever happened. The test slept two minutes and could not fail |
-| `test_an_elevated_target_is_refused_natively` | 1 passed, 32 deselected, 1.67 s | **yes**: it asserts the target's integrity level appears in the refusal and that the window survives |
+| `test_win32_reports_real_input` | 1 passed, 32 deselected, 1 warning in 1.35 s (0.62 s without `--basetemp`) | **yes**: the detector was empty when it started, the event arrived after the instruction, and the run printed the kinds it saw |
+| `test_win32_detects_lock_and_unlock` | 1 passed, 32 deselected, 1 warning in 10.79 s | **yes**: unlocked at the baseline, a lock seen, and the unlock seen after it. 10.79 s is the first lock number consistent with a person pressing Win+L and unlocking |
+| `test_win32_does_not_treat_video_or_reading_as_input` | 1 passed, 32 deselected, 1 warning in 120.28 s | **yes**: the comparison is monotonic to monotonic now, and no input was reported for the full two minutes |
+| `test_an_elevated_target_is_refused_natively` | 1 passed, 32 deselected, 1 warning in 1.67 s | **yes**: it asserts the target's integrity level appears in the refusal and that the window survives |
 
-**So three of the four numbers above are not evidence, and the tests behind them
-were fixed at `4825748` rather than recorded as passes.** Two defects, both of the
-kind that reads as green:
+**The numbers from the earlier run are withdrawn, not just superseded.** That run
+reported `lock_and_unlock` at 2.25 s and `video_or_reading` at 120.27 s, and neither
+was evidence: the lock test had no baseline and accepted any failed probe as a lock,
+and the video test's assertion was true whatever happened. The 10.79 s and 120.28 s
+above come from the tests fixed at `4825748`, and the difference between 2.25 s and
+10.79 s is the difference between a probe failing and a person locking a workstation.
+
+**The recurring warning is the pytest cache, not a test.** Every run reports one
+warning: `PytestCacheWarning: could not create cache path
+...\sovereign-twin-2\.pytest_cache\v\cache\nodeids: [WinError 5] Access is
+denied`. The folder is owned by the elevated session that ran before UAC was
+enabled, so a medium process cannot write it. It is cleared once from an elevated
+shell, or left alone and ignored knowingly; it says nothing about the host.
+
+**Two of those tests had defects of the kind that reads as green**, and they were
+found only because the numbers looked too good:
 
 - the video test's clock. `last <= time.time()` against the adapter's monotonic
   timestamps is true on any machine that has not been up for fifty years, so the
-  scenario could never fail. It now compares monotonic to monotonic and prints the
-  interval it observed.
+  scenario could never fail. It had been that way since the suite was written on 26
+  December (`6db5317`), which means the 120.15 s "pass" at `47b341c` was never
+  evidence either. It now compares monotonic to monotonic and prints the interval it
+  observed.
 - the lock test's baseline. It accepted any non-empty probe answer as a lock, so a
-  probe that fails for an environmental reason would pass in a second. It now
-  requires the probe to say "not locked" first, to change when Win+L is pressed,
-  and to change back when the session is unlocked. A probe stuck on "locked" fails
+  probe that failed for an environmental reason would pass in a second. It now
+  requires the probe to say "not locked" first, to change when Win+L is pressed, and
+  to change back when the session is unlocked. A probe stuck on "locked" fails
   instead of passing.
 
 The real-input test gained the same baseline and now reports which kinds of input it
-saw. The three need one more run on his machine before any of them is cited as E3
-evidence.
+saw. All three were fixed at `4825748` and re-run at `4f37150`, which is where the
+numbers in the table above come from.
 
 **The earlier E3 rows in this document are provisional for the same reason.** UAC was
 off for the whole project until tonight, so T0's Playwright probe and T2's pywinauto
@@ -144,8 +162,9 @@ started instead of Win+L pressed, and it failed after 121.04 s with "Failed: the
 lock was not detected within 120 s". That is the test doing its job: it waited two
 minutes for a lock that never came.
 
-What E3 does not cover at this commit: the four owner scenarios, three keyboard ones
-and the elevated refusal, and nothing about an elevated session beyond that refusal.
+What E3 does not cover at this commit: nothing among the four owner scenarios, which
+now pass against tests that can fail; and nothing about an elevated session beyond
+the refusal, which is the boundary by design.
 
 **The first Windows CI run of the rewritten application was 28 passed, 1 failed,
 4 skipped, and the failure was the verifier rather than the action.**
@@ -327,7 +346,7 @@ separately on the same machine and the same tip:
 |---|---|
 | `test_win32_reports_real_input` — a key pressed by hand is reported | 1 passed, 2.58 s |
 | `test_win32_detects_lock_and_unlock` — Win+L is noticed | 1 passed, 14.08 s |
-| `test_win32_does_not_treat_video_or_reading_as_input` — two minutes of a video, nobody touching the machine, is not activity | 1 passed, 120.15 s |
+| `test_win32_does_not_treat_video_or_reading_as_input` — two minutes of a video, nobody touching the machine, is not activity | 1 passed, 120.15 s (this one was later found unable to fail; see the owner-scenario section above) |
 
 **That closes T5-A: 22 of 22 native scenarios passed at E3 on the owner's
 machine, 0 failed.** The distinction the earlier text drew still holds and is now
@@ -627,7 +646,7 @@ glossed.
 
 ## The suite as it stands
 
-`pytest tests -q` → **439 passed, 33 skipped, 0 failed**. The 33 skips are the
+`pytest tests -q` → **450 passed, 33 skipped, 0 failed** (four of the 450 need a Chromium binary and the `mcp` package, which the build machine has and a bare sandbox does not). The 33 skips are the
 native scenarios, which need Windows and `--run-native`, the four owner ones among
 them; nothing is skipped to keep the suite green. On Windows the same suite reports
 436 passed, 3 skipped and 33 deselected, which is what the CI job records.
