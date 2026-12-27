@@ -52,6 +52,19 @@ E1 tests could have contradicted:
 | `close_window` | resolved an element the close was about to destroy, and refused as a stale reference before sending anything | closing is a window operation and no longer resolves an element at all |
 | `launch` | `Application.start() got multiple values for argument 'timeout'`: the arguments were unpacked positionally into pywinauto's second parameter | one command line is built with explicit quoting and passed as a single argument, with an E1 test pinning the call shape |
 
+### The regression that came after them
+
+The next native run was worse than either: the test application itself would not
+start. It called `win32gui.SetTimer`, which does not exist, and died before its
+window was created, so all twenty-one tests that need that window failed with "did
+not open a window within 20 s" and the traceback went to `DEVNULL`.
+
+That is now guarded three ways: the timer goes through `user32` by ctypes, the
+fixture captures the child's output and fails the moment the child exits, and
+`tests/test_host_app_startup.py` executes the startup path against strict stand-ins
+for pywin32 that expose only the names the real modules have. Three of those tests
+fail in under a tenth of a second against the defective application.
+
 Two of the four are the same failure mode as the two found by reading: a call that
 returns success while the desktop is unchanged. That is the pattern worth carrying
 into the next round: **every action that returns must read the desktop back.**

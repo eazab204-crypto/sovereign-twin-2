@@ -75,23 +75,48 @@ def desktop():
 
 
 @pytest.fixture()
-def app_process(desktop):
-    """The controlled window, started by the test and killed afterwards."""
-    process = subprocess.Popen(APP_COMMAND, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    deadline = time.time() + 20
-    while time.time() < deadline:
-        for window in desktop.list_windows():
-            if test_app.TITLE in window.title:
-                yield process, window
-                process.terminate()
-                try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:  # pragma: no cover - stubborn child
-                    process.kill()
-                return
-        time.sleep(0.2)
-    process.kill()
-    pytest.fail("the test application did not open a window within 20 s")
+def app_process(desktop, tmp_path):
+    """The controlled window, started by the test and killed afterwards.
+
+    The child's output is captured rather than discarded. On the native run at
+    fcff708 every test that needs this fixture failed with "did not open a window"
+    and the reason had gone to DEVNULL, so the whole suite cost twenty timeouts
+    and still said nothing. The output is now part of the failure.
+    """
+    out_path = tmp_path / "test-app.out"
+    err_path = tmp_path / "test-app.err"
+
+    def output() -> str:
+        parts = []
+        for label, path in (("stdout", out_path), ("stderr", err_path)):
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:  # pragma: no cover - the file always exists here
+                text = ""
+            if text:
+                parts.append(f"{label}:\n{text}")
+        return "\n".join(parts) or "(the child wrote nothing to stdout or stderr)"
+
+    with open(out_path, "wb") as out, open(err_path, "wb") as err:
+        process = subprocess.Popen(APP_COMMAND, stdout=out, stderr=err)
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            for window in desktop.list_windows():
+                if test_app.TITLE in window.title:
+                    yield process, window
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:  # pragma: no cover - stubborn child
+                        process.kill()
+                    return
+            code = process.poll()
+            if code is not None:
+                pytest.fail(
+                    f"the test application exited with code {code} before opening a window\n{output()}")
+            time.sleep(0.1)
+        process.kill()
+        pytest.fail(f"the test application did not open a window within 20 s\n{output()}")
 
 
 @pytest.fixture()
@@ -881,3 +906,24 @@ def test_an_elevated_target_is_refused_natively(session, app_process):
     assert excinfo.value.detail["target_integrity"] == target_level
     assert any(w.handle == window.handle for w in session["surface"].backend.list_windows()), \
         "the refusal must not have touched the elevated window"
+
+
+@needs_windows
+def test_the_test_application_starts_and_exits_cleanly(tmp_path):
+    """The application on its own, in seconds, with its output attached.
+
+    Every other test in this file depends on this window coming up. Discovering
+    that it cannot by waiting twenty seconds, twenty-one times, is how the run at
+    fcff708 spent seven minutes learning one fact.
+    """
+    out_path = tmp_path / "start.out"
+    err_path = tmp_path / "start.err"
+    with open(out_path, "wb") as out, open(err_path, "wb") as err:
+        finished = subprocess.run([*APP_COMMAND, "--exit-after", "3"],
+                                  stdout=out, stderr=err, timeout=60)
+    written = "\n".join(
+        f"{label}:\n{path.read_text(encoding='utf-8', errors='replace').strip()}"
+        for label, path in (("stdout", out_path), ("stderr", err_path))
+        if path.read_text(encoding="utf-8", errors="replace").strip()
+    )
+    assert finished.returncode == 0, f"exit code {finished.returncode}\n{written}"

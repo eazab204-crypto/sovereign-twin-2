@@ -57,7 +57,7 @@ number to compare against. Paste the last five lines.
 python -m pytest tests/test_host_native.py -q -m windows --run-native -rA --junitxml=native.xml
 ```
 
-Expected: 28 passed and 4 skipped. The four skips are the tests that need you at
+Expected: 29 passed and 4 skipped. The four skips are the tests that need you at
 the keyboard (step 4), and they say so in the skip reason. The suite runs only
 when asked, and `--run-native` is how you ask. Paste the whole output; if
 something fails, the failure message is the useful part, not a problem to hide.

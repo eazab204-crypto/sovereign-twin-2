@@ -38,6 +38,42 @@ this project that was produced by the host's own suite rather than by a harness.
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
 
+**The native run at `fcff708` was a regression, and it was the test application.**
+7 passed, 4 failed, 21 errors, 433 s. Every one of the 21 errors was the same
+thing: "the test application did not open a window within 20 s", at 20 s each.
+
+The cause, once the application was run on its own:
+
+```
+File ".../host/test_app.py", line 195, in create
+    win32gui.SetTimer(self.hwnd, MIRROR_TIMER, 250, None)
+AttributeError: module 'win32gui' has no attribute 'SetTimer'
+```
+
+The extended application starts a timer to publish its control state, and
+`win32gui` does not own `SetTimer`. It died before its window existed, so every
+test that needed the window timed out, and the traceback was going to `DEVNULL`.
+
+Three things were fixed, and the third is the one that matters beyond this defect:
+
+- the timer now goes to `user32` through ctypes, where the signature is explicit
+  and there is no module to be wrong about;
+- the fixture captures the child's stdout and stderr and puts both in the failure
+  message, and fails as soon as the child exits rather than waiting out the timeout;
+- `tests/test_host_app_startup.py` runs the application's startup path against
+  **strict** stand-ins for the three pywin32 modules that expose only the names the
+  real modules have, and a native test starts the application with `--exit-after 3`
+  and fails in seconds if it cannot come up. Three of those tests are red against
+  the defective application and green against the fix.
+
+The lesson is not that `win32gui` lacks `SetTimer`. It is that **a fixture which
+waits out a timeout without reading the child's output turns a one-line error into a
+mystery.** The timer was one line; the cost was seven minutes and twenty-one
+identical failures, because the one stream that held the answer was pointed at
+`DEVNULL`. Reading the child's output, failing the moment it exits, and running its
+startup path against strict stand-ins on every platform are the parts worth keeping;
+the timer fix is incidental next to them.
+
 **The capability-closure round: two defects found before any native run.** The
 specialist's closure brief asked for the five actions that had never been performed
 against a real control. Reading the mapping first, rather than writing tests against

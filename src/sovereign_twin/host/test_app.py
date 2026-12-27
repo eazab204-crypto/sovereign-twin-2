@@ -24,6 +24,7 @@ here and is reached through the host package instead.
 from __future__ import annotations
 
 import argparse
+import sys
 
 #: The window title the native tests look for.
 TITLE = "Sovereign Host Test App"
@@ -54,7 +55,10 @@ STATE_IDLE = "state:none"
 #: control's own state on a timer instead of trusting its own notifications.
 COMBO_STATE_PREFIX = "combo:"
 CHECK_STATE_PREFIX = "check:"
-MIRROR_TIMER = 1
+MIRROR_TIMER = 2
+#: The ``--exit-after`` timer. Distinct from the mirror, because a WM_TIMER
+#: carries only the id: sharing one meant the exit was swallowed by the mirror.
+EXIT_TIMER = 1
 
 CLASS_NAME = "SovereignHostTestApp"
 DIALOG_CLASS = "SovereignHostTestDialog"
@@ -71,6 +75,25 @@ ID_COMBO = 1007
 ID_SECOND = 1008
 ID_CHECK = 1009
 ID_CHILD_BUTTON = 1010
+
+
+def set_timer(hwnd: int, timer_id: int, elapse_ms: int) -> int:
+    """Start a WM_TIMER for this window, without guessing which module owns it.
+
+    ``win32gui`` has no ``SetTimer``: the first native run of the extended test
+    application died on ``AttributeError: module 'win32gui' has no attribute
+    'SetTimer'`` before the window existed, and every test that needed the window
+    timed out waiting for it. The call goes to ``user32`` through ctypes, where the
+    signature is explicit and there is no module to be wrong about.
+    """
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.SetTimer.restype = ctypes.c_void_p
+    user32.SetTimer.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint,
+                                ctypes.c_void_p)
+    return int(user32.SetTimer(ctypes.c_void_p(int(hwnd)), ctypes.c_void_p(int(timer_id)),
+                               int(elapse_ms), None) or 0)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -151,15 +174,22 @@ def main(argv: list[str] | None = None) -> int:
                 16, 110, 400, 24, self.hwnd, ID_RESULT, instance, None,
             )
             # -- the second row: one real control per advertised action ------
+            # Each step is marked on stderr before it runs. A startup failure then
+            # names the call that failed instead of leaving "did not open a window"
+            # as the whole story.
+            self.mark("combo label")
             win32gui.CreateWindow("STATIC", COMBO_NAME, win32con.WS_CHILD | win32con.WS_VISIBLE,
                                   16, 150, 60, 20, self.hwnd, 0, instance, None)
+            self.mark("combo box")
             self.combo = win32gui.CreateWindow(
                 "COMBOBOX", "", win32con.WS_CHILD | win32con.WS_VISIBLE
                 | win32con.CBS_DROPDOWNLIST | win32con.WS_VSCROLL,
                 80, 148, 180, 120, self.hwnd, ID_COMBO, instance, None,
             )
+            self.mark("combo items")
             for item in COMBO_ITEMS:
-                win32gui.SendMessage(self.combo, win32con.CB_ADDSTRING, 0, item)
+                self.add_combo_item(item)
+            self.mark("second field")
             win32gui.CreateWindow("STATIC", SECOND_FIELD_LABEL,
                                   win32con.WS_CHILD | win32con.WS_VISIBLE,
                                   16, 190, 60, 20, self.hwnd, 0, instance, None)
@@ -168,16 +198,19 @@ def main(argv: list[str] | None = None) -> int:
                 | win32con.ES_LEFT | win32con.ES_AUTOHSCROLL,
                 80, 188, 180, 24, self.hwnd, ID_SECOND, instance, None,
             )
+            self.mark("check box")
             self.check = win32gui.CreateWindow(
                 "BUTTON", CHECK_NAME, win32con.WS_CHILD | win32con.WS_VISIBLE
                 | win32con.BS_AUTOCHECKBOX,
                 280, 188, 120, 24, self.hwnd, ID_CHECK, instance, None,
             )
+            self.mark("child button")
             win32gui.CreateWindow(
                 "BUTTON", CHILD_BUTTON, win32con.WS_CHILD | win32con.WS_VISIBLE
                 | win32con.BS_PUSHBUTTON,
                 16, 230, 120, 30, self.hwnd, ID_CHILD_BUTTON, instance, None,
             )
+            self.mark("state labels")
             self.state = win32gui.CreateWindow(
                 "STATIC", STATE_IDLE, win32con.WS_CHILD | win32con.WS_VISIBLE,
                 16, 275, 300, 24, self.hwnd, ID_STATE, instance, None,
@@ -192,9 +225,35 @@ def main(argv: list[str] | None = None) -> int:
                 win32con.WS_CHILD | win32con.WS_VISIBLE,
                 16, 300, 200, 24, self.hwnd, 0, instance, None,
             )
-            win32gui.SetTimer(self.hwnd, MIRROR_TIMER, 250, None)
+            self.mark("mirror timer")
+            set_timer(self.hwnd, MIRROR_TIMER, 250)
+            self.mark("showing")
             win32gui.ShowWindow(self.hwnd, win32con.SW_SHOW)
             win32gui.UpdateWindow(self.hwnd)
+
+        def mark(self, step: str) -> None:
+            """Say where startup got to, on stderr, before the step that may fail."""
+            print(f"test-app: {step}", file=sys.stderr, flush=True)
+
+        def add_combo_item(self, item: str) -> None:
+            """Add one item, by the plain call and then by an explicit buffer.
+
+            ``SendMessage`` with a Python string is the usual idiom and works on
+            pywin32 builds that marshal it; where it does not, the string is passed
+            as a null-terminated buffer instead. A failure here must not stop the
+            application: an empty combo box makes one test fail with a message,
+            while an exception here takes down all twenty-one.
+            """
+            try:
+                win32gui.SendMessage(self.combo, win32con.CB_ADDSTRING, 0, item)
+                return
+            except Exception as exc:
+                print(f"test-app: CB_ADDSTRING as a string failed: {exc!r}", file=sys.stderr, flush=True)
+            try:
+                win32gui.SendMessage(self.combo, win32con.CB_ADDSTRING, 0,
+                                     item.encode("utf-16-le") + b"\x00\x00")
+            except Exception as exc:
+                print(f"test-app: CB_ADDSTRING as a buffer failed: {exc!r}", file=sys.stderr, flush=True)
 
         def open_dialog(self) -> None:
             if self.dialog:
@@ -245,9 +304,19 @@ def main(argv: list[str] | None = None) -> int:
             self.child = None
 
         def on_timer(self, hwnd, msg, wparam, lparam) -> None:
+            if wparam == EXIT_TIMER:
+                win32gui.PostQuitMessage(0)
+                return
             if wparam != MIRROR_TIMER:
                 return
-            self.mirror()
+            try:
+                self.mirror()
+            except Exception:
+                # Publishing state is a convenience for the tests. It must never
+                # be able to take the application down: a timer that raises inside
+                # the message loop kills the window the tests are driving, and the
+                # failure then looks like "the application did not start".
+                pass
 
         def mirror(self) -> None:
             """Publish what the two controls actually hold, however they changed."""
@@ -299,10 +368,22 @@ def main(argv: list[str] | None = None) -> int:
             win32gui.PostQuitMessage(0)
 
     app = App()
-    app.create()
+    try:
+        app.create()
+    except Exception:
+        # A startup failure must be legible: the tests capture this stream and put
+        # it in the failure message, because "the application did not open a
+        # window" with no traceback is a mystery that costs twenty timeouts.
+        import traceback
+
+        traceback.print_exc()
+        print("the test application failed to start", file=sys.stderr, flush=True)
+        return 2
     if args.exit_after:
-        timer = win32gui.SetTimer(app.hwnd, 1, int(args.exit_after * 1000), None)
-        assert timer
+        timer = set_timer(app.hwnd, EXIT_TIMER, int(args.exit_after * 1000))
+        if not timer:
+            print("test-app: the exit timer could not be set", file=sys.stderr, flush=True)
+            return 3
     win32gui.PumpMessages()
     return 0
 
