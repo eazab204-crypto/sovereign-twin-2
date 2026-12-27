@@ -23,13 +23,16 @@ python --version
 
 Expected: `Python 3.12.x`, and a version starting `10.0.19045`.
 
-## 1. Get the branch and install
+## 1. Get the code and install
+
+Phase 1 was merged into `main` at `cf13e6f`, and the branch it came from is
+identical to it. Either ref works; `main` is the one to use from now on.
 
 ```powershell
 cd <the repository folder>
 git fetch origin
-git checkout phase-0-reuse-first
-git pull --ff-only origin phase-0-reuse-first
+git checkout main
+git pull --ff-only origin main
 git log --oneline -1
 python -m pip install -r requirements-dev.txt
 python -m pip install -e ".[host]"
