@@ -26,9 +26,9 @@ Evidence classes, as the contract defines them:
 | T6 — five tools, separate entry point | E1 | five valid Draft 2020-12 schemas, the refusals at the schema boundary, the Phase 0 registry unchanged, both entry points seeing one database | that the tools drive a real desktop |
 | T7 — verifiers | E1 | an unchanged desktop is `effect_unknown`, an already-true post-condition is not proof, a tampered screenshot fails, a killed action leaves its pre-action image | that a real screenshot matches the real screen |
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
-| T9 — native suite | **E3, green** (owner's machine, `47b341c`) | 19 passed, 3 skipped, 0 failed, 414 deselected at 01:07 on 27 December 2026; every scenario the suite holds ran on a real desktop, and each of the ten earlier runs found a real defect in code that was green at E1 | the three keyboard scenarios, which need a person and `--run-native-manual`; nothing in it proves the elevated-session path |
-| T5-A — final acceptance | **closed, 22 of 22 at E3** | every scenario the native suite holds passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | nothing about elevation, and nothing about the four actions the suite never performs (see the limitations document) |
-| T10 — CI and acceptance wiring | **green since the setup fix, most recently `b510e07`** | the separate `windows-2022` host job: 411 passed, 3 skipped, 22 deselected in the unit step, 19 passed and 3 skipped in the native step, capability `PASS`; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
+| T9 — native suite | **E3, green** (owner's machine, `b2eb30b`) | 29 passed, 4 skipped, 0 failed in 41.60 s on 27 December 2026: the run that carries this round's fixes, with `keypress`, `set_value`, `select` (combo and toggle), `focus`, `close_window` and `launch` with its refusal among the 29 | the four owner scenarios, which need a person and `--run-native-manual`; nothing in it proves the elevated-session path |
+| T5-A — final acceptance | **closed at `47b341c` on the suite as it stood** (22 of 22); the suite now holds 33 scenarios, and at `b2eb30b` the 29 automated ones pass at E3, with the four owner scenarios pending | at `47b341c` every scenario then in the suite passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | the four owner scenarios on the current suite, and nothing about elevation |
+| T10 — CI and acceptance wiring | **green since the setup fix, most recently `b2eb30b`** (27 December 2026, all five workflows) | the separate `windows-2022` host job: 436 passed, 3 skipped, 33 deselected in the unit step, 29 passed and 4 skipped in the native step in 25.97 s, capability `PASS` with "29 native tests executed and passed, 4 skipped"; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
 
 **E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
 2026, commit `92991f6`: **370 passed, 2 skipped, 18 deselected, 0 failed**. That
@@ -49,8 +49,26 @@ including its refusal. The four skips are the keyboard and elevated scenarios, w
 need a person.
 
 That is **E2**, not E3: it is Windows Server 2022 on a hosted runner, not the owner's
-Windows 10 machine. What remains unproven is what only his machine can show — the
-four keyboard scenarios, and the same 29 tests on Windows 10.
+Windows 10 machine.
+
+**E3 is now recorded at the same tip.** The owner ran the suite on his own machine on
+the evening of 27 December 2026: Windows 10 Pro 22H2, build 10.0.19045, Python
+3.12.10, at `b2eb30b` after `git pull --ff-only` fast-forwarded his clone from
+`7846260` (10 files changed, 499 insertions, 234 deletions). **29 passed, 4 skipped,
+0 failed in 41.60 s.** The 29 are the same tests CI ran, and the four skips are the
+owner scenarios, each with the reason "this scenario needs the owner at the keyboard:
+pass --run-native-manual or set ST_NATIVE_MANUAL=1".
+
+That closes a gap this document carried until now. His clone had been at `1f297a0`,
+before any of the fixes in this round, so `select`, `close_window` and `launch` had
+E2 evidence and nothing from his machine. They now have both, and so do `keypress`,
+`set_value` and `focus`.
+
+One machine fact belongs in the record: `git` is still not on his PATH, so every git
+command ran as `& "C:\Program Files\Git\cmd\git.exe"`.
+
+What E3 does not cover at this commit: the four owner scenarios, three keyboard ones
+and the elevated refusal, and nothing about an elevated session beyond that refusal.
 
 **The first Windows CI run of the rewritten application was 28 passed, 1 failed,
 4 skipped, and the failure was the verifier rather than the action.**
@@ -239,11 +257,14 @@ machine, 0 failed.** The distinction the earlier text drew still holds and is no
 met rather than waived: the suite being green was not the acceptance gate, and the
 three keyboard scenarios were the difference.
 
-What E3 still does not establish is named in the limitations document and in
-`docs/phase1-native-windows-report.md`: the elevated-session refusal, the four
-actions the suite never performs (`keypress`, `set_value`, `select`, `focus`, and
-`close_window`'s actual close), and any application other than the controlled test
-app and Notepad.
+What E3 did not establish at that tip is named in the limitations document and in
+`docs/phase1-native-windows-report.md`: the elevated-session refusal, the five
+actions the suite then never performed (`keypress`, `set_value`, `select`, `focus`,
+and `close_window`'s actual close), and any application other than the controlled
+test app and Notepad. The capability-closure round then closed the five actions:
+E2 first, 29 of 29 in CI at `80ce487`, and E3 after it, 29 passed and 4 skipped at
+`b2eb30b`. What remains at E3 today is the four owner scenarios, the elevated
+refusal among them.
 
 **The Windows CI job ran, failed twice, and is now green.** Two runs of
 `.github/workflows/windows-host.yml` — at `d9fa807` and at `47b341c` — failed at
@@ -529,10 +550,10 @@ glossed.
 
 ## The suite as it stands
 
-`pytest tests -q` → **414 passed, 22 skipped, 0 failed**, of which 354 are host
-tests. The 22 skips are the native scenarios (which need Windows and `--run-native`)
-and the manual ones (which need the owner at the keyboard); nothing is skipped to
-keep the suite green.
+`pytest tests -q` → **439 passed, 33 skipped, 0 failed**. The 33 skips are the
+native scenarios, which need Windows and `--run-native`, the four owner ones among
+them; nothing is skipped to keep the suite green. On Windows the same suite reports
+436 passed, 3 skipped and 33 deselected, which is what the CI job records.
 
 | File | Tests | Covers |
 |---|---|---|
@@ -552,9 +573,9 @@ keep the suite green.
 | `tests/test_host_cli.py` | 8 | the separate entry point |
 | `tests/test_host_acceptance.py` | 9 | T10 the capability report that fails a skipped run |
 | `tests/test_host_native_gate.py` | 8 | the two ways into the native suite |
-| `tests/test_host_native.py` | 22 | T9 the twelve scenarios, N1–N5, kill-quarantine (Windows only) |
+| `tests/test_host_native.py` | 33 | T9 the twelve scenarios, N1–N5, kill-quarantine, and the nine action tests (Windows only) |
 
-The Phase 0 suite is inside the same 414 and is unchanged: no Phase 0 file has
+The Phase 0 suite is inside the same total and is unchanged: no Phase 0 file has
 been edited, and the one place the host could have touched it (the migration
 directory) is recorded as a deviation in the implementation report.
 

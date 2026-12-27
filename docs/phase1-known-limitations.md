@@ -139,8 +139,11 @@ nothing; `select` on a check box was asked for a pattern it does not expose;
 its arguments into pywinauto's `timeout` parameter. All four are fixed and pinned by
 E1 tests.
 
-**What remains:** `select`, `close_window` and `launch` are NATIVE PENDING until the
-re-run, and the matrix says so rather than assuming the fix worked.
+**What remained at that commit:** `select`, `close_window` and `launch` were NATIVE
+PENDING until the re-run, and the matrix said so rather than assuming the fix worked.
+They are closed now: green on `windows-2022` at `80ce487`, and green on the owner's
+machine at `b2eb30b` (29 passed, 4 skipped, 41.60 s). What is still open is the four
+owner scenarios, the elevated refusal among them.
 
 ## 7a. The plan's N1 wording contradicts the detector's design
 

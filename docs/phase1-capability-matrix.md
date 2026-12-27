@@ -29,10 +29,10 @@ controlled Windows integration run; E3 the owner's Windows 10 Pro 22H2 machine.
 | 5 | Type text | `type` | E3 + E2: `test_act_types_into_the_field` | NON-BLOCKING | none | VERIFIED |
 | 5a | Send keyboard shortcuts | `keypress` → pywinauto `type_keys` | **E3**: `test_keypress_sends_a_shortcut_the_application_obeys` — Ctrl+A then a character left only that character in the field | was BLOCKING, now NON-BLOCKING | none needed | VERIFIED |
 | 6 | Set values in input controls | `set_value` → `set_edit_text`, falling back to typing | **E3**: `test_set_value_writes_the_value_the_application_reads` — the application read back the value it was given | was BLOCKING, now NON-BLOCKING | none needed | VERIFIED |
-| 7 | Select items and toggle controls | `select`, pattern chosen by control type, result read back | **failed at E3, then fixed**: the combo path dispatched and changed nothing, and the check box was asked for a pattern it does not expose. Two more defects, fixed below | CONDITIONAL | click the item then type | **E2 green**: the action changed the control and the post-condition read it back on `windows-2022` |
+| 7 | Select items and toggle controls | `select`, pattern chosen by control type, result read back | **E3 + E2**: it failed at E3 first, because the combo path dispatched and changed nothing and the check box was asked for a pattern it does not expose; fixed, and `test_select_picks_the_named_item_in_a_combo_box` and `test_select_toggles_a_check_box` then passed on the owner's machine at `b2eb30b` and on `windows-2022` | CONDITIONAL | click the item then type | VERIFIED |
 | 8 | Focus and activate | `focus` → `set_focus` | **E3**: `test_focus_moves_the_keyboard_focus_the_application_can_see` — the application reported the focus arriving | CONDITIONAL | click then act, which the foreground rule already requires | VERIFIED |
-| 9 | Open windows | `host.windows_launch`, executable allowlist, approval; starts the process and waits for a window owned by its pid | **failed at E3 twice, rewritten, green at E2**: first the arguments went positionally into `Application.start`'s `timeout`, then pywinauto refused the child with `WaitForInputIdle: the process is not a GUI process` (1471) because `python.exe` creates its window after it starts | CONDITIONAL | the application is already open; the allowlist refuses anything unnamed | **E2 green**: the process started and its window was returned on `windows-2022` |
-| 9a | Close windows | `close_window`, approval for every window; the window path no longer resolves an element | **failed at E3, then fixed**: it resolved an element the close was about to destroy and refused as stale | CONDITIONAL | the owner closes it | **E2 green**: the child window closed and the post-condition saw it absent on `windows-2022` |
+| 9 | Open windows | `host.windows_launch`, executable allowlist, approval; starts the process and waits for a window owned by its pid | **E3 + E2**: it failed at E3 twice and was rewritten (first the arguments went positionally into `Application.start`'s `timeout`, then pywinauto refused the child with `WaitForInputIdle: the process is not a GUI process` (1471) because `python.exe` creates its window after it starts); `test_launch_starts_an_allowlisted_executable` and its refusal then passed on the owner's machine at `b2eb30b` and on `windows-2022` | CONDITIONAL | the application is already open; the allowlist refuses anything unnamed | VERIFIED |
+| 9a | Close windows | `close_window`, approval for every window; the window path no longer resolves an element | **E3 + E2**: it failed at E3 first, because it resolved an element the close was about to destroy and refused as stale; fixed, and `test_close_window_closes_the_window_it_names` then passed on the owner's machine at `b2eb30b` and on `windows-2022` | CONDITIONAL | the owner closes it | VERIFIED |
 | 10 | Dialogs, confirmations, application errors | `invoke` on the dialog, `window_absent` post-condition, unresponsive reported not retried, stale ref refused | E3 + E2: three native tests | NON-BLOCKING | none | VERIFIED |
 | 11 | Save, open and verify files through the desktop | no host-specific capability; it is typing into a dialog | none | CONDITIONAL | use the runtime's file tools rather than the GUI, which is safer and already proven | CONDITIONAL |
 | 12 | Elevated applications | `host/integrity.py` reads the target's integrity level; `host.windows_act` refuses a target above the host before any step is built | **none yet**: `test_an_elevated_target_is_refused_natively` needs an elevated window and a person | CONDITIONAL | the owner performs elevated steps; the refusal is the boundary | NATIVE PENDING |
@@ -167,10 +167,13 @@ Phase 1 is **accepted with named conditions**, on the evidence recorded in
 
 - No unresolved BLOCKING limitation remains: `keypress` and `set_value` were the
   two, and both passed natively on the owner's machine.
-- The five actions that had no evidence at the start of this round — `keypress`,
-  `set_value`, `select`, `focus`, `close_window` — now pass on a real Windows desktop
-  in CI (29 of 29 automated native tests, 4 skipped as keyboard scenarios), and
-  `launch` does too. That is E2. E3 for the same tests is the owner's next run.
+- The five actions that had no evidence at the start of this round, `keypress`,
+  `set_value`, `select`, `focus` and `close_window`, now pass on a real Windows
+  desktop in CI (29 of 29 automated native tests, 4 skipped as owner scenarios), and
+  `launch` does too. That was E2. As of 27 December 2026 it is E3 as well: the owner
+  ran the same suite on his Windows 10 machine at `b2eb30b` and got 29 passed,
+  4 skipped, 0 failed in 41.60 s. What is still outstanding at E3 is the four owner
+  scenarios, the elevated refusal among them.
 - The conditional capabilities have fallbacks that are safe today, and each is
   named in the matrix rather than implied.
 - The documentation matches the implementation at the commit this file ships with;

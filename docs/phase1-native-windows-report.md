@@ -5,21 +5,24 @@ evidence class, and what the result does and does not establish. Written after t
 eleven native runs and the two Windows CI runs of this round, and current to the
 tip it names.
 
-**Machine:** the owner's Windows 10 Pro 22H2, build 10.0.19045, Python 3.12.
+**Machine:** the owner's Windows 10 Pro 22H2, build 10.0.19045, Python 3.12.10.
 **Branch:** `phase-0-reuse-first`.
-**Green native run:** tip `47b341c`, 27 December 2026, 01:07 EET.
-**Suite as it stands at that tip:** 414 passed, 22 skipped on the build machine
-(the 22 are the native scenarios, which only run on Windows when asked).
+**Green native run:** tip `b2eb30b`, 27 December 2026, evening EET: 29 passed,
+4 skipped, 0 failed in 41.60 s.
+**The run before it:** tip `47b341c`, 27 December 2026, 01:07 EET: 22 of 22, on the
+suite as it stood then.
+**Suite as it stands at `b2eb30b`:** 33 native scenarios, 29 of which run unattended
+and 4 of which need a person; 439 passed, 33 skipped on the build machine.
 
 ## 1. The result
 
 | What ran | Where | Result |
 |---|---|---|
-| The automated native suite | the owner's machine | **19 passed, 3 skipped, 0 failed** |
-| The three keyboard scenarios | the owner's machine, run separately | **3 passed** (2.58 s, 14.08 s, 120.15 s) |
-| The native suite in total | the owner's machine | **22 of 22 passed, 0 failed** |
-| The host tests on Windows | `windows-2022` CI | **green at every tip it has run since the Chromium step was added**, most recently `b510e07`: 411 passed, 3 skipped, 22 deselected, and 19 passed with 3 skipped in the native step (see §5) |
-| The whole suite off Windows | build machine | 414 passed, 22 skipped |
+| The automated native suite, at `b2eb30b` | the owner's machine | **29 passed, 4 skipped, 0 failed in 41.60 s** |
+| The three keyboard scenarios, at `47b341c` | the owner's machine, run separately | **3 passed** (2.58 s, 14.08 s, 120.15 s); they have not been re-run on the suite as it stands |
+| The native suite in total | the owner's machine | **22 of 22 at `47b341c`**, then **29 of 29 automated at `b2eb30b`**, with the four owner scenarios still to run |
+| The host tests on Windows | `windows-2022` CI | **green at every tip it has run since the Chromium step was added**, most recently `b2eb30b`: 436 passed, 3 skipped, 33 deselected, and 29 passed with 4 skipped in the native step (see §5) |
+| The whole suite off Windows | build machine | 439 passed, 33 skipped |
 
 The three keyboard scenarios are not optional decoration. Two of them are the only
 evidence that the activity detector reads a real desktop at all, and the third is
@@ -83,19 +86,23 @@ which is where it now lives. Fixed at `3fdd898`, green natively at `47b341c`.
   provider failure;
 - screenshots as artifacts, and a tampered screenshot failing verification;
 - the post-condition readers against real state;
+- `keypress`, `set_value`, `select` on a combo box and on a check box, `focus`,
+  `close_window`, and `launch` with its refusal, all at `b2eb30b` on his machine,
+  after CI had already shown them;
 - the foreground and session signals, and the activity detector: real input
-  reported, injected input ignored, a lock noticed, a video ignored;
+  reported, injected input ignored, a lock noticed, a video ignored (at `47b341c`,
+  and not yet re-run on the suite as it stands);
 - quarantine after an action is killed by its deadline;
 - the two refusal paths that need a real provider to refuse.
 
 **Not proven anywhere:**
 
-- the four actions the suite never performs: `keypress`, `set_value`, `select`,
-  `focus`. `close_window` is exercised only in the approval test, which stops
-  before it closes anything, so its actual close is unproven too;
+- the four owner scenarios: `reports_real_input`, `lock_and_unlock`,
+  `video_or_reading` and the elevated refusal. All four need a person, and all four
+  skip without `--run-native-manual`;
 - the elevated-session path. The design forbids elevation and refuses an elevated
-  target, but that refusal is E1 only, and the elevation of the machine the native
-  runs happened on was not recorded;
+  target, but that refusal has not been exercised natively on either machine, and
+  the elevation of the machine the native runs happened on was not recorded;
 - a real screenshot matching the real screen beyond the tamper check;
 - any application other than the controlled Win32 test app and Notepad.
 
@@ -128,15 +135,15 @@ real CI run rather than from the owner's laptop. The capability step also refuse
 the run, as designed — a skipped native suite is a failure, not a pass.
 
 **Since the step was added the job has been green on every tip it has run**, most
-recently at `b510e07` on 27 December 2026. Every step passes:
+recently at `b2eb30b` on 27 December 2026. Every step passes:
 
 | Step | Result |
 |---|---|
 | Install Chromium for Playwright | success |
-| Host unit and adapter tests on Windows | 411 passed, 3 skipped, 22 deselected in 29.48 s |
+| Host unit and adapter tests on Windows | 436 passed, 3 skipped, 33 deselected in 38.94 s |
 | The five tools register on Windows | success |
-| Native suite (real UIA, real input, real kills) | 19 passed, 3 skipped in 11.47 s |
-| Host capability (a skipped native suite is a failure, not a pass) | `PASS` — "19 native tests executed and passed, 3 skipped" |
+| Native suite (real UIA, real input, real kills) | 29 passed, 4 skipped in 25.97 s |
+| Host capability (a skipped native suite is a failure, not a pass) | `PASS` — "29 native tests executed and passed, 4 skipped" |
 
 This report deliberately does not count runs: every push starts another one, and a
 count would be wrong within minutes. **The Actions page is the authority on the
@@ -164,14 +171,15 @@ ran there, because they skip, which is why the CI native result is 19 of 22.
 
 **Accept Phase 1 as a working Windows host agent, on this evidence, with the limits
 in §4 named in the acceptance.** The host has driven a real Windows desktop end to
-end — reading, referencing, invoking, clicking, typing, verifying and refusing —
-with 22 of 22 native tests passing on the owner's machine, a Windows CI job that is
-green at every tip it has run since its own setup was fixed, and no failing test
-anywhere; what it has not done is prove the elevated-session refusal, four of its
-eight actions, or that its CI job stays green over time.
+end, reading, referencing, invoking, clicking, typing, keying shortcuts, setting
+values, selecting, focusing, launching, closing, verifying and refusing, with 29 of
+29 automated native tests passing on the owner's machine at `b2eb30b`, a Windows CI
+job that is green at every tip it has run since its own setup was fixed, and no
+failing test anywhere; what it has not done is prove the four owner scenarios, the
+elevated refusal among them, or that its CI job stays green over time.
 
 The three items that would change this verdict are, in order of value: time and
 dependency churn passing over the host job without a failure, so that its green
-state becomes a history rather than a state; a native test for the five unproven
-actions; and one recorded non-elevated run on the owner's machine with the elevation
-stated.
+state becomes a history rather than a state; the four owner scenarios on the current
+suite, the elevated refusal included; and a recorded statement of the elevation of
+the machine the native runs happen on.

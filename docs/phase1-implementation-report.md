@@ -130,40 +130,44 @@ baseline** except the two additive dependency blocks A17 already permits.
 
 - **A CI job with a history rather than a state.** The host job failed twice on a
   missing Playwright browser in the job itself, and has been green on every tip it
-  has run since that step was added, most recently at `b510e07` on 27 December 2026
-  (411 passed, 3 skipped, 22 deselected in the unit step; 19 passed, 3 skipped in
+  has run since that step was added, most recently at `b2eb30b` on 27 December 2026
+  (436 passed, 3 skipped, 33 deselected in the unit step; 29 passed, 4 skipped in
   the native step; capability `PASS`). The Actions page is the authority on its
   current state; this document does not count runs, and a passing job on
   `windows-2022` is not the same claim as a stable one, or as his machine.
 - **The elevated-session refusal.** E1 only. The design forbids elevation and
   refuses an elevated target, and no run has recorded the elevation it happened in.
-- **Four of the eight actions.** `keypress`, `set_value`, `select` and `focus` are
-  never performed by the native suite, and `close_window` stops at the approval.
+- **Four of the eight actions.** At the tip this section was written for, `keypress`,
+  `set_value`, `select` and `focus` were never performed by the native suite, and
+  `close_window` stopped at the approval. The capability-closure round closed all
+  five: nine native tests, green at E2 (`80ce487`) and at E3 (`b2eb30b`).
 - **`docs/phase1-native-windows-report.md`** is written; what it cannot say is
   anything beyond the machine and the runs it names.
 - **The release recommendation** is in that report. It is an acceptance with the
   limits named, not a clean bill: nothing failed, and three gaps are open.
 - **The five actions that had no native evidence.** The capability-closure round
   fixed two mapping defects and wrote nine native tests and one manual elevated
-  test for them; see `docs/phase1-capability-matrix.md`. None of those tests has
-  run on Windows yet, so the matrix marks them NATIVE PENDING and nothing here
-  claims them.
+  test for them; see `docs/phase1-capability-matrix.md`. Those nine have now run:
+  29 of 29 automated native tests pass on `windows-2022` at `80ce487` and on the
+  owner's machine at `b2eb30b`, and the matrix marks the five VERIFIED. The elevated
+  test is the one still pending, because it needs an elevated window and a person.
 
 ## Release recommendation
 
 **Accept Phase 1 as a working Windows host agent on this evidence, with the limits
 named in `docs/phase1-native-windows-report.md` §4 carried into the acceptance.**
 
-The grounds, stated as narrowly as the evidence allows: 22 of 22 native scenarios
-passed on the owner's Windows 10 machine, driving a real desktop from read to
-verified action; the whole suite is 414 passed and 22 skipped on the build machine
-with nothing skipped that could have run; 411 host tests passed on Windows Server
+The grounds, stated as narrowly as the evidence allows: 29 of 29 automated native
+scenarios passed on the owner's Windows 10 machine at `b2eb30b`, driving a real
+desktop from read to verified action, and 22 of 22 passed there at `47b341c` before
+the suite grew; the whole suite is 439 passed and 33 skipped on the build machine
+with nothing skipped that could have run; 436 host tests passed on Windows Server
 2022 in CI; and every defect the native runs found is fixed with a test that was
 red before it.
 
 What this does not say: that the host is safe against an elevated target (E1
-only), that all eight of its actions have been performed against a real control
-(four have not), that it has ever driven an application other than the controlled
-test app and Notepad, or that its CI job is stable. The job has been green on every
-tip it has run since the Chromium step was added; the Actions page is the authority
-on that, not this document.
+only, with the native refusal still pending), that the four owner scenarios have
+run on the current suite, that it has ever driven an application other than the
+controlled test app and Notepad, or that its CI job is stable. The job has been
+green on every tip it has run since the Chromium step was added; the Actions page is
+the authority on that, not this document.
