@@ -654,19 +654,33 @@ def test_win32_ignores_injected_input():
 @needs_windows
 @needs_owner
 def test_win32_reports_real_input():
-    """The other half: a key pressed by hand is reported, within a second."""
+    """The other half: input from the owner's hands is reported.
+
+    Any real input counts, a mouse move included, because that is what the grant
+    needs: the observer reports presence, not keystrokes. What this test will not
+    accept is an event that was already there when the detector started, which
+    would pass without the owner doing anything at all.
+    """
     from sovereign_twin.host.presence import build_presence_adapter
 
     adapter = build_presence_adapter("observer")
     adapter.start()
     try:
-        print("Press any key on the keyboard now.")
-        deadline = time.time() + 60
-        while time.time() < deadline:
-            if adapter.last_event_at() is not None:
+        started = time.monotonic()
+        if adapter.last_event_at() is not None:
+            pytest.fail("an input event was already recorded when the detector started, "
+                        "so a pass here would not show the owner's input")
+        print("Press any key, or move the mouse, now.")
+        deadline = started + 60
+        while time.monotonic() < deadline:
+            last = adapter.last_event_at()
+            if last is not None:
+                kinds = sorted({event.kind for event in adapter.events()})
+                assert last >= started - 0.05, (last, started)
+                print(f"input reported {last - started:.2f} s after the instruction: {kinds}")
                 return
             time.sleep(0.1)
-        pytest.fail("a key pressed by hand was not reported within 60 s")
+        pytest.fail("input from the owner was not reported within 60 s")
     finally:
         adapter.stop()
 
@@ -684,17 +698,58 @@ def test_win32_detects_foreground_change(session, app_process):
 @needs_windows
 @needs_owner
 def test_win32_detects_lock_and_unlock():
+    """A lock is noticed, and the unlock after it is noticed too.
+
+    The baseline matters as much as the detection. ``session_probe`` reports a
+    reason whenever ``OpenInputDesktop`` fails, so a probe that fails for an
+    environmental reason would pass this test in a second and read as a lock. So
+    the probe has to say "not locked" before the owner touches anything, has to
+    change its answer when Win+L is pressed, and has to change back when the
+    session is unlocked. Without the third step a probe stuck on "locked" would
+    still look like a detector.
+    """
     from sovereign_twin.host.activity import SessionSignal, session_probe
 
     signal = SessionSignal(session_probe)
+
+    baseline_deadline = time.monotonic() + 15
+    while time.monotonic() < baseline_deadline:
+        if signal.reason() is None:
+            break
+        time.sleep(0.25)
+    else:
+        pytest.fail(
+            f"the session probe reports {signal.reason()!r} before anything was locked, "
+            "so a pass from here would prove nothing and this run is refused. Check that "
+            "the test is running in an interactive session on the default desktop.")
+
     print("Lock the workstation with Win+L now, then unlock it.")
-    deadline = time.time() + 120
-    while time.time() < deadline:
-        reason = signal.reason()
-        if reason:
-            return
+    started = time.monotonic()
+    locked_after = None
+    deadline = started + 120
+    while time.monotonic() < deadline:
+        if signal.reason() is not None:
+            locked_after = time.monotonic() - started
+            break
         time.sleep(0.5)
-    pytest.fail("the lock was not detected within 120 s")
+    if locked_after is None:
+        pytest.fail("the lock was not detected within 120 s")
+
+    unlocked_after = None
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        if signal.reason() is None:
+            unlocked_after = time.monotonic() - started
+            break
+        time.sleep(0.5)
+    if unlocked_after is None:
+        pytest.fail(
+            f"the probe saw a lock at {locked_after:.2f} s and never saw the session "
+            "unlock within 180 s, so it cannot tell a locked session from a probe that "
+            "simply fails")
+
+    print(f"lock seen {locked_after:.2f} s after the instruction, unlock seen "
+          f"{unlocked_after:.2f} s after it")
 
 
 @needs_windows
@@ -709,19 +764,29 @@ def test_win32_detects_disconnected_session():
 @needs_windows
 @needs_owner
 def test_win32_does_not_treat_video_or_reading_as_input():
+    """Two minutes of a video, nobody touching the machine, is not activity.
+
+    The comparison has to be in the detector's own clock. It used to be
+    ``last <= time.time()`` against the adapter's monotonic timestamps, and a
+    wall-clock number is larger than a monotonic one on any machine that has not
+    been up for fifty years, so the assertion was true whatever happened: the test
+    slept for two minutes and could not fail.
+    """
     from sovereign_twin.host.presence import build_presence_adapter
 
     adapter = build_presence_adapter("observer")
     adapter.start()
     print("Leave the keyboard and mouse alone for 120 s while a video plays.")
     try:
-        started = time.time()
+        started = time.monotonic()
         deadline = started + 120
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             last = adapter.last_event_at()
-            assert last is None or last <= started, \
-                "input was reported while nobody was touching the machine"
+            assert last is None or last <= started, (
+                f"input was reported {last - started:.2f} s after the instruction while "
+                "nobody was touching the machine")
             time.sleep(1.0)
+        print("no input was reported for 120 s")
     finally:
         adapter.stop()
 
