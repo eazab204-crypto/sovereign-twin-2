@@ -213,8 +213,12 @@ has no path to it, and the integrity boundary is supposed to refuse an elevated
 target — but the refusal is E1 only.
 
 The eleven native runs happened in whatever session the owner's terminal was in,
-and that was not recorded either, so whether the host has run non-elevated on his
-machine is unrecorded.
+and that was not recorded either. It is recorded now, and the answer is not the one
+the design wants: **his machine has UAC disabled machine-wide** (`EnableLUA = 0`,
+`ConsentPromptBehaviorAdmin = 0`), so every process runs at High integrity and
+PowerShell cannot be started non-elevated. There is no medium-integrity session on
+that machine without enabling UAC and rebooting, which nobody is asking him to do
+tonight.
 
 **What this round added:** `host/integrity.py` reads the target's mandatory
 integrity level out of its token, and `host.windows_act` refuses a target above the
@@ -224,11 +228,16 @@ cannot be read reports `unknown`, which is not evidence of elevation, and the
 operating system's own refusal stays behind it as the backstop. A test asserts that
 no code path in the host raises its own privileges.
 
-**What remains:** the refusal has not been observed against a real elevated window.
-`test_an_elevated_target_is_refused_natively` needs an elevated Notepad open and a
-person to start it, and it fails with that instruction rather than passing quietly.
-If the host itself is elevated the test fails and says so, because the design
-forbids an elevated host and that is a finding, not a pass.
+**What remains:** the refusal has not been observed against a real elevated window,
+and on his machine it cannot be: with UAC off, an "elevated" Notepad is at the same
+level as the host, and the test refuses to run from an elevated host at all rather
+than passing quietly. So the boundary is unproven on his hardware for an
+environmental reason, not because the code failed a test.
+
+**What was added for it:** the acceptance report records the host's own integrity
+level and refuses an owner-machine claim made from an elevated host, and the native
+suite prints the reason at the end of every run collected from one. A run that is
+green from an elevated host no longer reads as a clean E3.
 
 ## 10. One deliberate conservatism in the classifier
 

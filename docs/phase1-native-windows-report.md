@@ -8,8 +8,10 @@ tip it names.
 **Machine:** the owner's Windows 10 Pro 22H2, build 10.0.19045, Python 3.12.10.
 **Branch:** `phase-0-reuse-first`.
 **Green native run:** tip `b2eb30b`, 27 December 2026, evening EET: 29 passed,
-4 skipped, 0 failed in 41.60 s, collected from an elevated PowerShell, which is not
-the posture the design supports; a normal-terminal run is the one that counts.
+4 skipped, 0 failed in 41.60 s, collected from a host at High integrity on a machine
+with UAC disabled. That is not the posture the design supports, and no window on
+that machine sits above the host, so the integrity boundary cannot be exercised
+there at all.
 **The run before it:** tip `47b341c`, 27 December 2026, 01:07 EET: 22 of 22, on the
 suite as it stood then.
 **Suite as it stands at `b2eb30b`:** 33 native scenarios, 29 of which run unattended
@@ -20,7 +22,9 @@ and 4 of which need a person; 439 passed, 33 skipped on the build machine.
 | What ran | Where | Result |
 |---|---|---|
 | The automated native suite, at `b2eb30b` | the owner's machine | **29 passed, 4 skipped, 0 failed in 41.60 s** |
-| The three keyboard scenarios, at `47b341c` | the owner's machine, run separately | **3 passed** (2.58 s, 14.08 s, 120.15 s); they have not been re-run on the suite as it stands |
+| The keyboard scenarios, at `47b341c` | the owner's machine, run separately | **3 passed** (2.58 s, 14.08 s, 120.15 s) |
+| The owner scenarios, at `b2eb30b` | the owner's machine, run separately | `reports_real_input` **passed** (8.86 s), `lock_and_unlock` **passed** (5.73 s), `video_or_reading` not yet run, and the elevated refusal **cannot be shown** on a machine where every process is at High integrity |
+| The elevated refusal | nowhere | **unproven**: no machine used so far has had a window above the host |
 | The native suite in total | the owner's machine | **22 of 22 at `47b341c`**, then **29 of 29 automated at `b2eb30b`**, with the four owner scenarios still to run |
 | The host tests on Windows | `windows-2022` CI | **green at every tip it has run since the Chromium step was added**, most recently `b2eb30b`: 436 passed, 3 skipped, 33 deselected, and 29 passed with 4 skipped in the native step (see §5) |
 | The whole suite off Windows | build machine | 439 passed, 33 skipped |
@@ -98,12 +102,12 @@ which is where it now lives. Fixed at `3fdd898`, green natively at `47b341c`.
 
 **Not proven anywhere:**
 
-- the four owner scenarios: `reports_real_input`, `lock_and_unlock`,
-  `video_or_reading` and the elevated refusal. All four need a person, and all four
-  skip without `--run-native-manual`;
+- `video_or_reading` on the suite as it stands: the other two owner scenarios ran at
+  `b2eb30b`, this one has not;
 - the elevated-session path. The design forbids elevation and refuses an elevated
-  target, but that refusal has not been exercised natively on either machine, and
-  the elevation of the machine the native runs happened on was not recorded;
+  target, but that refusal has not been exercised natively on any machine: his runs
+  at High integrity with UAC disabled, so no window sits above the host there, and
+  the test refuses to run from an elevated host by design;
 - a real screenshot matching the real screen beyond the tamper check;
 - any application other than the controlled Win32 test app and Notepad.
 
@@ -181,6 +185,12 @@ elevated refusal among them, or that its CI job stays green over time.
 
 The three items that would change this verdict are, in order of value: time and
 dependency churn passing over the host job without a failure, so that its green
-state becomes a history rather than a state; the four owner scenarios on the current
-suite, the elevated refusal included; and a recorded statement of the elevation of
-the machine the native runs happen on.
+state becomes a history rather than a state; one run of the suite from a host at
+medium integrity on a machine with UAC enabled, which is the only way the integrity
+boundary can be exercised and the only posture the design supports; and
+`video_or_reading` on the suite as it stands.
+
+The third item is new and it is not a code defect: his machine cannot produce a
+medium-integrity session without enabling UAC and rebooting, so the supported
+posture has not been exercised on his hardware, and the acceptance should say so
+rather than let a green count imply otherwise.

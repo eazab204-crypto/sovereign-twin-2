@@ -35,8 +35,8 @@ controlled Windows integration run; E3 the owner's Windows 10 Pro 22H2 machine.
 | 9a | Close windows | `close_window`, approval for every window; the window path no longer resolves an element | **E3 + E2**: it failed at E3 first, because it resolved an element the close was about to destroy and refused as stale; fixed, and `test_close_window_closes_the_window_it_names` then passed on the owner's machine at `b2eb30b` and on `windows-2022` | CONDITIONAL | the owner closes it | VERIFIED |
 | 10 | Dialogs, confirmations, application errors | `invoke` on the dialog, `window_absent` post-condition, unresponsive reported not retried, stale ref refused | E3 + E2: three native tests | NON-BLOCKING | none | VERIFIED |
 | 11 | Save, open and verify files through the desktop | no host-specific capability; it is typing into a dialog | none | CONDITIONAL | use the runtime's file tools rather than the GUI, which is safer and already proven | CONDITIONAL |
-| 12 | Elevated applications | `host/integrity.py` reads the target's integrity level; `host.windows_act` refuses a target above the host before any step is built | **none yet**: `test_an_elevated_target_is_refused_natively` needs an elevated window and a person | CONDITIONAL | the owner performs elevated steps; the refusal is the boundary | NATIVE PENDING |
-| 13 | Owner activity vs agent input | vendored observer, presence-only; injected input filtered | E3: key 2.58 s, lock 14.08 s, video 120.15 s, injected ignored | NON-BLOCKING | boundary: one machine, local session | VERIFIED |
+| 12 | Elevated applications | `host/integrity.py` reads the target's integrity level; `host.windows_act` refuses a target above the host before any step is built | **none, and blocked on his hardware**: UAC is disabled on his machine (`EnableLUA = 0`), so every process runs at High integrity and no window sits above the host; the test also refuses to run from an elevated host, by design | CONDITIONAL | the owner performs elevated steps; the refusal is the boundary | **BLOCKED BY HOST POSTURE** |
+| 13 | Owner activity vs agent input | vendored observer, presence-only; injected input filtered | E3: at `47b341c` key 2.58 s, lock 14.08 s, video 120.15 s, injected ignored; at `b2eb30b` key 8.86 s and lock 5.73 s, with the video scenario not yet run | NON-BLOCKING | boundary: one machine, local session | VERIFIED |
 | 14 | Recovery from timeouts, stale refs, process failure, uncertain outcomes | guard, job object, quarantine, `effect_unknown` verifiers | E3 + E2: killed action quarantined, unresponsive reported, stale ref refused | NON-BLOCKING | none | VERIFIED |
 
 ## 1. Four more defects, found by the first native run
@@ -174,6 +174,12 @@ Phase 1 is **accepted with named conditions**, on the evidence recorded in
   ran the same suite on his Windows 10 machine at `b2eb30b` and got 29 passed,
   4 skipped, 0 failed in 41.60 s. What is still outstanding at E3 is the four owner
   scenarios, the elevated refusal among them.
+- **The posture is the open condition, and it is environmental rather than a code
+  defect.** The E3 run was collected from a host at High integrity on a machine with
+  UAC disabled, so no window on it sits above the host and the integrity boundary
+  cannot be exercised there. The same run therefore says nothing about the supported
+  posture, and the acceptance report now records the host's own integrity level and
+  refuses an owner-machine claim made from an elevated host.
 - The conditional capabilities have fallbacks that are safe today, and each is
   named in the matrix rather than implied.
 - The documentation matches the implementation at the commit this file ships with;
