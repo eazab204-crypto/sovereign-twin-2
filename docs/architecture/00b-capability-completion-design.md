@@ -118,7 +118,7 @@ The state machine, ownership model, `try/finally` cleanup, `atexit` net, per-han
 2. take the exclusive non-blocking lock on that descriptor, which succeeds because the file is ours;
 3. write the JSON, `fsync`, and keep the descriptor open;
 4. `os.link(tmp, claim_path)` publishes the claim atomically: the hard link either creates the name pointing at an inode whose contents are already complete and fsynced, or fails with `FileExistsError` because someone else owns it;
-5. unlink the temp name, and keep holding the lock on the published inode.
+5. keep holding the lock on the published inode. The temp name is removed when the claim is released, not immediately: Windows cannot delete a file that still has an open handle, so unlinking it while the descriptor is held fails with `WinError 32`. The temp name is inert in the meantime, and the sweep removes any temp older than the grace window whose claim is gone. Release therefore runs in the order unlock, close, unlink.
 
 Because the lock is taken before the name exists, there is no window in which a claim name is visible without a live holder, and because publication is a link of an already-written inode, there is no window in which the contents are incomplete. If `os.link` is unsupported on the state directory's filesystem, the design does not fall back to a create-then-write sequence: it reports `claim_unsupported` and the sweep defers, because a degraded claim protocol that can hand the same session to two workers is worse than an uncleaned session that is reported.
 

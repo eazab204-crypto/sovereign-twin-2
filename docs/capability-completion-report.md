@@ -74,14 +74,34 @@ What the negative cases prove, and how:
 - **A partially written claim is deferred while its writer lives** and recovered
   once the writer is dead, in both the test suite and the native script.
 
+## The first Windows run, and what it found
+
+The first CI run on the branch (`52187986236` Phase 0 on Windows, `52187988106`
+Windows Host Agent) failed on nine tests, all in `tests/test_browser_sessions.py`,
+with `PermissionError: [WinError 32] The process cannot access the file because it
+is being used by another process` against a `*.claim.tmp.*` name.
+
+The cause was real and Windows-specific: `acquire` published the claim by hard
+link and then unlinked the temp name while still holding the descriptor, and the
+descriptor is what holds the lock. POSIX allows unlinking an open file; Windows
+does not. The fix is ordering and lifetime: the temp name stays until the claim
+is released, and release runs unlock, close, unlink, so the claim name is removed
+after the handle is gone. The sweep's stale-temp pass now skips temps whose claim
+still exists, so a live claim's temp is never treated as abandoned.
+
+This is the failure a Linux-only run cannot produce, and it is why the Windows job
+matters more than a local green suite. The nine tests are the nine that use the
+claim protocol; the other 545 tests passed on that runner, including the browser
+integration tests against a real Chromium.
+
 ## What is not proven here
 
 Stated plainly, because the difference matters:
 
-1. **The Windows lock and hard-link behaviour has not been verified on Windows 10
-   yet.** It runs in CI on `windows-2022`, and the one-command check below is for
-   the owner's machine. Until that output exists, the `msvcrt` path is covered by
-   CI only.
+1. **The Windows lock and hard-link behaviour has been exercised on
+   `windows-2022` by CI, but not on Windows 10 on the owner's machine.** The
+   one-command check below is for that machine. Until its output exists, the
+   `msvcrt` path is covered by the runner only.
 2. **The "task is no longer active" half of the orphan test is not wired.**
    `SessionRegistry` accepts a `task_active` callable, and the tool surface passes
    `None`, so the sweep decides an orphan by the owner process alone. A session

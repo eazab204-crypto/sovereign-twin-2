@@ -142,21 +142,32 @@ class Claim:
     path: Path
     fd: int
     record: dict
+    temp_path: Path | None = None
     released: bool = False
 
     def release(self) -> None:
+        """Unlock, close, then unlink.
+
+        The order is the opposite of the obvious one for a reason Windows made
+        plain on the first CI run: a file with an open handle cannot be deleted
+        (``WinError 32``), and a byte-range locked one certainly cannot. So the
+        descriptor is released first and the names are removed after.
+        """
         if self.released:
             return
         self.released = True
-        try:
-            self.path.unlink(missing_ok=True)
-        except OSError:
-            pass
         _unlock(self.fd)
         try:
             os.close(self.fd)
         except OSError:
             pass
+        for path in (self.path, self.temp_path):
+            if path is None:
+                continue
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 @dataclass(frozen=True)
@@ -212,8 +223,7 @@ class ClaimManager:
         tmp = self.directory / f"{handle_id}.claim.tmp.{uuid.uuid4().hex}"
         fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
         if not _try_lock(fd):
-            os.close(fd)
-            tmp.unlink(missing_ok=True)
+            _close_and_unlink(fd, tmp)
             return ClaimOutcome(DEFERRED)
         record = _claim_record(claimant, self.ttl_seconds)
         try:
@@ -222,17 +232,25 @@ class ClaimManager:
             try:
                 os.link(tmp, path)
             except FileExistsError:
+                _close_and_unlink(fd, tmp)
                 return ClaimOutcome(DEFERRED)
             except OSError as exc:
+                _close_and_unlink(fd, tmp)
                 raise ClaimUnsupported(
                     f"the state directory cannot publish a claim atomically: {exc}"
                 ) from exc
-        finally:
-            tmp.unlink(missing_ok=True)
-            if not path.exists():
-                _unlock(fd)
-                os.close(fd)
-        return ClaimOutcome(ACQUIRED, claim=Claim(path=path, fd=fd, record=record), claimant=record)
+        except OSError:
+            _close_and_unlink(fd, tmp)
+            raise
+        # The temp name stays until the claim is released: Windows cannot delete a
+        # file that still has an open handle, and the handle is what holds the
+        # lock. The name is inert, and the sweep removes any temp older than the
+        # grace window whose claim is gone.
+        return ClaimOutcome(
+            ACQUIRED,
+            claim=Claim(path=path, fd=fd, record=record, temp_path=tmp),
+            claimant=record,
+        )
 
     # -- contention and recovery -------------------------------------------
     def recover(self, handle_id: str, claimant: ProcessIdentity) -> ClaimOutcome:
@@ -280,6 +298,19 @@ class ClaimManager:
         _write_in_place(fd, json.dumps(new_record).encode("utf-8"))
         return ClaimOutcome(outcome, claim=Claim(path=path, fd=fd, record=new_record),
                             claimant=new_record)
+
+
+def _close_and_unlink(fd: int, path: Path) -> None:
+    """Release a descriptor, then remove its name, in that order."""
+    _unlock(fd)
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _claim_record(claimant: ProcessIdentity, ttl_seconds: int) -> dict:
@@ -635,6 +666,9 @@ class SessionRegistry:
         removed: list[dict] = []
         cutoff = time.time() - TEMP_GRACE_SECONDS
         for path in self.directory.glob("*.claim.tmp.*"):
+            handle_id = path.name.split(".claim.tmp.", 1)[0]
+            if self.claims.claim_path(handle_id).exists():
+                continue  # a live claim's temp name is not abandoned
             try:
                 if path.stat().st_mtime < cutoff:
                     path.unlink(missing_ok=True)
