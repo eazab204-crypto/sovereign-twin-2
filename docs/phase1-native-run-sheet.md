@@ -54,11 +54,20 @@ number to compare against. Paste the last five lines.
 ## 3. The native suite (this is T9)
 
 ```powershell
-python -m pytest tests/test_host_native.py -q -m windows --run-native -rA --junitxml=native.xml
+python -m pytest tests/test_host_native.py -q -m windows --run-native -rA --junitxml=native.xml --basetemp="C:\Users\tech plaza\st-temp"
 ```
 
+`--basetemp` is not decoration on a machine that has run the suite from an elevated
+session: pytest's default temp folder under `AppData\Local\Temp` is owned by that
+session, and a medium-integrity run then fails with a wall of `PermissionError`
+before a single test runs. Pointing it at a folder the current user owns avoids the
+same problem for the `.pytest_cache` directory, which reports one warning per run
+until it is cleared once from an elevated shell.
+
 Expected: 29 passed and 4 skipped. The four skips are the tests that need you at
-the keyboard (step 4), and they say so in the skip reason. The suite runs only
+the keyboard (step 4), and they say so in the skip reason. If a banner reading
+`HOST INTEGRITY: high` prints at the end of the run, the window is elevated: the
+numbers are still real, but the run cannot be offered as E3 evidence. The suite runs only
 when asked, and `--run-native` is how you ask. Paste the whole output; if
 something fails, the failure message is the useful part, not a problem to hide.
 
@@ -109,12 +118,18 @@ refuse. A suite that ran them unattended would be measuring the test harness.
 ## 5. The capability report
 
 ```powershell
-python -m sovereign_twin.host.acceptance --junit native.xml --out host-acceptance.json
+python -m sovereign_twin.host.acceptance --junit native.xml --out host-acceptance.json --claim-owner-machine
 ```
 
 Expected: a JSON report. `PASS` only if native tests executed and none failed.
 If it says `FAIL` because tests were skipped, that is the rule working: a skipped
 native suite is not a pass.
+
+`--claim-owner-machine` says this run is being offered as owner-machine evidence,
+and it is refused (exit 3) when the host itself is elevated, because an elevated
+host has no target above it and cannot establish the integrity boundary. The report
+always records `posture.host_integrity` and `posture.establishes_integrity_boundary`
+whether or not the flag is passed.
 
 ## 6. The five tools, on Windows
 
