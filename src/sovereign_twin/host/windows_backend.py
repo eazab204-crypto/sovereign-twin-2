@@ -48,7 +48,7 @@ ACTIONS = ("invoke", "click", "type_text", "key", "set_value", "select", "focus"
            "close_window", "read_text")
 
 #: How long a responsiveness probe waits for a window to answer.
-RESPONSIVE_PROBE_MS = 750
+RESPONSIVE_PROBE_MS = 2000
 
 
 @dataclass(frozen=True)
