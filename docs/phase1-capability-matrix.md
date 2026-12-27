@@ -195,6 +195,11 @@ Phase 1 is **accepted with named conditions**, on the evidence recorded in
   is FAIL, INCOMPLETE, missing, or a PASS with nothing executed behind it blocks the
   release; the same release without the target is unaffected. Ten tests in
   `tests/test_gate.py` pin both directions.
+- **The gate is connected, not just capable.** The release workflow waits for the
+  host job of the same commit, downloads its artifact from that run, and refuses it
+  unless its commit and the run's `headSha` both match the release candidate; then it
+  calls the gate with `--target windows_host_agent`. How that works, and every case
+  it refuses, is in `docs/release-gate-host-evidence.md`.
 - The documentation matches the implementation at the commit this file ships with;
   where a claim has no evidence behind it, the row says NATIVE PENDING.
 
