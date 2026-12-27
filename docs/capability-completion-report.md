@@ -1,0 +1,137 @@
+# Capability completion: implementation record
+
+Design: `docs/architecture/00b-capability-completion-design.md` (approved).
+Code commit: `2a8ab06c26f1cedac0dfe41320acf009758ed6b9` on branch `capability-completion`.
+
+Phase 1 is untouched. No Phase 1 document, evidence table, acceptance record or
+test was modified, and no Phase 1 scenario was re-run. The four owner scenarios
+stay attributed to `4f37150` and the 29 automated native scenarios to `b2eb30b`.
+
+## What was built
+
+| Area | Files | What it does |
+|---|---|---|
+| Validated process trees | `src/sovereign_twin/processes.py` (558) | identity (pid, exact creation time, image), one validated snapshot of the eligible tree, deepest-first termination with the launched process last, per-signal revalidation, receipts |
+| Process tool | `src/sovereign_twin/host/process_registry.py` (148), `host/windows_tools.py` | `host.windows_process` `inspect`/`terminate` by reference, task binding, launch recording |
+| Window state | `host/windows_backend.py`, `host/windows_tools.py` | `minimize`, `maximize`, `restore`, each verified by reading the state back from the window |
+| Browser sessions and claims | `src/sovereign_twin/browser/sessions.py` (659) | state machine, bounds, ownership, atomic claim publication by hard link, OS lock as the election, orphan sweep |
+| Form submission | `src/sovereign_twin/browser/submission.py` (452) | per-submission nonce, route-bound fetch path, MutationObserver armed before the submit, evidence rules, receipt |
+| Page actions, tabs, downloads | `browser/actions.py` (115), `browser/downloads.py` (113) | actions with read-back, tabs, download integrity |
+| Tool surface | `browser/tools.py` (387) | `browser.session`, `browser.act`, `browser.forms_submit`, `browser.tabs`, `browser.download` |
+| Test site | `src/sovereign_twin/acceptance/form_site.py` (205) | a loopback site whose pages misbehave on purpose: background polling, a timer mutation, a pre-fired request, a second request to the submission endpoint |
+| Native verification | `scripts/verify_windows_session_claims.py` (241) | one command that checks the lock and hard-link behaviour on the owner's machine |
+
+Registration: the host entry point (`python -m sovereign_twin.host`) registers the
+host tools and then the browser tools. The Phase 0 registry keeps exactly its own
+five tools, so the Phase 0 tool surface and its acceptance evidence are unchanged.
+
+Two pinned invariants changed deliberately, as the design said they would:
+`HOST_TOOLS` grows from five to six (with `tests/test_host_invariants.py` asserting
+six) while `EXEMPT_TOOLS` stays exactly the two read tools, and the backend's
+action vocabulary grows from eight to eleven.
+
+## Tests
+
+New test files and what each one actually exercises:
+
+| File | Tests | Basis |
+|---|---|---|
+| `tests/test_process_tree.py` | 12 | real child processes, real psutil identities; identity, ancestry and exclusion cases are produced by editing the record the way the OS would |
+| `tests/test_host_process_tool.py` | 10 | the tool surface: references, task binding, receipts, approval classification |
+| `tests/test_browser_sessions.py` | 21 | real files, real locks, real child processes; concurrency is two processes, not two threads |
+| `tests/test_browser_submission.py` | 18 | 10 evidence-rule tests without a browser, 8 against a real Chromium and the loopback site |
+| `tests/test_browser_tools.py` | 6 | real Chromium: session lifecycle, act, tabs, download, submit through the tool |
+| `tests/test_browser_downloads.py` | 11 | sanitisation, containment, completion, size and hash checks |
+
+Full suite in this environment (Linux, Python 3.10.12, Chromium installed
+locally for the browser tests): **555 passed, 33 skipped, 2 failed**. The two
+failures are `tests/test_mcp_gateway.py`, and they fail identically on `bf3b56e`
+with the changes stashed: they need the `mcp` server to report ready, which this
+sandbox does not provide. They are not related to this work.
+
+What the negative cases prove, and how:
+
+- **A background poll cannot make a failing submission pass.** A page polls every
+  200 ms and displays the poll's `"Saved"` message while its own form post returns
+  500. The submission is reported unverified with the 500 named. The positive
+  control on the same page shape passes.
+- **The nonce never reaches another request.** After a run with polling active,
+  every `/api/poll` request reached the server with no `x-instinct-submit` header
+  and the submission's request carried the nonce. This is the failure the fourth
+  design revision had, asserted directly.
+- **A second request to the same endpoint is a refusal.** The page fires an extra
+  request to the submission endpoint from a capture-phase submit listener; the
+  result is unverified with the match count, never a pass.
+- **A DOM change caused immediately by the response is captured.** The page
+  inserts the success node synchronously in the task that receives the response;
+  the observer record is above the boundary and the submission passes.
+- **A reused pid is not signalled.** A recorded process whose pid now carries a
+  different creation time is reported `exited_naturally` and the holder of the
+  number is left alone. A changed image is `identity_changed` and a changed
+  parent is `ancestry_changed`; neither is signalled.
+- **A TTL never takes a claim from a live claimant.** A holder with `ttl_seconds=0`
+  is reported `claim_overdue` and the competitor defers.
+- **A partially written claim is deferred while its writer lives** and recovered
+  once the writer is dead, in both the test suite and the native script.
+
+## What is not proven here
+
+Stated plainly, because the difference matters:
+
+1. **The Windows lock and hard-link behaviour has not been verified on Windows 10
+   yet.** It runs in CI on `windows-2022`, and the one-command check below is for
+   the owner's machine. Until that output exists, the `msvcrt` path is covered by
+   CI only.
+2. **The "task is no longer active" half of the orphan test is not wired.**
+   `SessionRegistry` accepts a `task_active` callable, and the tool surface passes
+   `None`, so the sweep decides an orphan by the owner process alone. A session
+   whose owner process is alive but whose task has ended is therefore not cleaned
+   by the sweep today; its owner's `finally` and the `atexit` net still close it.
+   Wiring it means reading the runtime's task state, which this change did not do.
+3. **The concurrency tests use real processes for the claim protocol** but the
+   two-worker race is started by the test, not by two independent sweeps of a live
+   system. What that proves is the election, not the scheduling around it.
+4. **The form-post path's nonce check depends on Playwright exposing the post
+   body.** Where `post_data` is unavailable the correlation rests on the accepted
+   event being a main-frame document navigation to the form's own action URL, and
+   the receipt says so. The fetch path does not have that dependency.
+5. **Known limits carried from the design:** reparented descendants are out of
+   reach without a per-launch job object; `atexit` cannot run on `SIGKILL`; a
+   cross-origin fetch endpoint and a form that targets an iframe or a new window
+   are reported unverified rather than submitted.
+
+## Native verification on the owner's machine
+
+One command, in a checkout of this branch:
+
+```
+python scripts/verify_windows_session_claims.py
+```
+
+It prints one `[PASS]` or `[FAIL]` line per check with the observation beside it,
+then a JSON summary, and exits 0 only when every check passed (2 if it is not run
+on Windows, 1 on failure). It works in a temporary directory and touches no real
+browser session.
+
+What it checks, and what the output proves:
+
+1. `hard-link publication is atomic and exclusive`: the published name holds the
+   complete record, and a second link to the same name fails with
+   `FileExistsError`. This is the atomicity the claim protocol depends on.
+2. `an exclusive lock is exclusive across processes`: a child process holds a
+   claim, the parent's attempt is `deferred`. This is `msvcrt.locking` behaving
+   as the election on this Windows build.
+3. `the lock is released when its holder dies`: after the holder is terminated,
+   the next attempt is `recovered`. This is the OS releasing the lock, which is
+   what makes "demonstrably dead" a fact rather than an inference.
+4. `a garbage claim with no holder is recovered as indeterminate`, and
+   `a garbage claim is deferred while its writer lives`: malformed content never
+   authorizes anything, and never blocks recovery after death.
+5. `two workers racing for one dead claim produce exactly one winner`: the status
+   list shows one `recovered` and one `deferred`.
+6. `a TTL never takes a claim from a live claimant`: the competitor is
+   `claim_overdue`, not a winner.
+
+The script also accepts `--allow-non-windows` so the same logic can be exercised
+elsewhere; on Linux it reports every check passing with `fcntl.flock`. That run
+is evidence about the logic, not about Windows.
