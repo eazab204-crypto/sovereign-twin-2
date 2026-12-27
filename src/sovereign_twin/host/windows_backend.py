@@ -669,11 +669,12 @@ class PywinautoBackend:
                 target.set_focus()
                 return {"action": action, "performed": True}
             if action == "read_text":
-                try:
-                    value = target.get_value()
-                except Exception:
-                    value = target.window_text()
-                return {"action": action, "value": str(value or "")}
+                # The same order the select verification uses: a combo box has no
+                # get_value() on a dropdown list and its window_text() is the label
+                # beside it, so selected_text() is what actually holds the selection.
+                # Reading only get_value/window_text made a working selection look
+                # like a failed one on the CI runner.
+                return {"action": action, "value": str(_current_text(target) or "")}
             raise HostUnavailable(f"unknown action {action!r}", action=action)
         except (StaleRef, HostUnavailable):
             raise

@@ -643,6 +643,26 @@ def test_launch_times_out_when_no_window_ever_appears(monkeypatch):
     assert "no window owned by pid" in str(excinfo.value)
 
 
+def test_reading_a_combo_box_returns_its_selection_not_its_label():
+    # A dropdown-list combo has no get_value() and its window_text() is the label
+    # beside it, so a verifier reading it that way sees "Choice" and reports a
+    # working selection as a failure.
+    class Combo(RecordingControl):
+        def get_value(self):
+            raise AttributeError("no ValuePattern on a dropdown list")
+
+        def selected_text(self):
+            return self.value
+
+        def window_text(self):
+            return "Choice"
+
+    control = Combo("Choice", control_type="ComboBox")
+    control.value = "Banana"
+    result = _invoke_with(control, "read_text", "ComboBox")
+    assert result["value"] == "Banana"
+
+
 def test_the_backend_never_passes_keywords_to_the_provider():
     source = Path("src/sovereign_twin/host/windows_backend.py").read_text(encoding="utf-8")
     assert "descendants(**" not in source, "the provider is not asked to filter"
