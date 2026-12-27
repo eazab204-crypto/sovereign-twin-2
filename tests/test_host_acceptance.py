@@ -72,6 +72,70 @@ def test_the_report_can_be_written_to_a_file(tmp_path, capsys):
     assert written["capabilities"][0]["name"] == acceptance.CAPABILITY
 
 
+# -- posture: the integrity level a run was collected from
+
+def test_a_medium_host_can_establish_the_integrity_boundary(tmp_path):
+    report = write_report(tmp_path, tests=4)
+    payload = acceptance.capability(acceptance.summarise_junit(report),
+                                    host_integrity="medium")
+    posture = payload["capabilities"][0]["posture"]
+    assert posture["host_integrity"] == "medium"
+    assert posture["establishes_integrity_boundary"] is True
+
+
+def test_an_elevated_host_is_recorded_and_cannot_establish_the_boundary(tmp_path):
+    report = write_report(tmp_path, tests=4)
+    payload = acceptance.capability(acceptance.summarise_junit(report),
+                                    host_integrity="high")
+    capability = payload["capabilities"][0]
+    # The tests did pass, and the report says so. The boundary is a separate claim.
+    assert capability["status"] == "PASS"
+    assert capability["posture"]["establishes_integrity_boundary"] is False
+    assert "high" in capability["posture"]["detail"]
+    assert "design forbids" in capability["posture"]["detail"]
+
+
+def test_an_owner_machine_claim_is_refused_from_an_elevated_host(tmp_path):
+    report = write_report(tmp_path, tests=29, skipped=4)
+    payload = acceptance.capability(acceptance.summarise_junit(report),
+                                    host_integrity="high", claim="owner_machine")
+    capability = payload["capabilities"][0]
+    assert capability["status"] == "FAIL"
+    assert "owner-machine" in capability["detail"]
+    assert "refused" in capability["detail"]
+
+
+def test_an_owner_machine_claim_passes_from_a_medium_host(tmp_path):
+    report = write_report(tmp_path, tests=29, skipped=4)
+    payload = acceptance.capability(acceptance.summarise_junit(report),
+                                    host_integrity="medium", claim="owner_machine")
+    capability = payload["capabilities"][0]
+    assert capability["status"] == "PASS"
+    assert capability["posture"]["establishes_integrity_boundary"] is True
+
+
+def test_an_unreadable_integrity_level_cannot_establish_the_boundary(tmp_path):
+    report = write_report(tmp_path, tests=4)
+    payload = acceptance.capability(acceptance.summarise_junit(report),
+                                    host_integrity="unknown")
+    posture = payload["capabilities"][0]["posture"]
+    assert posture["establishes_integrity_boundary"] is False
+    assert "could not be read" in posture["detail"]
+
+
+def test_the_cli_reads_the_hosts_own_integrity_and_refuses_the_claim(tmp_path, capsys,
+                                                                    monkeypatch):
+    from sovereign_twin.host import integrity
+
+    monkeypatch.setattr(integrity, "own_level", lambda: "high")
+    report = write_report(tmp_path, tests=29, skipped=4)
+    code = acceptance.main(["--junit", str(report), "--claim-owner-machine"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 3
+    assert payload["capabilities"][0]["posture"]["host_integrity"] == "high"
+    assert payload["capabilities"][0]["status"] == "FAIL"
+
+
 def test_the_capability_is_marked_required(tmp_path, capsys):
     report = write_report(tmp_path, tests=2)
     acceptance.main(["--junit", str(report)])

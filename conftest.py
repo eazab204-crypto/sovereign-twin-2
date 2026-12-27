@@ -34,3 +34,22 @@ def pytest_configure(config: pytest.Config) -> None:
         native=bool(config.getoption("run_native", default=False)),
         manual=bool(config.getoption("run_native_manual", default=False)),
     )
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:
+    """Say it out loud when the native suite ran from an elevated host.
+
+    The design forbids an elevated host, and a green count at the end of the run
+    does not say that the boundary was never exercised. This does, in the output
+    the owner pastes back.
+    """
+    if not config.getoption("run_native", default=False):
+        return
+    from sovereign_twin.host import integrity
+
+    level = integrity.own_level()
+    warning = integrity.posture_warning(level)
+    if warning is None:
+        return
+    terminalreporter.write_sep("=", f"HOST INTEGRITY: {level}", yellow=True)
+    terminalreporter.write_line(warning)

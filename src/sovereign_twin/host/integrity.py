@@ -114,6 +114,23 @@ def is_elevated(level: str) -> bool:
     return level in ELEVATED
 
 
+def posture_warning(level: str) -> str | None:
+    """The sentence to print when a run was collected from a host that cannot prove
+    the boundary. ``None`` when the level is ordinary and nothing needs saying.
+
+    An elevated host is not a safer host here: it is a host with no target above
+    it, so the refusal this project claims can never be exercised from one.
+    """
+    if not is_elevated(level):
+        return None
+    return (
+        f"This host is at {level!r} integrity, and the design forbids an elevated "
+        "host: no target sits above it, so this run cannot establish the integrity "
+        "boundary and cannot be offered as owner-machine (E3) evidence. Run the "
+        "suite from a non-elevated session on a machine with UAC enabled."
+    )
+
+
 def target_is_above_us(target_level: str, host_level: str) -> bool:
     """Whether acting on a process at ``target_level`` would cross a boundary.
 
