@@ -251,11 +251,15 @@ def test_exempt_set_is_exactly_the_two_read_tools():
 
 
 def test_every_host_tool_is_classified():
-    assert len(HOST_TOOLS) == 5
+    # Six since the capability-completion work added host.windows_process. The
+    # exempt set above is still exactly the two reads: the count grew, the
+    # exemption did not.
+    assert len(HOST_TOOLS) == 6
     for name in HOST_TOOLS:
         assert classify(name) in ("exempt", "gated")
     assert classify("host.windows_act") == GATED
     assert classify("host.windows_launch") == GATED
+    assert classify("host.windows_process") == GATED
     assert is_exempt("host.windows_read_tree") is True
     # An unknown name is gated, never exempt by default.
     assert classify("host.something_new") == GATED

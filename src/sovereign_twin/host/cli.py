@@ -22,6 +22,7 @@ from ..config import Settings
 from ..errors import SovereignError
 from .config import HostSettings
 from .policy import install_host_policy
+from ..browser.tools import register_browser_tools
 from .windows_tools import register_windows_tools
 
 EXIT_OK = 0
@@ -61,6 +62,14 @@ def cmd_tools(args) -> int:
     host = _host_settings(args)
     with build_runtime(_settings(args), start_mcp=False, build_gateway=False) as runtime:
         registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
+        # The capability-completion browser surface registers on the host entry
+        # point, so the Phase 0 registry keeps exactly the tools it had.
+        if host.enabled:
+            registered = registered + register_browser_tools(
+                runtime.registry, data_dir=runtime.settings.data_dir,
+                headless=runtime.settings.browser_headless,
+                timeout_ms=runtime.settings.browser_timeout_ms,
+            )
         if registered:
             install_host_policy(runtime)
         _print({
@@ -93,6 +102,12 @@ def cmd_status(args) -> int:
 def _prepare(runtime, host: HostSettings):
     """Register the tools, then put the classifier in front of the plain engine."""
     registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
+    if host.enabled:
+        registered = registered + register_browser_tools(
+            runtime.registry, data_dir=runtime.settings.data_dir,
+            headless=runtime.settings.browser_headless,
+            timeout_ms=runtime.settings.browser_timeout_ms,
+        )
     if registered:
         install_host_policy(runtime)
     return registered

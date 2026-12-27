@@ -45,7 +45,10 @@ ITEM_SELECTING_CONTROLS = frozenset({"ComboBox", "ListBox", "ListItem", "TabItem
 TOGGLE_CONTROLS = frozenset({"CheckBox", "RadioButton"})
 
 ACTIONS = ("invoke", "click", "type_text", "key", "set_value", "select", "focus",
-           "close_window", "read_text")
+           "close_window", "read_text", "minimize", "maximize", "restore")
+
+#: Window-state actions, and the state each one must leave behind.
+WINDOW_STATE_ACTIONS = {"minimize": "minimized", "maximize": "maximized", "restore": "restored"}
 
 #: How long a responsiveness probe waits for a window to answer.
 RESPONSIVE_PROBE_MS = 2000
@@ -132,6 +135,8 @@ class WindowsBackend(Protocol):
 
     def launch(self, executable: str, args: Sequence[str] = ()) -> WindowInfo: ...
 
+    def window_state(self, window_handle: int) -> dict[str, Any]: ...
+
 
 class NullBackend:
     """Refuses every operation. The off-Windows and disabled-host provider."""
@@ -158,6 +163,9 @@ class NullBackend:
         self._refuse()
 
     def launch(self, executable: str, args: Sequence[str] = ()) -> WindowInfo:
+        self._refuse()
+
+    def window_state(self, window_handle: int) -> dict[str, Any]:
         self._refuse()
 
 
@@ -604,6 +612,25 @@ class PywinautoBackend:
             raise HostUnavailable(f"unknown action {action!r}", action=action)
         self._probe_responsive(window_handle)
         try:
+            if action in WINDOW_STATE_ACTIONS:
+                # A window-state change is a window operation, like close: there
+                # is no element to resolve, and the read-back is what decides
+                # whether it happened.
+                wrapper = self._connect(window_handle)
+                if action == "minimize":
+                    wrapper.minimize()
+                elif action == "maximize":
+                    wrapper.maximize()
+                else:
+                    wrapper.restore()
+                state = self.window_state(window_handle)
+                expected = WINDOW_STATE_ACTIONS[action]
+                if not state.get(expected):
+                    raise HostUnavailable(
+                        "the window did not reach the requested state",
+                        action=action, state=state, expected=expected,
+                    )
+                return {"action": action, "performed": True, "verified": True, "state": state}
             if action == "close_window":
                 # Closing is a window operation. Resolving an element first asked
                 # the provider for a control that the close is about to destroy,
@@ -680,6 +707,21 @@ class PywinautoBackend:
             raise
         except Exception as exc:
             raise self._normalize(exc, action=action) from exc
+
+    def window_state(self, window_handle: int) -> dict[str, Any]:
+        """Read the window's state from Windows, not from the call that set it."""
+        self._require()
+        try:
+            wrapper = self._connect(window_handle)
+            minimized = bool(wrapper.is_minimized())
+            maximized = bool(wrapper.is_maximized())
+        except Exception as exc:  # noqa: BLE001
+            raise self._normalize(exc, action="window_state") from exc
+        return {
+            "minimized": minimized,
+            "maximized": maximized,
+            "restored": not minimized and not maximized,
+        }
 
     def screenshot(self, window_handle: int) -> bytes:
         self._require()

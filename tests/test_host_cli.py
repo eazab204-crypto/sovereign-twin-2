@@ -16,6 +16,7 @@ import pytest
 from sovereign_twin import cli as phase0_cli
 from sovereign_twin.app import build_runtime
 from sovereign_twin.host import cli as host_cli
+from sovereign_twin.browser import tools as bt
 from sovereign_twin.host import windows_tools as wt
 from sovereign_twin.host.config import HostSettings
 
@@ -73,11 +74,11 @@ def test_the_disabled_host_entry_builds_no_provider(env, capsys, monkeypatch):
     assert payload["registered"] == []
 
 
-def test_the_host_entry_lists_the_five_tools_when_enabled(env, capsys, monkeypatch):
+def test_the_host_entry_lists_the_six_tools_when_enabled(env, capsys, monkeypatch):
     monkeypatch.setenv("ST_HOST_ENABLED", "1")
     code, payload = run(capsys, host_cli.main, ["tools"])
     assert code == 0
-    assert payload["registered"] == list(wt.TOOL_NAMES)
+    assert payload["registered"] == list(wt.TOOL_NAMES) + list(bt.BROWSER_TOOL_NAMES)
     risks = {tool["name"]: tool["risk"] for tool in payload["tools"]}
     assert risks == {
         wt.LIST_WINDOWS: "low",
@@ -85,6 +86,12 @@ def test_the_host_entry_lists_the_five_tools_when_enabled(env, capsys, monkeypat
         wt.SCREENSHOT: "low",
         wt.ACT: "medium",
         wt.LAUNCH: "high",
+        wt.PROCESS: "high",
+        bt.SESSION: "low",
+        bt.ACT: "medium",
+        bt.FORMS: "medium",
+        bt.TABS: "low",
+        bt.DOWNLOAD: "medium",
     }
     assert payload["phase0_tools"] == list(PHASE0_TOOLS)
 
@@ -97,7 +104,7 @@ def test_the_phase0_entry_point_lists_exactly_its_own_tools(env, capsys):
     assert [tool["name"] for tool in payload] == list(PHASE0_TOOLS)
 
 
-def test_the_host_registry_is_the_phase0_registry_plus_five(env):
+def test_the_host_registry_is_the_phase0_registry_plus_six(env):
     from sovereign_twin.config import Settings
 
     settings = Settings.from_env()
@@ -152,7 +159,7 @@ def test_the_enabled_flag_is_the_environment_variable(env, capsys, monkeypatch):
     code, by_flag = run(capsys, host_cli.main, ["tools", "--enabled"])
     assert code == 0
     assert by_flag["host_enabled"] is True
-    assert by_flag["registered"] == list(wt.TOOL_NAMES)
+    assert by_flag["registered"] == list(wt.TOOL_NAMES) + list(bt.BROWSER_TOOL_NAMES)
 
     monkeypatch.setenv("ST_HOST_ENABLED", "1")
     code, by_variable = run(capsys, host_cli.main, ["tools"])

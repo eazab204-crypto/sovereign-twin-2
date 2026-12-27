@@ -219,6 +219,7 @@ def test_the_risk_classes_match_the_approved_table(registry):
         wt.SCREENSHOT: "low",
         wt.ACT: "medium",
         wt.LAUNCH: "high",
+        wt.PROCESS: "high",
     }
     assert registry.require(wt.LAUNCH).requires_approval is True
     assert registry.require(wt.ACT).requires_approval is False

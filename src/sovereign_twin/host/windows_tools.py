@@ -20,10 +20,12 @@ from typing import Any, Callable, Iterable
 from ..artifacts import ArtifactStore
 from ..context import ExecutionContext
 from ..errors import PolicyDenied
+from ..processes import ProcessGone
 from ..policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
 from .config import HostSettings
 from . import integrity
 from .errors import AccessDeniedByIntegrity, HostUnavailable, StaleRef
+from .process_registry import PROCESS, PROCESS_REF_PATTERN, ManagedProcess, ProcessRegistry
 from .windows_backend import ElementIdentity, ElementNode, TreeRead, WindowInfo, default_backend
 from .windows_guard import WindowsGuard
 from .windows_refs import REF_HEX_LENGTH, RefRegistry, is_ref, make_ref, ref_material
@@ -35,8 +37,9 @@ READ_TREE = "host.windows_read_tree"
 SCREENSHOT = "host.windows_screenshot"
 ACT = "host.windows_act"
 LAUNCH = "host.windows_launch"
+PROCESS = PROCESS  # the record module owns the name; re-exported here
 
-TOOL_NAMES: tuple[str, ...] = (LIST_WINDOWS, READ_TREE, SCREENSHOT, ACT, LAUNCH)
+TOOL_NAMES: tuple[str, ...] = (LIST_WINDOWS, READ_TREE, SCREENSHOT, ACT, LAUNCH, PROCESS)
 
 #: The patterns are built from the lengths the implementation actually issues, so
 #: a schema can never refuse a reference the host itself handed out. The design
@@ -47,7 +50,10 @@ WINDOW_HEX_LENGTH = 10
 WINDOW_REF_PATTERN = rf"^w[0-9a-f]{{{WINDOW_HEX_LENGTH}}}$"
 ELEMENT_REF_PATTERN = rf"^r[0-9a-f]{{{REF_HEX_LENGTH}}}$"
 
-#: The eight approved actions, and the wire action each one becomes.
+#: The eleven approved actions, and the wire action each one becomes. The three
+#: window-state actions change nothing inside the application: they are the same
+#: window the user can move, and each one is verified by reading the state back
+#: from the window rather than by trusting the call that set it.
 ACTION_WIRE = {
     "invoke": "invoke",
     "click": "click",
@@ -57,11 +63,17 @@ ACTION_WIRE = {
     "select": "select",
     "focus": "focus",
     "close_window": "close_window",
+    "minimize": "minimize",
+    "maximize": "maximize",
+    "restore": "restore",
 }
 ACTIONS: tuple[str, ...] = tuple(ACTION_WIRE)
 
-#: The one action that names a window rather than an element.
-WINDOW_LEVEL_ACTIONS = frozenset({"close_window"})
+#: The actions that name a window rather than an element.
+WINDOW_LEVEL_ACTIONS = frozenset({"close_window", "minimize", "maximize", "restore"})
+
+#: The window-state actions, and the state each one must leave behind.
+WINDOW_STATE_ACTIONS = {"minimize": "minimized", "maximize": "maximized", "restore": "restored"}
 
 
 # -- window refs ----------------------------------------------------------
@@ -178,6 +190,17 @@ LAUNCH_SCHEMA: dict = {
 }
 
 
+PROCESS_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "action": {"enum": ["inspect", "terminate"]},
+        "process_ref": {"type": "string", "pattern": PROCESS_REF_PATTERN},
+    },
+    "required": ["action", "process_ref"],
+    "additionalProperties": False,
+}
+
+
 # -- the surface the handlers share ---------------------------------------
 
 @dataclass
@@ -189,6 +212,7 @@ class HostSurface:
     artifacts: ArtifactStore | None = None
     guard: WindowsGuard | None = None
     refs: RefRegistry = field(default_factory=RefRegistry)
+    processes: ProcessRegistry = field(default_factory=ProcessRegistry)
     foreground: Callable[[], Any] | None = None
 
     def gate(self, holder: str) -> None:
@@ -204,6 +228,7 @@ class HostSurface:
 def build_surface(settings: HostSettings, *, backend: Any = None,
                   guard: WindowsGuard | None = None, artifacts: ArtifactStore | None = None,
                   refs: RefRegistry | None = None,
+                  processes: ProcessRegistry | None = None,
                   foreground: Callable[[], Any] | None = None) -> HostSurface:
     return HostSurface(
         settings=settings,
@@ -211,6 +236,7 @@ def build_surface(settings: HostSettings, *, backend: Any = None,
         artifacts=artifacts,
         guard=guard,
         refs=refs or RefRegistry(),
+        processes=processes or ProcessRegistry(),
         foreground=foreground,
     )
 
@@ -462,7 +488,48 @@ def _handler_launch(surface: HostSurface, context: ExecutionContext, arguments: 
         )
     surface.gate(context.task_id)
     window = surface.backend.launch(executable, list(arguments.get("arguments") or []))
-    return {"executable": executable, "window": window_payload(window)}
+    # The launch is the only moment the identity is certain: the record is taken
+    # here, before the window is even reported, so a short-lived process cannot
+    # exit and hand its pid to something else before the record exists.
+    try:
+        record = surface.processes.record_launch(
+            pid=window.process_id, task_id=context.task_id, executable=executable,
+            window_handle=window.handle,
+        )
+    except ProcessGone:
+        # A launcher that exits immediately leaves nothing to manage. The launch
+        # still happened, so it is reported, and the absence of a reference says
+        # why rather than pretending the process can be inspected later.
+        return {
+            "executable": executable,
+            "window": window_payload(window),
+            "process": None,
+            "process_ref": None,
+            "process_record": "the process exited before its identity could be recorded",
+        }
+    return {
+        "executable": executable,
+        "window": window_payload(window),
+        "process": record.as_dict(),
+        "process_ref": record.ref,
+        "process_record": "recorded at spawn",
+    }
+
+
+def _handler_process(surface: HostSurface, context: ExecutionContext, arguments: dict) -> dict:
+    """Inspect or terminate one process this host launched.
+
+    ``inspect`` reads. ``terminate`` snapshots the whole eligible tree, validates
+    every node, and then terminates deepest-first with the launched process last;
+    see ``sovereign_twin.processes`` for the validation and the receipt.
+    """
+    action = arguments["action"]
+    ref = arguments["process_ref"]
+    if action == "inspect":
+        return surface.processes.inspect(ref, context.task_id)
+    if action == "terminate":
+        return surface.processes.terminate(ref, context.task_id)
+    raise PolicyDenied(f"unknown process action {action!r}", detail={"action": action})
 
 
 # -- observation, expectation and the five verifiers (T7) -----------------
@@ -622,6 +689,16 @@ def _verify_screenshot(surface: HostSurface, context: ExecutionContext, argument
 def _verify_act(surface: HostSurface, context: ExecutionContext, arguments: dict,
                 result: dict) -> dict:
     handle = result["window"]["handle"]
+    steps = arguments.get("steps") or []
+    state_steps = [step for step in steps if step.get("action") in WINDOW_STATE_ACTIONS]
+    if state_steps:
+        # The worker's answer is not the evidence. The state is read again, from
+        # the window, after the batch has finished.
+        expected = WINDOW_STATE_ACTIONS[state_steps[-1]["action"]]
+        state = surface.backend.window_state(handle)
+        return {"ok": bool(state.get(expected)), "expected": expected, "state": state,
+                "detail": (f"the window is {expected}" if state.get(expected)
+                           else f"the window did not reach {expected}")}
     expect = arguments.get("expect")
     baseline_payload = result.get("baseline")
     baseline = (Observation(**{key: baseline_payload[key] for key in
@@ -634,6 +711,26 @@ def _verify_act(surface: HostSurface, context: ExecutionContext, arguments: dict
             "expect": expect, "post": post.as_dict(),
             "detail": "the desktop shows the expected state" if effect == "confirmed"
             else reason}
+
+
+def _verify_process(surface: HostSurface, context: ExecutionContext, arguments: dict,
+                    result: dict) -> dict:
+    if arguments["action"] == "terminate":
+        outcomes = result.get("outcomes") or []
+        unsettled = [outcome for outcome in outcomes
+                     if outcome.get("status") not in ("exited_naturally", "terminated_graceful",
+                                                      "terminated_killed")]
+        return {"ok": result.get("result") == "ok" and not unsettled,
+                "result": result.get("result"), "unsettled": unsettled,
+                "detail": ("every recorded process is gone" if result.get("result") == "ok"
+                           else "at least one process was not settled")}
+    state = result.get("state")
+    if state == "running":
+        again = surface.processes.inspect(arguments["process_ref"], context.task_id)
+        return {"ok": again.get("state") == "running", "state": again.get("state"),
+                "detail": "the process is still the recorded process"}
+    return {"ok": state == "exited_naturally", "state": state,
+            "detail": "the process is not running"}
 
 
 def _verify_launch(surface: HostSurface, context: ExecutionContext, arguments: dict,
@@ -729,6 +826,25 @@ def _specs(surface: HostSurface) -> list[ToolSpec]:
             handler=bind(_handler_launch),
             verifier=bind_verifier(_verify_launch),
             tags=["host", "windows", "write", "launch"],
+        ),
+        ToolSpec(
+            name=PROCESS,
+            description=(
+                "Inspect or terminate a process this host launched. The only handle is a "
+                "process reference from host.windows_launch: the schema accepts no pid, "
+                "no name and no path, so nothing can be terminated by guesswork. inspect "
+                "reports the recorded identity, the current state and whether the pid has "
+                "been reused. terminate revalidates every process in the launched tree, "
+                "terminates descendants deepest-first and the launched process last, and "
+                "returns a receipt naming what was observed for each one. It needs an "
+                "owner approval, and a process whose identity or ancestry cannot be "
+                "established is never signalled."
+            ),
+            input_schema=PROCESS_SCHEMA,
+            risk=Risk.HIGH, side_effect=SideEffect.WRITE, source="host",
+            handler=bind(_handler_process),
+            verifier=bind_verifier(_verify_process),
+            tags=["host", "windows", "process", "write"],
         ),
     ]
 

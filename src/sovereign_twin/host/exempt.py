@@ -18,11 +18,14 @@ EXEMPT_TOOLS: frozenset[str] = frozenset({
     "host.windows_read_tree",
 })
 
-#: The five tools the host registers, for completeness of the closed set.
+#: The six tools the host registers, for completeness of the closed set. The
+#: process tool is gated like every other write: the exemption below is still
+#: exactly the two reads.
 HOST_TOOLS: frozenset[str] = EXEMPT_TOOLS | {
     "host.windows_act",
     "host.windows_launch",
     "host.windows_screenshot",
+    "host.windows_process",
 }
 
 EXEMPT = "exempt"

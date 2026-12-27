@@ -201,4 +201,5 @@ def test_every_host_tool_is_covered_by_the_four_categories(engine, task):
         decision = engine.evaluate(task=task, tool_name=name, arguments={}
                                    if name == LIST_WINDOWS else {"window_ref": WINDOW_REF})
         assert decision.requires_approval is False
-    assert set(TOOL_NAMES) == set(reads) | {ACT, "host.windows_screenshot", LAUNCH}
+    assert set(TOOL_NAMES) == set(reads) | {ACT, "host.windows_screenshot", LAUNCH,
+                                            "host.windows_process"}

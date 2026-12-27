@@ -23,7 +23,7 @@ from ..errors import PolicyDenied
 from ..policy.engine import Decision, PolicyEngine
 from ..policy.registry import Risk
 from ..tasks import Task
-from .windows_tools import ACT
+from .windows_tools import ACT, PROCESS
 
 #: Accelerators that destroy or escape the current state. Refused without an
 #: approval, whatever the field they land in.
@@ -84,14 +84,36 @@ def classify_act(arguments: dict) -> Finding:
     return Finding(sensitive=bool(reasons), reasons=reasons)
 
 
+def classify_process(arguments: dict) -> Finding:
+    """Is this particular process call one of the sensitive shapes?
+
+    Inspecting a process this host launched is a read of a record we already own,
+    so it stays at the tool's own risk class. Terminating signals processes, so it
+    goes to the approval ladder, and the approval digest covers the exact call,
+    which names the process reference.
+    """
+    if str(arguments.get("action") or "") == "terminate":
+        return Finding(sensitive=True, reasons=[
+            "terminate signals every process in the launched tree: it needs an owner "
+            "approval bound to this process reference"
+        ])
+    return Finding()
+
+
+def finding_for(tool_name: str, arguments: dict) -> Finding:
+    if tool_name == ACT:
+        return classify_act(arguments)
+    if tool_name == PROCESS:
+        return classify_process(arguments)
+    return Finding()
+
+
 class HostPolicyEngine(PolicyEngine):
     """The Phase 0 engine, plus the per-call classifier for ``host.windows_act``."""
 
     def evaluate(self, *, task: Task, tool_name: str, arguments: dict) -> Decision:
         decision = super().evaluate(task=task, tool_name=tool_name, arguments=arguments)
-        if tool_name != ACT:
-            return decision
-        finding = classify_act(arguments)
+        finding = finding_for(tool_name, arguments)
         if not finding.sensitive:
             return decision
         if decision.requires_approval:

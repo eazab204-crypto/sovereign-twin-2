@@ -54,6 +54,9 @@ class FakeBackend:
     def add_element(self, window_handle: int, identity: ElementIdentity) -> None:
         self.elements.setdefault(window_handle, []).append(identity)
 
+    def window_state(self, window_handle: int) -> dict:
+        return {"minimized": False, "maximized": False, "restored": True}
+
     def list_windows(self) -> tuple[WindowInfo, ...]:
         self.calls.append(("list_windows", None))
         return self.windows
@@ -117,9 +120,12 @@ def test_both_implementations_satisfy_the_protocol():
 def test_the_protocol_has_exactly_the_six_approved_methods():
     for name in ("list_windows", "read_tree", "resolve", "invoke", "screenshot", "launch"):
         assert hasattr(WindowsBackend, name)
-    # The wire vocabulary covers the eight approved tool actions.
+    # The wire vocabulary covers the eleven approved tool actions: the eight
+    # original ones plus the three window-state actions the capability-completion
+    # design added, each of which is verified by reading the state back.
     assert set(ACTIONS) == {"invoke", "click", "type_text", "key", "set_value",
-                            "select", "focus", "close_window", "read_text"}
+                            "select", "focus", "close_window", "read_text",
+                            "minimize", "maximize", "restore"}
 
 
 def test_the_caps_are_positive_and_ordered():
