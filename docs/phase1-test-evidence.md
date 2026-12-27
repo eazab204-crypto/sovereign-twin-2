@@ -38,6 +38,25 @@ this project that was produced by the host's own suite rather than by a harness.
 The two skips are the Linux-only refusal paths, which cannot run on Windows by
 definition.
 
+**`launch` failed twice before it worked, and the second failure is the instructive
+one.** The first was ours: the arguments were unpacked positionally into
+`Application.start`'s second parameter, which is `timeout`. The second was
+pywinauto's:
+
+```
+HostUnavailable: launch: provider failure (error: (1471, 'WaitForInputIdle',
+'Unable to finish the requested operation because the specified process is not a
+GUI process.'))
+```
+
+`Application.start` waits for input idle on the child, and a child that creates its
+window after it starts — `python.exe` running a module — is not a GUI process when
+that wait happens. The tool's contract is "the window appeared", not "the process
+reached idle", so pywinauto's launcher is gone: the process is started directly and
+`list_windows` is polled for a window owned by its pid, with a bounded wait. Three
+outcomes are now named and tested: the window found, the process exited without one,
+and the wait expired.
+
 **The fix for that was a second regression, and a worse one.** The replacement
 started a WM_TIMER to publish control state. The handler ran inside the message
 loop and returned nothing, and pywin32 requires an integer LRESULT, so every tick

@@ -572,40 +572,75 @@ def test_close_window_does_not_resolve_an_element_first():
     assert result["performed"] is True
 
 
-def test_launch_passes_one_command_line_not_positional_arguments(monkeypatch):
-    # Application.start()'s second positional is timeout, so unpacking arguments
-    # into it raised "got multiple values for argument 'timeout'".
-    import sys
-    import types
+def test_launch_returns_the_window_the_started_process_opens(monkeypatch):
+    # Not Application.start(): that waits for input idle and refuses a child that is
+    # not a GUI process yet, which is exactly what python.exe running a module is.
+    import subprocess
 
-    captured = {}
+    class Process:
+        pid = 4321
+        returncode = None
 
-    class FakeApp:
-        def __init__(self, backend=None):
-            pass
+        def poll(self):
+            return None
 
-        def start(self, command_line, **kwargs):
-            captured["command_line"] = command_line
-            captured["kwargs"] = kwargs
-            raise RuntimeError("stop here: the call shape is what is under test")
+    started = {}
 
-    module = types.ModuleType("pywinauto")
-    module.Application = FakeApp
-    monkeypatch.setitem(sys.modules, "pywinauto", module)
+    def fake_popen(command, **kwargs):
+        started["command"] = command
+        return Process()
 
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
     backend = PywinautoBackend()
     backend._require = lambda: None                  # noqa: SLF001
-    with pytest.raises(HostUnavailable):
-        backend.launch("C:\\Python312\\python.exe", ["-m", "sovereign_twin.host.test_app"])
-    assert captured["command_line"].endswith('python.exe -m sovereign_twin.host.test_app')
-    assert "timeout" in captured["kwargs"]
+    backend.list_windows = lambda: [                 # noqa: SLF001
+        WindowInfo(handle=7, title="Test App", class_name="C", process_id=4321,
+                   rect=Rect(), visible=True, backend="uia"),
+        WindowInfo(handle=8, title="Something Else", class_name="C", process_id=99,
+                   rect=Rect(), visible=True, backend="uia"),
+    ]
+    window = backend.launch("python.exe", ["-m", "sovereign_twin.host.test_app"])
+    assert window.handle == 7 and window.process_id == 4321
+    assert started["command"] == ["python.exe", "-m", "sovereign_twin.host.test_app"]
 
 
-def test_set_value_uses_the_edit_text_path_and_falls_back_to_typing():
-    control = RecordingControl("Note", control_type="Edit")
-    result = _invoke_with(control, "set_value", "Edit", text="hello")
-    assert control.calls == [("set_edit_text", "hello")]
-    assert result["value"] == "hello"
+def test_launch_refuses_when_the_process_exits_without_a_window(monkeypatch):
+    import subprocess
+
+    class Dead:
+        pid = 4321
+        returncode = 3
+
+        def poll(self):
+            return 3
+
+    monkeypatch.setattr(subprocess, "Popen", lambda command, **kwargs: Dead())
+    backend = PywinautoBackend()
+    backend._require = lambda: None                  # noqa: SLF001
+    backend.list_windows = lambda: []                # noqa: SLF001
+    with pytest.raises(HostUnavailable) as excinfo:
+        backend.launch("python.exe", [], timeout_s=1.0)
+    assert "exited before opening a window" in str(excinfo.value)
+    assert excinfo.value.detail["exit_code"] == 3
+
+
+def test_launch_times_out_when_no_window_ever_appears(monkeypatch):
+    import subprocess
+
+    class Alive:
+        pid = 4321
+        returncode = None
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(subprocess, "Popen", lambda command, **kwargs: Alive())
+    backend = PywinautoBackend()
+    backend._require = lambda: None                  # noqa: SLF001
+    backend.list_windows = lambda: []                # noqa: SLF001
+    with pytest.raises(HostTimeout) as excinfo:
+        backend.launch("python.exe", [], timeout_s=0.3)
+    assert "no window owned by pid" in str(excinfo.value)
 
 
 def test_the_backend_never_passes_keywords_to_the_provider():

@@ -693,27 +693,44 @@ class PywinautoBackend:
         except Exception as exc:
             raise self._normalize(exc, action="screenshot") from exc
 
-    def launch(self, executable: str, args: Sequence[str] = ()) -> WindowInfo:
+    def launch(self, executable: str, args: Sequence[str] = (),
+               timeout_s: float = 20.0) -> WindowInfo:
+        """Start a process and return the window it opens.
+
+        Not pywinauto's ``Application.start``: that waits for input idle on the
+        child, and a child that is not a GUI process yet — ``python.exe`` running a
+        module that creates its window afterwards — is refused with
+        ``WaitForInputIdle: the specified process is not a GUI process`` (error
+        1471). The tool's contract is "the window appeared", not "the process
+        reached idle", so this starts the process and waits for a window owned by
+        its pid, which is the thing the caller actually needs.
+        """
         self._require()
-        # The executable allowlist is enforced by the tool layer before this is
-        # called; the seam does not guess about policy.
+        import subprocess
+        import time
+
+        command = [str(executable), *[str(arg) for arg in args]]
         try:
-            import subprocess
-
-            from pywinauto import Application
-
-            # ``start`` takes one command line, not an executable plus positional
-            # arguments: its second positional is ``timeout``, so unpacking args
-            # into it raised "got multiple values for argument 'timeout'". The
-            # command line is built here, where the quoting is explicit.
-            command_line = subprocess.list2cmdline([str(executable), *[str(a) for a in args]])
-            app = Application(backend=self.backend).start(
-                command_line, timeout=15, create_new_console=False
-            )
-            window = app.top_window()
-            return self._window_info(window)
-        except Exception as exc:
+            process = subprocess.Popen(command, close_fds=True)
+        except OSError as exc:
             raise self._normalize(exc, action="launch") from exc
+
+        deadline = time.monotonic() + max(0.1, float(timeout_s))
+        while time.monotonic() < deadline:
+            for window in self.list_windows():
+                if window.process_id == process.pid:
+                    return window
+            if process.poll() is not None:
+                raise HostUnavailable(
+                    "the process exited before opening a window",
+                    executable=str(executable), exit_code=process.returncode,
+                )
+            time.sleep(0.2)
+        raise HostTimeout(
+            f"the process started but no window owned by pid {process.pid} appeared "
+            f"within {timeout_s:.0f} s",
+            executable=str(executable), pid=process.pid,
+        )
 
 
 def default_backend(**kwargs: Any) -> WindowsBackend:
