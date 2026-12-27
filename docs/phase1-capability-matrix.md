@@ -171,9 +171,9 @@ Phase 1 is **accepted with named conditions**, on the evidence recorded in
   `set_value`, `select`, `focus` and `close_window`, now pass on a real Windows
   desktop in CI (29 of 29 automated native tests, 4 skipped as owner scenarios), and
   `launch` does too. That was E2. As of 27 December 2026 it is E3 as well: the owner
-  ran the same suite on his Windows 10 machine at `b2eb30b` and got 29 passed,
-  4 skipped, 0 failed in 41.60 s. What is still outstanding at E3 is the four owner
-  scenarios, the elevated refusal among them.
+  ran the same suite on his Windows 10 machine in the supported posture at `b2eb30b`
+  and got 29 passed, 4 skipped, 1 warning in 44.50 s, and all four owner scenarios
+  pass at `4f37150`.
 - **The posture was the open condition, and it is closed on his machine.** Every
   earlier E3 measurement was collected from a host at High integrity, on a machine
   with UAC disabled, where no window sits above the host and the boundary cannot be
