@@ -151,7 +151,9 @@ ACT_SCHEMA: dict = {
             "properties": {
                 "window_title_contains": {"type": "string"},
                 "element_absent": {"type": "string"},
-                "element_value_equals": {"type": "object"},
+                # A map of element name to expected value. The key may be "Name" or
+            # "ControlType:Name", because a label and its control share a name.
+            "element_value_equals": {"type": "object"},
                 "window_absent": {"type": "boolean"},
             },
             "additionalProperties": False,
@@ -474,8 +476,22 @@ def _snapshot(tree: TreeRead) -> str:
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
-def _find(tree: TreeRead, name: str) -> ElementIdentity | None:
+def _find(tree: TreeRead, key: str) -> ElementIdentity | None:
+    """The element a name in an expectation refers to.
+
+    A label and the control beside it often share a name: a Win32 combo box is
+    named after its label, so "Choice" is both a static and the combo. An
+    expectation may therefore say ``"ComboBox:Choice"`` — control type, then name —
+    and this is where that is resolved. Without it a verifier read the label and
+    reported a working selection as a failure, on the CI runner, twice.
+    """
+    wanted_type = None
+    name = key
+    if ":" in key:
+        wanted_type, name = key.split(":", 1)
     for node in _walk(tree.nodes):
+        if wanted_type and node.identity.control_type != wanted_type:
+            continue
         if node.identity.name == name or node.identity.automation_id == name:
             return node.identity
     return None

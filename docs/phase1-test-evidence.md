@@ -48,10 +48,20 @@ of the control had already returned "Banana". The two read the control different
 `get_value()`, and its `window_text()` is the label beside it, so the verifier was
 reading "Choice" and calling a working selection a failure.
 
-`read_text` now uses the same order as the verification that acts, and an E1 test
-pins it. The lesson mirrors the earlier ones: a verifier that reads a control the
-wrong way fails a correct action — a false negative rather than a false receipt, and
-it costs the same trust.
+`read_text` now uses the same order as the verification that acts. The next CI run
+failed the same test again, which showed that the read order was only half of it:
+`_find` matched on name alone, and the **label** beside the combo box is called
+"Choice" too, so the verifier was reading the static that labels the control rather
+than the control itself.
+
+An expectation may now say `"ComboBox:Choice"` — control type, then name — and
+`_find` resolves it. That is not a workaround for one test: a Win32 control is named
+after its label, so a label and a control sharing a name is the normal case, and an
+expectation that cannot distinguish them will keep reading the wrong one.
+
+Both lessons are the mirror of the earlier ones: a verifier that reads the wrong
+control, or reads the right control the wrong way, fails a correct action — a false
+negative rather than a false receipt, and it costs the same trust.
 
 **`launch` failed twice before it worked, and the second failure is the instructive
 one.** The first was ours: the arguments were unpacked positionally into

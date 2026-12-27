@@ -385,6 +385,27 @@ def test_the_host_has_no_path_to_elevation():
         assert forbidden not in host, forbidden
 
 
+def test_an_expectation_can_name_a_control_type_when_a_label_shares_the_name():
+    # A Win32 combo box is named after its label, so "Choice" is both a static and
+    # the combo. The verifier must be able to say which one it means.
+    from sovereign_twin.host.windows_tools import _find
+    from sovereign_twin.host.windows_backend import ElementIdentity, ElementNode, Rect, TreeRead
+
+    def node(name, control_type, handle):
+        return ElementNode(
+            identity=ElementIdentity(window_handle=1, control_type=control_type,
+                                     automation_id="", name=name, class_name="",
+                                     rect=Rect(), runtime_id=(str(handle),)),
+            enabled=True, depth=0, children=())
+
+    tree = TreeRead(window=None, nodes=[node("Choice", "Text", 1),
+                                        node("Choice", "ComboBox", 2)],
+                    node_count=2, truncated=False, max_nodes=100, max_depth=5)
+    assert _find(tree, "Choice").runtime_id == ("1",)
+    assert _find(tree, "ComboBox:Choice").runtime_id == ("2",)
+    assert _find(tree, "Edit:Choice") is None
+
+
 def test_reads_need_no_owner_grant(db):
     # A read is a background operation: no grant, and it still works.
     service = AvailabilityService(db, ttl_s=600,

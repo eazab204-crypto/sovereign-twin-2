@@ -810,7 +810,9 @@ def test_select_picks_the_named_item_in_a_combo_box(session, app_process):
     result, verification = call(session, wt.ACT, {
         "window_ref": ref,
         "steps": [{"action": "select", "ref": combo, "text": "Banana"}],
-        "expect": {"element_value_equals": {test_app.COMBO_NAME: "Banana"}},
+        # "ComboBox:Choice": the label beside the combo has the same name, and the
+        # verifier must read the control, not the label.
+        "expect": {"element_value_equals": {f"ComboBox:{test_app.COMBO_NAME}": "Banana"}},
     })
     assert result["sent"] == 1, result
     assert verification["ok"] is True, verification
