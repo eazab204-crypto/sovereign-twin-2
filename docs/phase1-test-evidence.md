@@ -28,7 +28,7 @@ Evidence classes, as the contract defines them:
 | T8 — classifier and approvals | E1 | the four categories, the digest binding, single use, refusal when approvals are off | that a planner will avoid the sensitive shapes |
 | T9 — native suite | **E3, green, from an elevated host** (owner's machine, `b2eb30b`) | 29 passed, 4 skipped, 0 failed in 41.60 s on 27 December 2026: the run that carries this round's fixes, with `keypress`, `set_value`, `select` (combo and toggle), `focus`, `close_window` and `launch` with its refusal among the 29 | the supported posture, which his UAC-disabled machine cannot produce; the integrity boundary, which no elevated host can establish; the video scenario, not yet run on the current suite |
 | T5-A — final acceptance | **closed at `47b341c` on the suite as it stood** (22 of 22); the suite now holds 33 scenarios, and at `b2eb30b` the 29 automated ones pass at E3 with two of the four owner scenarios, while the elevated one cannot be shown on that machine | at `47b341c` every scenario then in the suite passed on the owner's machine, the three keyboard ones included: 19 automated, then `reports_real_input` (2.58 s), `lock_and_unlock` (14.08 s) and `video_or_reading` (120.15 s) | the four owner scenarios on the current suite, and nothing about elevation |
-| T10 — CI and acceptance wiring | **green since the setup fix, most recently `b2eb30b`** (27 December 2026, all five workflows) | the separate `windows-2022` host job: 436 passed, 3 skipped, 33 deselected in the unit step, 29 passed and 4 skipped in the native step in 25.97 s, capability `PASS` with "29 native tests executed and passed, 4 skipped"; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
+| T10 — CI and acceptance wiring | **green since the setup fix, most recently `1d55318`** (27 December 2026) | the separate `windows-2022` host job: the unit step green (447 passed, 3 skipped, 33 deselected; the count moves as tests are added), 29 passed and 4 skipped in the native step in 25.44 s, capability `PASS` with "29 native tests executed and passed, 4 skipped", and the report now records the runner's own integrity: `high`, so it cannot establish the boundary either; it took two failures on a missing browser binary to get there | stability: a job that passes at the tips it has run has not been tested by time, dependency churn or a runner image update. The Actions page is the authority, not this table |
 
 **E2 is now recorded.** The corrected run on Windows 10 Pro 22H2, 26 December
 2026, commit `92991f6`: **370 passed, 2 skipped, 18 deselected, 0 failed**. That
@@ -87,9 +87,16 @@ Two things follow, and both belong in the record rather than in a footnote:
   own integrity level, refuses an owner-machine claim made from an elevated host,
   and the native suite prints the reason at the end of every run collected from one.
 
-What E3 therefore is, at this commit: measured, from an unsupported posture. What it
-is not: the supported-posture evidence an acceptance would need, and not the
-integrity boundary.
+**CI is no better, and that is the larger finding.** The `windows-2022` runner
+reports `high` too: the run at `1d55318` prints the new banner and writes
+`"host_integrity": "high", "establishes_integrity_boundary": false` into
+`host-acceptance.json`. So neither evidence class has ever exercised the host in the
+posture the design supports. E2 is not a stronger claim than E3 on this point; it is
+the same claim from a different machine.
+
+What E2 and E3 therefore are, at this commit: measured, from an unsupported posture.
+What they are not: the supported-posture evidence an acceptance would need, and not
+the integrity boundary.
 
 ### The four owner scenarios, at `b2eb30b`
 

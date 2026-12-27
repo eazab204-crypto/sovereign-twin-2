@@ -150,6 +150,12 @@ recently at `b2eb30b` on 27 December 2026. Every step passes:
 | Native suite (real UIA, real input, real kills) | 29 passed, 4 skipped in 25.97 s |
 | Host capability (a skipped native suite is a failure, not a pass) | `PASS` — "29 native tests executed and passed, 4 skipped" |
 
+**The runner is at High integrity too.** The job's own capability report records it
+(`"host_integrity": "high"`, `"establishes_integrity_boundary": false`), and the
+native step prints the banner saying so. The consequence is worth stating without
+softening: the supported posture, a host at medium integrity with an elevated target
+above it, has not been exercised on the runner or on the owner's machine.
+
 This report deliberately does not count runs: every push starts another one, and a
 count would be wrong within minutes. **The Actions page is the authority on the
 job's current state; this document is a dated statement about it.** What the green

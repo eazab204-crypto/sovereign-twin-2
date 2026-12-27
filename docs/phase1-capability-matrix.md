@@ -177,9 +177,11 @@ Phase 1 is **accepted with named conditions**, on the evidence recorded in
 - **The posture is the open condition, and it is environmental rather than a code
   defect.** The E3 run was collected from a host at High integrity on a machine with
   UAC disabled, so no window on it sits above the host and the integrity boundary
-  cannot be exercised there. The same run therefore says nothing about the supported
-  posture, and the acceptance report now records the host's own integrity level and
-  refuses an owner-machine claim made from an elevated host.
+  cannot be exercised there. The CI runner is at High integrity as well, which the
+  host job's own report now records, so E2 does not cover the supported posture
+  either. No run on any machine has yet exercised the host at medium integrity. The
+  acceptance report records the host's own integrity level and refuses an
+  owner-machine claim made from an elevated host.
 - The conditional capabilities have fallbacks that are safe today, and each is
   named in the matrix rather than implied.
 - The documentation matches the implementation at the commit this file ships with;
