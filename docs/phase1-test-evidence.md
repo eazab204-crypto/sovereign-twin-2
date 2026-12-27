@@ -107,7 +107,10 @@ which is why the integrity boundary is an E3 claim and not an E2 one.
 ### The four owner scenarios, at `4f37150`, medium host
 
 All four were run from the medium-integrity window after the strengthened tests
-landed, one command each, with `--basetemp`:
+landed, one command each, with `--basetemp`. **The commit under test is `4f37150`.**
+`62097c6` is a documentation-only commit on top of it, so the code is identical, but
+the timestamps belong to `4f37150` and the record says so rather than rounding up to
+the later tip.
 
 | Scenario | Result | Is it evidence? |
 |---|---|---|
@@ -646,7 +649,7 @@ glossed.
 
 ## The suite as it stands
 
-`pytest tests -q` → **450 passed, 33 skipped, 0 failed** (four of the 450 need a Chromium binary and the `mcp` package, which the build machine has and a bare sandbox does not). The 33 skips are the
+`pytest tests -q` → **460 passed, 33 skipped, 0 failed** (four of the 460 need a Chromium binary and the `mcp` package, which the build machine has and a bare sandbox does not). The 33 skips are the
 native scenarios, which need Windows and `--run-native`, the four owner ones among
 them; nothing is skipped to keep the suite green. On Windows the same suite reports
 436 passed, 3 skipped and 33 deselected, which is what the CI job records.

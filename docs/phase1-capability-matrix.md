@@ -36,7 +36,7 @@ controlled Windows integration run; E3 the owner's Windows 10 Pro 22H2 machine.
 | 10 | Dialogs, confirmations, application errors | `invoke` on the dialog, `window_absent` post-condition, unresponsive reported not retried, stale ref refused | E3 + E2: three native tests | NON-BLOCKING | none | VERIFIED |
 | 11 | Save, open and verify files through the desktop | no host-specific capability; it is typing into a dialog | none | CONDITIONAL | use the runtime's file tools rather than the GUI, which is safer and already proven | CONDITIONAL |
 | 12 | Elevated applications | `host/integrity.py` reads the target's integrity level; `host.windows_act` refuses a target above the host before any step is built | **E3, and only E3**: from a medium-integrity window with an elevated Notepad, `test_an_elevated_target_is_refused_natively` passed at `b2eb30b`, naming both levels and leaving the window untouched. E2 cannot cover it, because the CI runner is at High integrity | CONDITIONAL | the owner performs elevated steps; the refusal is the boundary | VERIFIED (E3) |
-| 13 | Owner activity vs agent input | vendored observer, presence-only; injected input filtered | **E3**: injected input is filtered (an automated test); real input is reported; a lock and the unlock after it are seen (10.79 s); two minutes of video with nobody touching the machine is not activity (120.28 s). The last three at `4f37150`, against tests fixed at `4825748` that can fail | NON-BLOCKING | boundary: one machine, local session | VERIFIED |
+| 13 | Owner activity vs agent input | vendored observer, presence-only; injected input filtered | **E3**: injected input is filtered (an automated test); real input is reported; a lock and the unlock after it are seen (10.79 s); two minutes of video with nobody touching the machine is not activity (120.28 s). The last three at `4f37150` (the commit under test; `62097c6` is docs-only on top), against tests fixed at `4825748` that can fail | NON-BLOCKING | boundary: one machine, local session | VERIFIED |
 | 14 | Recovery from timeouts, stale refs, process failure, uncertain outcomes | guard, job object, quarantine, `effect_unknown` verifiers | E3 + E2: killed action quarantined, unresponsive reported, stale ref refused | NON-BLOCKING | none | VERIFIED |
 
 ## 1. Four more defects, found by the first native run
@@ -187,5 +187,25 @@ Phase 1 is **accepted with named conditions**, on the evidence recorded in
   lock took 10.79 s and the video 120.28 s: numbers a broken probe cannot produce.
 - The conditional capabilities have fallbacks that are safe today, and each is
   named in the matrix rather than implied.
+- **The gate policy is capability-aware, and it is final.** `windows_host_agent`
+  stays optional in the capability spec, because a release that does not target the
+  host must not be blocked by its absence. A release that enables it targets it, and
+  targeting makes it required for that decision: `aggregate(..., targeted=...)`, or
+  `python -m sovereign_twin gate --target windows_host_agent`. A host capability that
+  is FAIL, INCOMPLETE, missing, or a PASS with nothing executed behind it blocks the
+  release; the same release without the target is unaffected. Ten tests in
+  `tests/test_gate.py` pin both directions.
 - The documentation matches the implementation at the commit this file ships with;
   where a claim has no evidence behind it, the row says NATIVE PENDING.
+
+### What remains, by its effect on the intended workflows
+
+| Limitation | Class | Effect on the work the host is for |
+|---|---|---|
+| Toolkits that draw their own controls (Tk, and similar) | CONDITIONAL | that application cannot be driven; use one that exposes its controls, or the runtime's own file and document tools |
+| Incomplete accessibility trees | CONDITIONAL | the missing parts cannot be referenced; the host reports no element rather than acting on a guess |
+| Browser windows | CONDITIONAL, with a real alternative | drive web content through Playwright, which is proven at E1 and E3; the host reads the browser's own window only |
+| The integrity boundary is proven at E3 only | CONDITIONAL | the claim holds on his machine; the CI runner is elevated, so it cannot exercise it, and a medium-integrity CI path would make it continuous |
+| The detector is proven on one machine, one session | NON-BLOCKING | on a machine it has not seen, a grant cannot be refreshed; that is the safe direction of the failure |
+| Containment bounds lifetime, not file or network access | NON-BLOCKING for the host's actions | the host drives applications; it does not sandbox them, and nothing in the repository calls it a sandbox |
+| One action at a time, and the foreground rule | NON-BLOCKING | no parallelism inside a desktop session is offered, by design |

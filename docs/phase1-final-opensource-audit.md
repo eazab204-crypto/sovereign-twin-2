@@ -8,6 +8,13 @@
 **Revision:** 9 - records the whole-job termination finding in the capability table (section 8) and the pywin32 surface it needs (section 7). Revision 8 recorded D13 and D14 in the Part II conclusion. Part I is the Revision 6 audit; Part II is the Revision 7 Python 3.14 feasibility work, the source-level Windows-MCP audit under 3.14, and the ecosystem review.
 **Status:** read-only research. No production code, dependency, lockfile, CI, Phase 0 or Git change was made. Nothing here authorises implementation. **Implementation is unauthorized and every implementation gate remains closed.**
 
+**Note added 27 December 2026:** this audit was written before any Windows machine
+was attached, so its "unproven until E3" statements describe what an audit on Linux
+could establish, not the state of the project today. The E2 and E3 evidence that
+followed is recorded in `docs/phase1-test-evidence.md` and
+`docs/phase1-native-windows-report.md`, and this document is kept as the dated
+research record rather than rewritten.
+
 ---
 
 ## 0. What this document is, and how it relates to the Revision 4 audit

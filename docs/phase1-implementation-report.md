@@ -119,9 +119,17 @@ reading, and the owner overrode it explicitly rather than by implication.
 only once the native tests are stable". It is also the only form that does not
 break Phase 0's own Windows job: a required capability that no job reports is
 `INCOMPLETE`, so `windows.yml`'s release-gate step would go red on the next push
-for a report it does not produce. Flipping the one boolean to `True` is the
-change to make when the native suite is stable, and it needs the host report
-added to that job's gate step at the same time.
+for a report it does not produce.
+
+**Update, 27 December: the policy is final, and the boolean stays `False`.** The
+closure brief asks for capability-aware enforcement rather than a global flag, and
+that is what `aggregate(..., targeted=...)` does: a release that targets the host
+gets it in its required list for that decision, and a release that does not is
+never blocked by its absence. The command-line form is
+`python -m sovereign_twin gate --target windows_host_agent`. A targeted capability
+also has to be backed by tests that ran: a PASS whose counts show nothing executed,
+or a failure behind it, is not evidence. Ten tests in `tests/test_gate.py` pin both
+directions, and none of the existing gate tests changed.
 
 **Everything else outside `src/sovereign_twin/host/` is byte-identical to the
 baseline** except the two additive dependency blocks A17 already permits.
