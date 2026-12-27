@@ -8,7 +8,8 @@ tip it names.
 **Machine:** the owner's Windows 10 Pro 22H2, build 10.0.19045, Python 3.12.10.
 **Branch:** `phase-0-reuse-first`.
 **Green native run:** tip `b2eb30b`, 27 December 2026, evening EET: 29 passed,
-4 skipped, 0 failed in 41.60 s.
+4 skipped, 0 failed in 41.60 s, collected from an elevated PowerShell, which is not
+the posture the design supports; a normal-terminal run is the one that counts.
 **The run before it:** tip `47b341c`, 27 December 2026, 01:07 EET: 22 of 22, on the
 suite as it stood then.
 **Suite as it stands at `b2eb30b`:** 33 native scenarios, 29 of which run unattended

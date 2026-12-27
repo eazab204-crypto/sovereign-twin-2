@@ -67,6 +67,15 @@ E2 evidence and nothing from his machine. They now have both, and so do `keypres
 One machine fact belongs in the record: `git` is still not on his PATH, so every git
 command ran as `& "C:\Program Files\Git\cmd\git.exe"`.
 
+**And one caveat belongs to this run as collected: his PowerShell window was running
+as administrator.** The design forbids an elevated host, and the elevated refusal
+test says so in as many words when it finds one. So the numbers above are a real
+measurement from a real desktop, taken in a posture the design does not support, and
+they are not yet the E3 claim: the same suite has to be run from a normal,
+non-administrator terminal before the acceptance leans on it. Nothing in the
+automated suite asserts the host's own integrity level, which is why an elevated run
+passes silently.
+
 What E3 does not cover at this commit: the four owner scenarios, three keyboard ones
 and the elevated refusal, and nothing about an elevated session beyond that refusal.
 
