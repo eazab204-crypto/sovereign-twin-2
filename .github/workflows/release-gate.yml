@@ -9,7 +9,7 @@ name: Phase 0 release gate
 
 on:
   push:
-    branches: ["phase-0-reuse-first"]
+    branches: ["phase-0-reuse-first", "main"]
   workflow_dispatch:
     inputs:
       target_host_agent:

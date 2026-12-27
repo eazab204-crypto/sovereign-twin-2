@@ -6,7 +6,7 @@ name: OpenHands bounded task
 
 on:
   push:
-    branches: ["phase-0-reuse-first"]
+    branches: ["phase-0-reuse-first", "main"]
   workflow_dispatch:
 
 jobs:
