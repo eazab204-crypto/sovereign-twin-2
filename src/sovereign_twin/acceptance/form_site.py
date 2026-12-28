@@ -18,6 +18,36 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
+#: The ports Chromium refuses to navigate to (``net::ERR_UNSAFE_PORT``), from its
+#: own restricted list. A free bind can land on one of them: on 2026-12-28 the
+#: owner's laptop handed out 1723 for a loopback bind, and every form-submission
+#: test failed at the first navigation because the browser would not open the
+#: page. The port is the environment's choice, so the site asks for another one.
+RESTRICTED_PORTS = frozenset({
+    1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87,
+    95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139,
+    143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548,
+    554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659,
+    4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6697, 10080,
+})
+
+
+def bind_usable_port(handler, attempts: int = 32) -> HTTPServer:
+    """A loopback server on a free port the browser will actually open.
+
+    A restricted port is closed and another one asked for. The loop is bounded so a
+    machine that can only hand out restricted ports fails with a sentence rather
+    than hanging the suite.
+    """
+    for _ in range(attempts):
+        server = HTTPServer(("127.0.0.1", 0), handler)
+        if server.server_address[1] not in RESTRICTED_PORTS:
+            return server
+        server.server_close()
+    raise RuntimeError(
+        f"no free loopback port outside Chromium's restricted list after {attempts} "
+        f"attempts")
+
 FORM_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>form</title></head>
 <body>
@@ -186,7 +216,7 @@ class FormSite:
 
     def __init__(self) -> None:
         handler = type("BoundHandler", (_Handler,), {"site": self})
-        self._server = HTTPServer(("127.0.0.1", 0), handler)
+        self._server = bind_usable_port(handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self.port = self._server.server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
