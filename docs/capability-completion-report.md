@@ -114,6 +114,29 @@ only after it holds the lock, so a truncated claim is lockable and therefore
 recoverable instead of stuck. A worker that cannot open a claim also defers rather
 than raising.
 
+## The fourth run: Phase 0 on Windows is green
+
+`52192912316` (Phase 0 on Windows, `2a95bde`): **success, 554 passed, 36 skipped**.
+That is the whole suite on `windows-2022`, including every new browser test against
+a real Chromium and every process-tree and claim test against real processes and
+real Windows locks. https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52192912316
+
+`52192914413` (Windows Host Agent, `2a95bde`) still reports failure, and not
+because of a test. Its unit step passed, and the job then fails on its own
+hard-coded check in `.github/workflows/windows-host.yml:62`:
+
+```
+python -c "import json;d=json.load(open('host-tools.json'));assert len(d['registered'])==5, d;print(d['registered'])"
+```
+
+`registered` is now 11: the six host tools (the approved addition of
+`host.windows_process`) plus the five browser tools the host entry point
+registers. The assertion encodes the pre-capability count, so it is out of date by
+the owner's own approval, but CI is not mine to change: it needs one line from
+him, either the count or, better, the expected list. Because that step fails, the
+native-suite step is skipped and the "Host capability" step then fails on the
+missing `native.xml`, so the job cannot go green until the assertion is updated.
+
 ## What is not proven here
 
 Stated plainly, because the difference matters:
