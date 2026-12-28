@@ -643,7 +643,7 @@ def test_launch_times_out_when_no_window_ever_appears(monkeypatch):
             return None
 
     monkeypatch.setattr(subprocess, "Popen", lambda command, **kwargs: Alive())
-    backend = PywinautoBackend()
+    backend = PywinautoBackend(contain_launches=False)
     backend._require = lambda: None                  # noqa: SLF001
     backend.list_windows = lambda: []                # noqa: SLF001
     with pytest.raises(HostTimeout) as excinfo:
