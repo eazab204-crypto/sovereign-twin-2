@@ -597,7 +597,9 @@ def test_launch_returns_the_window_the_started_process_opens(monkeypatch):
         return Process()
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
-    backend = PywinautoBackend()
+    # The window poll with a stand-in process: containment is off, because a
+    # contained launch starts a real process by design and would ignore the stand-in.
+    backend = PywinautoBackend(contain_launches=False)
     backend._require = lambda: None                  # noqa: SLF001
     backend.list_windows = lambda: [                 # noqa: SLF001
         WindowInfo(handle=7, title="Test App", class_name="C", process_id=4321,
@@ -621,7 +623,7 @@ def test_launch_refuses_when_the_process_exits_without_a_window(monkeypatch):
             return 3
 
     monkeypatch.setattr(subprocess, "Popen", lambda command, **kwargs: Dead())
-    backend = PywinautoBackend()
+    backend = PywinautoBackend(contain_launches=False)
     backend._require = lambda: None                  # noqa: SLF001
     backend.list_windows = lambda: []                # noqa: SLF001
     with pytest.raises(HostUnavailable) as excinfo:

@@ -121,9 +121,14 @@ def test_the_limit_set_cannot_break_away():
     assert limits.as_dict()["kill_on_job_close"] is True
 
 
-def test_a_job_cannot_be_created_here():
-    """Truth about this platform, not a claim about Windows."""
-    assert lj.available() is False
+def test_availability_follows_the_platform():
+    """Truth about this platform, not a claim about Windows.
+
+    On the runner and on the owner's machine pywin32 is installed, so a job can be
+    created; on Linux it cannot, and the launch path falls back to the un-contained
+    spawn it has always used.
+    """
+    assert lj.available() is (sys.platform == "win32")
 
 
 def test_an_assignment_failure_terminates_the_suspended_process_and_closes_the_job():

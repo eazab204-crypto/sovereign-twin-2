@@ -327,12 +327,16 @@ class PywinautoBackend:
     """
 
     def __init__(self, *, backend: str = "uia", max_depth: int = MAX_DEPTH,
-                 max_nodes: int = MAX_NODES) -> None:
+                 max_nodes: int = MAX_NODES, contain_launches: bool = True) -> None:
         if backend not in {"uia", "win32"}:
             raise ValueError(f"unknown pywinauto backend {backend!r}")
         self.backend = backend
         self.max_depth = max_depth
         self.max_nodes = max_nodes
+        #: Whether a launch is put into its own job object. On by default; the
+        #: tests that exercise the window poll with a stand-in process switch it
+        #: off, because a contained launch starts a real process by design.
+        self.contain_launches = contain_launches
         self._dpi_declared = False
         #: One job object per launch, keyed by pid, handed to the process record.
         self._launch_jobs: dict[int, Any] = {}
@@ -762,7 +766,7 @@ class PywinautoBackend:
         command = [str(executable), *[str(arg) for arg in args]]
         job = None
         process = None
-        if launch_job.available():
+        if self.contain_launches and launch_job.available():
             # Contained launch: the job exists before the process runs, and the
             # process is suspended until it is a member of it.
             job = launch_job.LaunchJob()
