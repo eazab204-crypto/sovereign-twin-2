@@ -20,6 +20,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, Protocol, Sequence, runtime_checkable
 
+from . import launch_job
 from .errors import (
     AccessDeniedByIntegrity,
     ApplicationUnresponsive,
@@ -333,6 +334,12 @@ class PywinautoBackend:
         self.max_depth = max_depth
         self.max_nodes = max_nodes
         self._dpi_declared = False
+        #: One job object per launch, keyed by pid, handed to the process record.
+        self._launch_jobs: dict[int, Any] = {}
+
+    def take_launch_job(self, pid: int) -> Any:
+        """The job object for a launched process, once, or None."""
+        return self._launch_jobs.pop(int(pid), None)
 
     # -- availability -----------------------------------------------------
 
@@ -753,26 +760,47 @@ class PywinautoBackend:
         import time
 
         command = [str(executable), *[str(arg) for arg in args]]
-        try:
-            process = subprocess.Popen(command, close_fds=True)
-        except OSError as exc:
-            raise self._normalize(exc, action="launch") from exc
+        job = None
+        process = None
+        if launch_job.available():
+            # Contained launch: the job exists before the process runs, and the
+            # process is suspended until it is a member of it.
+            job = launch_job.LaunchJob()
+            try:
+                pid = job.start(command)
+            except launch_job.LaunchContainmentError:
+                raise
+            except OSError as exc:
+                raise self._normalize(exc, action="launch") from exc
+        else:
+            try:
+                process = subprocess.Popen(command, close_fds=True)
+            except OSError as exc:
+                raise self._normalize(exc, action="launch") from exc
+            pid = process.pid
 
         deadline = time.monotonic() + max(0.1, float(timeout_s))
         while time.monotonic() < deadline:
             for window in self.list_windows():
-                if window.process_id == process.pid:
+                if window.process_id == pid:
+                    if job is not None:
+                        self._launch_jobs[int(pid)] = job
                     return window
-            if process.poll() is not None:
+            exit_code = job.poll() if job is not None else process.poll()
+            if exit_code is not None:
+                if job is not None:
+                    job.close()
                 raise HostUnavailable(
                     "the process exited before opening a window",
-                    executable=str(executable), exit_code=process.returncode,
+                    executable=str(executable), exit_code=exit_code,
                 )
             time.sleep(0.2)
+        if job is not None:
+            self._launch_jobs[int(pid)] = job
         raise HostTimeout(
-            f"the process started but no window owned by pid {process.pid} appeared "
+            f"the process started but no window owned by pid {pid} appeared "
             f"within {timeout_s:.0f} s",
-            executable=str(executable), pid=process.pid,
+            executable=str(executable), pid=pid,
         )
 
 

@@ -492,9 +492,11 @@ def _handler_launch(surface: HostSurface, context: ExecutionContext, arguments: 
     # here, before the window is even reported, so a short-lived process cannot
     # exit and hand its pid to something else before the record exists.
     try:
+        take_job = getattr(surface.backend, "take_launch_job", None)
+        job = take_job(window.process_id) if callable(take_job) else None
         record = surface.processes.record_launch(
             pid=window.process_id, task_id=context.task_id, executable=executable,
-            window_handle=window.handle,
+            window_handle=window.handle, job=job,
         )
     except ProcessGone:
         # A launcher that exits immediately leaves nothing to manage. The launch

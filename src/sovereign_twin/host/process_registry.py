@@ -53,6 +53,7 @@ class ManagedProcess:
     executable: str
     window_handle: int | None
     nonce: str
+    job: Any = None
 
     def as_dict(self) -> dict:
         return {
@@ -74,7 +75,7 @@ class ProcessRegistry:
 
     # -- recording ---------------------------------------------------------
     def record_launch(self, *, pid: int, task_id: str, executable: str,
-                      window_handle: int | None = None) -> ManagedProcess:
+                      window_handle: int | None = None, job: Any = None) -> ManagedProcess:
         """Capture the identity of a process this host just started."""
         identity = identity_of(pid)
         nonce = secrets.token_hex(8)
@@ -82,7 +83,7 @@ class ProcessRegistry:
                                exe=identity.exe, task_id=task_id, nonce=nonce)
         record = ManagedProcess(
             ref=ref, task_id=task_id, identity=identity, executable=executable,
-            window_handle=window_handle, nonce=nonce,
+            window_handle=window_handle, nonce=nonce, job=job,
         )
         self._records[ref] = record
         return record
@@ -115,6 +116,13 @@ class ProcessRegistry:
         if state == "running":
             detail["identity"] = still_ours(record.identity)
             detail["pid_reused"] = False
+        if record.job is not None:
+            try:
+                detail["job"] = {"members": record.job.pids(),
+                                 "active": record.job.active_count(),
+                                 "limits": record.job.limits.as_dict()}
+            except Exception as exc:  # noqa: BLE001
+                detail["job"] = {"error": f"{type(exc).__name__}: {exc}"}
         else:
             detail["pid_reused"] = True
             detail["identity"] = state
@@ -126,6 +134,9 @@ class ProcessRegistry:
         try:
             snapshot = snapshot_tree(record.identity, max_nodes=self.max_nodes)
         except ProcessGone:
+            if record.job is not None:
+                # Our process is gone; anything it left behind is still in the job.
+                record.job.terminate()
             return {
                 "result": "ok",
                 "process_ref": record.ref,
@@ -145,4 +156,10 @@ class ProcessRegistry:
             ) from exc
         receipt = terminate_tree(snapshot)
         receipt["process_ref"] = record.ref
+        if record.job is not None:
+            # The backstop the parent chain cannot provide: whatever the job still
+            # holds, including a descendant that re-parented out of the tree, ends
+            # here. It runs after the validated walk so the receipt still says what
+            # was signalled and why.
+            receipt["job"] = record.job.terminate()
         return receipt

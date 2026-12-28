@@ -1028,3 +1028,79 @@ def test_an_elevated_target_is_refused_natively(session, app_process):
     assert excinfo.value.detail["target_integrity"] == target_level
     assert any(w.handle == window.handle for w in session["surface"].backend.list_windows()), \
         "the refusal must not have touched the elevated window"
+
+
+# -- the per-launch job object (capability completion, separate increment) ----
+
+
+def _gone(pid: int, timeout_s: float = 20.0) -> bool:
+    import psutil
+
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            if not psutil.Process(pid).is_running():
+                return True
+        except psutil.NoSuchProcess:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+@needs_windows
+def test_a_launch_job_still_lists_a_child_whose_parent_exited():
+    """The case the parent-chain walk cannot reach, and the job can.
+
+    The launched process spawns a child and exits. On Windows the child keeps the
+    dead parent's pid as its parent id, so the walk in ``snapshot_tree`` cannot
+    reach it from the root, and the root itself is gone. The job still lists it,
+    and terminating the job ends it.
+    """
+    from sovereign_twin.host import launch_job
+
+    assert launch_job.available(), "a per-launch job needs pywin32 on Windows"
+    job = launch_job.LaunchJob()
+    code = (
+        "import subprocess, sys, time; "
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']); "
+        "print(child.pid, flush=True); time.sleep(0.3)"
+    )
+    pid = job.start([sys.executable, "-c", code])
+    try:
+        deadline = time.time() + 20
+        child = None
+        while time.time() < deadline and child is None:
+            others = [member for member in job.pids() if member != pid]
+            if others:
+                child = others[0]
+            else:
+                time.sleep(0.2)
+        assert child, "the job must still list the child after its parent exited"
+        assert _gone(pid), "the launched process should have exited"
+        assert not _gone(child, timeout_s=0.5), "the child is still running"
+
+        receipt = job.terminate()
+        assert receipt["terminated"] is True, receipt
+        assert _gone(child), f"the job did not end its member: {receipt}"
+    finally:
+        job.close()
+
+
+@needs_windows
+def test_the_backend_records_a_job_for_a_launched_app(session):
+    """The launch path itself: a real launch hands back a job with the pid in it."""
+    title = "Sovereign Host Job Object App"
+    backend = session["surface"].backend
+    window = backend.launch(sys.executable,
+                            ["-m", "sovereign_twin.host.test_app", "--title", title])
+    job = backend.take_launch_job(window.process_id)
+    try:
+        assert job is not None, "a Windows launch must be contained by a job object"
+        assert window.process_id in job.pids(), job.pids()
+        assert job.limits.breakaway_bits == 0
+    finally:
+        if job is not None:
+            job.terminate()
+            job.close()
+        else:  # pragma: no cover - only if the launch was not contained
+            backend.invoke(window.handle, None, "close_window")
