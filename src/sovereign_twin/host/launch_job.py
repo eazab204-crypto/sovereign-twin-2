@@ -50,6 +50,28 @@ def available() -> bool:
     return True
 
 
+def _process_ids(info: Any) -> list[int]:
+    """The pid list out of whatever shape pywin32 hands back.
+
+    pywin32 returns a tuple for ``JobObjectBasicProcessIdList`` (a count and the
+    listed pids), not the dict the other information classes return, and it sizes
+    the tuple by the number of assigned processes while filling only the listed
+    ones. Both shapes are handled here, and the leading count is dropped when the
+    tuple is flat, because the count is not a pid.
+    """
+    if isinstance(info, dict):
+        listed = info.get("ProcessIdList") or ()
+        return [int(pid) for pid in listed if int(pid)]
+    if not isinstance(info, (list, tuple)):
+        return []
+    if len(info) >= 2 and isinstance(info[1], (list, tuple)):
+        return [int(pid) for pid in info[1] if int(pid)]
+    ints = [int(part) for part in info if isinstance(part, int)]
+    if ints and len(ints) - 1 == ints[0]:
+        ints = ints[1:]
+    return [pid for pid in ints if pid]
+
+
 @dataclass(frozen=True)
 class LaunchLimits:
     """The job's limits, in one place so a test can assert on them."""
@@ -163,8 +185,7 @@ class LaunchJob:
         info = win32job.QueryInformationJobObject(
             self.controller._job, win32job.JobObjectBasicProcessIdList  # noqa: SLF001
         )
-        listed = info.get("ProcessIdList") or ()
-        return [int(pid) for pid in listed if int(pid)]
+        return _process_ids(info)
 
     def active_count(self) -> int:
         try:

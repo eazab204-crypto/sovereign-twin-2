@@ -209,3 +209,12 @@ def test_inspect_reports_the_job_members():
         if process.poll() is None:
             process.kill()
         process.wait(timeout=10)
+
+
+def test_the_pid_list_handles_every_shape_pywin32_returns():
+    from sovereign_twin.host.launch_job import _process_ids
+
+    assert _process_ids((2, (100, 200))) == [100, 200]
+    assert _process_ids((2, 100, 200)) == [100, 200]
+    assert _process_ids({"ProcessIdList": [100, 0, 200]}) == [100, 200]
+    assert _process_ids(None) == []
