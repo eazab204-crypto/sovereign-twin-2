@@ -29,12 +29,12 @@ stay attributed to `4f37150` and the 29 automated native scenarios to `b2eb30b`.
 | Area | Files | What it does |
 |---|---|---|
 | Validated process trees | `src/sovereign_twin/processes.py` (558) | identity (pid, exact creation time, image), one validated snapshot of the eligible tree, deepest-first termination with the launched process last, per-signal revalidation, receipts |
-| Process tool | `src/sovereign_twin/host/process_registry.py` (148), `host/windows_tools.py` | `host.windows_process` `inspect`/`terminate` by reference, task binding, launch recording |
+| Process tool | `src/sovereign_twin/host/process_registry.py` (165), `host/windows_tools.py` | `host.windows_process` `inspect`/`terminate` by reference, task binding, launch recording |
 | Window state | `host/windows_backend.py`, `host/windows_tools.py` | `minimize`, `maximize`, `restore`, each verified by reading the state back from the window |
-| Browser sessions and claims | `src/sovereign_twin/browser/sessions.py` (659) | state machine, bounds, ownership, atomic claim publication by hard link, OS lock as the election, orphan sweep |
+| Browser sessions and claims | `src/sovereign_twin/browser/sessions.py` (698) | state machine, bounds, ownership, atomic claim publication by hard link, OS lock as the election, orphan sweep |
 | Form submission | `src/sovereign_twin/browser/submission.py` (452) | per-submission nonce, route-bound fetch path, MutationObserver armed before the submit, evidence rules, receipt |
 | Page actions, tabs, downloads | `browser/actions.py` (115), `browser/downloads.py` (113) | actions with read-back, tabs, download integrity |
-| Tool surface | `browser/tools.py` (387) | `browser.session`, `browser.act`, `browser.forms_submit`, `browser.tabs`, `browser.download` |
+| Tool surface | `browser/tools.py` (434) | `browser.session`, `browser.act`, `browser.forms_submit`, `browser.tabs`, `browser.download` |
 | Test site | `src/sovereign_twin/acceptance/form_site.py` (235) | a loopback site whose pages misbehave on purpose: background polling, a timer mutation, a pre-fired request, a second request to the submission endpoint |
 | Native verification | `scripts/verify_windows_session_claims.py` (241) | one command that checks the lock and hard-link behaviour on the owner's machine |
 
@@ -55,9 +55,9 @@ New test files and what each one actually exercises:
 |---|---|---|
 | `tests/test_process_tree.py` | 12 | real child processes, real psutil identities; identity, ancestry and exclusion cases are produced by editing the record the way the OS would |
 | `tests/test_host_process_tool.py` | 10 | the tool surface: references, task binding, receipts, approval classification |
-| `tests/test_browser_sessions.py` | 21 | real files, real locks, real child processes; concurrency is two processes, not two threads |
+| `tests/test_browser_sessions.py` | 24 | real files, real locks, real child processes; concurrency is two processes, not two threads |
 | `tests/test_browser_submission.py` | 18 | 10 evidence-rule tests without a browser, 8 against a real Chromium and the loopback site |
-| `tests/test_browser_tools.py` | 6 | real Chromium: session lifecycle, act, tabs, download, submit through the tool |
+| `tests/test_browser_tools.py` | 8 | real Chromium: session lifecycle, act, tabs, download, submit through the tool |
 | `tests/test_browser_downloads.py` | 11 | sanitisation, containment, completion, size and hash checks |
 | `tests/test_form_site_ports.py` | 5 | a stand-in server for the port sequence and one real bind; a port on Chromium's restricted list is refused and rebound |
 
