@@ -9,10 +9,16 @@ provider drives a real window, that the guard's kill path ends in a dead child,
 that the refusals happen before input, and that the activity signals see real
 desktop events.
 
-What it does not establish, whatever its result: the suspension ordering of the
-worker spawn. That ordering lives in the CreateProcess call, the worker here is
-started by the test and attached to with ``WorkerProcess.attach``, and no test in
-this file may be described as proving it.
+The suspension ordering is established here too, not only at E1:
+``test_the_worker_is_suspended_until_it_is_resumed`` starts a real child through
+``spawn_suspended`` (created suspended, assigned to its job, then resumed) and
+shows that it cannot run before the resume and does run after it.
+
+What it does not establish, whatever its result: that a descendant cannot break
+away from its job object, and the cleanup path when a real assignment fails. No
+test here makes a child attempt an escape, and a real assignment cannot be made to
+fail without a hook in the code under test. Both are unit evidence against fakes
+in ``tests/test_launch_job.py``, and they may only be described that way.
 """
 
 from __future__ import annotations
