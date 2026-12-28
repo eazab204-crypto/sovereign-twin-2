@@ -1104,3 +1104,80 @@ def test_the_backend_records_a_job_for_a_launched_app(session):
             job.close()
         else:  # pragma: no cover - only if the launch was not contained
             backend.invoke(window.handle, None, "close_window")
+
+
+# -- the orphan sweep's task-state half (capability completion, separate) ----
+
+
+@needs_windows
+def test_the_sweep_cleans_a_session_whose_task_has_ended_while_its_owner_lives(tmp_path):
+    """The case the owner-process test alone cannot see.
+
+    A worker process that is still alive, whose task has ended, is an orphan: the
+    task will never touch that browser again, and the process may live for hours.
+    The sweep decides it with the runtime's own task store, and ends the recorded
+    browser process it finds.
+    """
+    from sovereign_twin.app import build_runtime
+    from sovereign_twin.browser import tools as bt
+    from sovereign_twin.config import Settings
+
+    settings = Settings.from_env({
+        "ST_DATA_DIR": str(tmp_path / "data"),
+        "ST_DB_PATH": str(tmp_path / "data" / "test.db"),
+        "ST_CHECKPOINT_PATH": str(tmp_path / "data" / "checkpoints.db"),
+        "ST_ARTIFACTS_DIR": str(tmp_path / "artifacts"),
+        "ST_OPENHANDS_WORKSPACE": str(tmp_path / "data" / "software"),
+        "ST_PROVIDER_ORDER": "ollama",
+        "ST_LOG_LEVEL": "CRITICAL",
+    }, root=tmp_path)
+    runtime = build_runtime(settings, start_mcp=False, build_gateway=False)
+    browsers: list = []
+    try:
+        project = runtime.tasks.create_project("sweep")
+        active = runtime.tasks.create(project_id=project["project_id"], goal="still running")
+        ended = runtime.tasks.create(project_id=project["project_id"], goal="finished",
+                                     status="done")
+        surface = bt.BrowserSurface(
+            data_dir=tmp_path / "data", headless=True,
+            task_active=bt.task_state_checker(runtime.tasks),
+        )
+        directory = surface.sessions.directory
+        directory.mkdir(parents=True, exist_ok=True)
+
+        def record(handle_id: str, task_id: str):
+            import json
+
+            process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+            browsers.append(process)
+            from sovereign_twin.processes import identity_of
+
+            owner = identity_of(os.getpid())
+            browser = identity_of(process.pid)
+            path = directory / f"{handle_id}.session.json"
+            path.write_text(json.dumps({
+                "handle_id": handle_id, "task_id": task_id,
+                "owner_pid": owner.pid, "owner_create_time": owner.create_time,
+                "opened_at": time.time() - 60, "expires_at": time.time() - 1,
+                "state": "OPEN", "browser": browser.as_dict(), "driver": None,
+            }))
+            return path, process
+
+        active_path, active_browser = record("hactive", active.task_id)
+        ended_path, ended_browser = record("hended", ended.task_id)
+
+        outcomes = surface.sessions.sweep()["outcomes"]
+        by_handle = {outcome.get("handle_id"): outcome.get("outcome") for outcome in outcomes}
+        assert by_handle.get("hactive") == "still_owned", outcomes
+        assert active_path.exists()
+        assert active_browser.poll() is None, "an active task's browser must not be touched"
+
+        assert by_handle.get("hended") == "cleaned", outcomes
+        assert not ended_path.exists()
+        assert ended_browser.poll() is not None, "a finished task's browser must be ended"
+    finally:
+        for process in browsers:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=10)
+        runtime.close()

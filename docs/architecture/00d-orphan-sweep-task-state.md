@@ -1,0 +1,80 @@
+# The orphan sweep's task-state half: design note
+
+Separate increment, off the job-object tip. It changes nothing the specialist
+approved in the capability-completion design and nothing in the job-object work.
+
+## The gap
+
+The sweep decides whether a session is an orphan from two facts: is its owner
+process still running, and is its task still active. The second fact was never
+wired. `SessionRegistry` accepted a `task_active` callable and the tool surface
+passed `None`, so the sweep treated every live owner as legitimate and a session
+whose task had ended stayed open until its process exited. A worker that finishes
+a task and keeps running holds a browser nobody will ever use again, and the
+sweep is blind to it.
+
+## What "the task has ended" means here
+
+The runtime already answers it: `TaskService.get(task_id)` returns a task whose
+`terminal` property is true for `done`, `failed` and `cancelled`. The increment
+wires that answer in and nothing else.
+
+The direction of the fallback is the load-bearing decision. A task is treated as
+active unless the store says it has ended:
+
+- the task exists and is terminal: **ended**, so a live owner is an orphan;
+- the task exists and is not terminal: **active**, so the session is left alone;
+- the task is unknown, or the store raises: **active**, because an unanswerable
+  store is not evidence that the task ended, and cleaning on that basis would end
+  a browser that may still be in use.
+
+So the sweep can only clean on a fact it can show. The cost is that a session
+whose task record has been pruned is not swept; its owner's `finally` and the
+`atexit` net still close it, and the owner's process exit still makes it an
+orphan by the first criterion.
+
+## Where it is wired
+
+`task_state_checker(tasks)` in `browser/tools.py` turns the runtime's task store
+into that predicate, `register_browser_tools(task_active=...)` hands it to the
+`BrowserSurface`, and the surface hands it to the `SessionRegistry` it builds. The
+host entry point passes `task_state_checker(runtime.tasks)`.
+
+The sweep also now runs on its own, not only when someone asks for it: a browser
+handler call triggers one at most every 30 seconds, and a failure inside the sweep
+never fails the browser call. The first call always sweeps, which is why the
+initial timestamp is negative infinity rather than zero: on a machine that booted
+a moment ago `monotonic()` can be smaller than the interval, and a session would
+have waited for the second call.
+
+## Tests, and what they establish
+
+Unit tests, which run anywhere:
+
+- `test_a_session_whose_task_has_ended_is_cleaned_even_though_its_owner_lives`:
+  a live owner, a real recorded browser process, `task_active` false, and the
+  sweep ends the browser and removes the record.
+- `test_a_session_whose_task_is_active_and_owner_alive_is_left_alone`: the same
+  shape with `task_active` true, and nothing is touched.
+- `test_an_unanswerable_task_store_is_not_evidence_that_the_task_ended`: a store
+  that raises, and the session is left alone.
+- `test_task_state_checker_treats_only_a_terminal_task_as_ended`: active,
+  terminal and unknown, plus a store that raises.
+- `test_a_handler_call_sweeps_before_it_acts`: a dead owner's record is removed by
+  the first handler call, without anyone asking for a sweep.
+
+One native test on Windows,
+`test_the_sweep_cleans_a_session_whose_task_has_ended_while_its_owner_lives`,
+drives the real `TaskService` through `build_runtime`: two tasks, one active and
+one `done`, each with a session record owned by this live test process and a real
+browser-shaped child process. One sweep, and the active task's browser is
+untouched while the finished task's browser is ended.
+
+What these establish: the sweep now cleans a session when the task is provably
+over, leaves it alone when the task is active or unknown, and does so through the
+runtime's own store rather than a stand-in.
+
+What they do not establish: that a worker dying mid-task is detected any faster
+than before. That case is still owner-process death, unchanged, and the task store
+is not consulted for it. They also do not establish anything about a task store
+shared across machines: the state directory and the store are both local here.

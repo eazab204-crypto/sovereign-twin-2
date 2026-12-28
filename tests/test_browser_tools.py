@@ -133,3 +133,57 @@ def test_a_forms_submit_through_the_tool_returns_the_correlation_receipt(surface
     assert result["submitted"] is True
     assert result["evidence"] == "navigation_url_changed"
     assert result["nonce"]
+
+
+# -- the task-state half of the orphan sweep --------------------------------
+
+def test_task_state_checker_treats_only_a_terminal_task_as_ended():
+    class Task:
+        def __init__(self, terminal: bool) -> None:
+            self.terminal = terminal
+
+    class Store:
+        def __init__(self, tasks: dict) -> None:
+            self.tasks = tasks
+
+        def get(self, task_id):
+            if task_id not in self.tasks:
+                raise RuntimeError("unknown task")
+            return self.tasks[task_id]
+
+    check = bt.task_state_checker(Store({"active": Task(False), "done": Task(True)}))
+    assert check("active") is True
+    assert check("done") is False
+    assert check("missing") is True, "an unknown task is not proof that it ended"
+
+    def broken(_task_id):
+        raise RuntimeError("store unavailable")
+
+    assert bt.task_state_checker(broken)("anything") is True
+
+
+def test_a_handler_call_sweeps_before_it_acts(surface, tmp_path):
+    """A dead owner's session is cleaned without anyone asking for a sweep."""
+    from sovereign_twin.browser import sessions as bs
+    from sovereign_twin.processes import identity_of
+    import json
+    import os
+    import subprocess
+    import sys
+    import time
+
+    dead = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    dead_identity = identity_of(dead.pid)
+    dead.kill()
+    dead.wait(timeout=10)
+    directory = surface.sessions.directory
+    directory.mkdir(parents=True, exist_ok=True)
+    record = directory / "hdead.session.json"
+    record.write_text(json.dumps({
+        "handle_id": "hdead", "task_id": "task-1",
+        "owner_pid": dead_identity.pid, "owner_create_time": dead_identity.create_time,
+        "opened_at": time.time() - 60, "expires_at": time.time() - 1,
+        "state": "OPEN", "browser": None, "driver": None,
+    }))
+    bt._handler_session(surface, context(), {"action": "list"})
+    assert not record.exists(), "the first handler call must sweep the dead session"

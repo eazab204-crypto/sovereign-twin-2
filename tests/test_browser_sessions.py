@@ -370,3 +370,60 @@ def test_an_abandoned_temp_file_is_removed_after_the_grace_window(tmp_path):
     result = registry.sweep()
     assert any(outcome.get("outcome") == "temp_removed" for outcome in result["outcomes"])
     assert not temp.exists()
+
+
+# -- the task-state half of the orphan sweep --------------------------------
+
+def test_a_session_whose_task_has_ended_is_cleaned_even_though_its_owner_lives(tmp_path):
+    """The case the owner-process test alone cannot see: worker alive, task over."""
+    browser_process = sleeper()
+    try:
+        browser_identity = identity_of(browser_process.pid)
+        registry = sessions.SessionRegistry(tmp_path / "state", task_active=lambda _tid: False)
+        owner = identity_of(os.getpid())
+        path = write_record(registry.directory, "h11", owner=owner, browser=browser_identity)
+        result = registry.sweep()
+        assert any(outcome.get("outcome") == "cleaned" for outcome in result["outcomes"])
+        assert not path.exists()
+        assert is_running(browser_identity) != "running"
+    finally:
+        if browser_process.poll() is None:
+            browser_process.kill()
+        browser_process.wait(timeout=10)
+
+
+def test_a_session_whose_task_is_active_and_owner_alive_is_left_alone(tmp_path):
+    browser_process = sleeper()
+    try:
+        browser_identity = identity_of(browser_process.pid)
+        registry = sessions.SessionRegistry(tmp_path / "state", task_active=lambda _tid: True)
+        owner = identity_of(os.getpid())
+        path = write_record(registry.directory, "h12", owner=owner, browser=browser_identity)
+        result = registry.sweep()
+        assert any(outcome.get("outcome") == "still_owned" for outcome in result["outcomes"])
+        assert path.exists()
+        assert is_running(browser_identity) == "running"
+    finally:
+        if browser_process.poll() is None:
+            browser_process.kill()
+        browser_process.wait(timeout=10)
+
+
+def test_an_unanswerable_task_store_is_not_evidence_that_the_task_ended(tmp_path):
+    def broken(_task_id):
+        raise RuntimeError("the store is unavailable")
+
+    registry = sessions.SessionRegistry(tmp_path / "state", task_active=broken)
+    browser_process = sleeper()
+    try:
+        browser_identity = identity_of(browser_process.pid)
+        owner = identity_of(os.getpid())
+        path = write_record(registry.directory, "h13", owner=owner, browser=browser_identity)
+        result = registry.sweep()
+        assert any(outcome.get("outcome") == "still_owned" for outcome in result["outcomes"])
+        assert path.exists()
+        assert is_running(browser_identity) == "running"
+    finally:
+        if browser_process.poll() is None:
+            browser_process.kill()
+        browser_process.wait(timeout=10)

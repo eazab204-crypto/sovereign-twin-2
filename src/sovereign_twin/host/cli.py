@@ -22,7 +22,7 @@ from ..config import Settings
 from ..errors import SovereignError
 from .config import HostSettings
 from .policy import install_host_policy
-from ..browser.tools import register_browser_tools
+from ..browser.tools import register_browser_tools, task_state_checker
 from .windows_tools import register_windows_tools
 
 EXIT_OK = 0
@@ -69,6 +69,7 @@ def cmd_tools(args) -> int:
                 runtime.registry, data_dir=runtime.settings.data_dir,
                 headless=runtime.settings.browser_headless,
                 timeout_ms=runtime.settings.browser_timeout_ms,
+                task_active=task_state_checker(runtime.tasks),
             )
         if registered:
             install_host_policy(runtime)
@@ -107,6 +108,7 @@ def _prepare(runtime, host: HostSettings):
             runtime.registry, data_dir=runtime.settings.data_dir,
             headless=runtime.settings.browser_headless,
             timeout_ms=runtime.settings.browser_timeout_ms,
+            task_active=task_state_checker(runtime.tasks),
         )
     if registered:
         install_host_policy(runtime)

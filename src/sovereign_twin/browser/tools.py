@@ -16,6 +16,7 @@ session registry, and the registry lives in this package.
 from __future__ import annotations
 
 import os
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -85,8 +86,30 @@ def _browser_processes() -> tuple[ProcessIdentity | None, ProcessIdentity | None
     return browser, driver
 
 
+def task_state_checker(tasks: Any) -> Any:
+    """A predicate over the runtime's task store, for the orphan sweep.
+
+    A task is treated as active unless the store says it has ended. An unknown
+    task, or a store that cannot answer, is *not* proof that the task ended, so it
+    stays active: the sweep may only clean a session when it can show that the
+    task is over.
+    """
+
+    def active(task_id: str) -> bool:
+        try:
+            task = tasks.get(task_id)
+        except Exception:  # noqa: BLE001 - an unanswerable store is not evidence
+            return True
+        return not bool(getattr(task, "terminal", False))
+
+    return active
+
+
 class BrowserSurface:
     """Everything the browser handlers share: settings and the session registry."""
+
+    #: How often a handler call may trigger a sweep. Cheap, but not per call.
+    SWEEP_INTERVAL_S = 30.0
 
     def __init__(self, *, data_dir: Path, headless: bool = True,
                  timeout_ms: int = DEFAULT_TIMEOUT_MS, download_root: Path | None = None,
@@ -97,6 +120,26 @@ class BrowserSurface:
         self.sessions = SessionRegistry(
             Path(data_dir) / "browser_sessions", task_active=task_active,
         )
+        # -inf, not 0.0: monotonic() can legitimately be smaller than the
+        # interval on a machine that booted a moment ago, and the first call must
+        # sweep whatever the clock says.
+        self._last_sweep = float("-inf")
+
+    def maybe_sweep(self) -> dict | None:
+        """Run the orphan sweep at most once per interval, before a handler acts.
+
+        The design puts the sweep at the start of browser work so a dead owner's
+        session does not wait for someone to ask for a sweep explicitly. A failure
+        here must never fail the browser call itself.
+        """
+        now = time.monotonic()
+        if now - self._last_sweep < self.SWEEP_INTERVAL_S:
+            return None
+        self._last_sweep = now
+        try:
+            return self.sessions.sweep()
+        except Exception:  # noqa: BLE001 - the sweep is housekeeping, not the action
+            return None
 
     # -- launching ---------------------------------------------------------
     def launch(self) -> dict:
@@ -120,6 +163,7 @@ class BrowserSurface:
     @contextmanager
     def page_for(self, context: ExecutionContext, arguments: dict) -> Iterator[Any]:
         """The page for this call: a handle's page, or a one-shot browser."""
+        self.maybe_sweep()
         session_id = arguments.get("session_id")
         if session_id:
             handle = self.sessions.require(session_id, context.task_id)
@@ -146,6 +190,8 @@ class BrowserSurface:
 
 def _handler_session(surface: BrowserSurface, context: ExecutionContext, arguments: dict) -> dict:
     action = arguments["action"]
+    if action != "sweep":
+        surface.maybe_sweep()
     if action == "open":
         handle = surface.sessions.open(
             context.task_id, launch=surface.launch,
@@ -300,6 +346,7 @@ DOWNLOAD_SCHEMA = {
 def register_browser_tools(registry: ToolRegistry, *, data_dir: Path, headless: bool = True,
                            timeout_ms: int = DEFAULT_TIMEOUT_MS,
                            task_active: Any = None) -> list[str]:
+    """Register the browser surface. ``task_active`` comes from the runtime."""
     surface = BrowserSurface(data_dir=data_dir, headless=headless, timeout_ms=timeout_ms,
                              task_active=task_active)
 
