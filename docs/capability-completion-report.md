@@ -137,6 +137,10 @@ him, either the count or, better, the expected list. Because that step fails, th
 native-suite step is skipped and the "Host capability" step then fails on the
 missing `native.xml`, so the job cannot go green until the assertion is updated.
 
+Linux acceptance on the final commit `71e23a1` (`52194586178`): **success, 557
+passed, 33 skipped**.
+https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52194586178
+
 ## What is not proven here
 
 Stated plainly, because the difference matters:
