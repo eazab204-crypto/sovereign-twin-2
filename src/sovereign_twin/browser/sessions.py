@@ -260,13 +260,10 @@ class ClaimManager:
             fd = os.open(path, os.O_RDWR)
         except FileNotFoundError:
             return ClaimOutcome(ABSENT)
-        if os.fstat(fd).st_size == 0:
-            # An empty claim file cannot be locked on Windows: msvcrt locks a byte
-            # range, and a range beyond the end of the file does not exist. A claim
-            # that is empty is therefore extended by one byte before the lock is
-            # attempted, so it is recoverable instead of undeferrable.
-            os.write(fd, b" ")
-            os.lseek(fd, 0, os.SEEK_SET)
+        except OSError:
+            # A claim we cannot even open is a claim we cannot take: the holder's
+            # lock denies it, so this worker defers.
+            return ClaimOutcome(DEFERRED)
         if not _try_lock(fd):
             os.close(fd)
             record = _read_json(path)
@@ -275,7 +272,15 @@ class ClaimManager:
                 status = OVERDUE
             return ClaimOutcome(status, claimant=record)
 
-        # We hold the lock, so no live process is holding this claim.
+        # We hold the lock, so no live process is holding this claim. Only now may
+        # the file be touched: an empty claim (a record truncated by a writer that
+        # died, or by anything else) cannot be locked on Windows, because msvcrt
+        # locks a byte range and a range beyond the end of the file does not exist.
+        # One byte is appended so the claim is lockable and therefore recoverable.
+        if os.fstat(fd).st_size == 0:
+            os.write(fd, b" ")
+            os.fsync(fd)
+        os.lseek(fd, 0, os.SEEK_SET)
         raw = os.read(fd, 64 * 1024)
         record = _parse_claim(raw)
         if record is not None:

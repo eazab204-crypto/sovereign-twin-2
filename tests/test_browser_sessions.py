@@ -213,7 +213,11 @@ def test_a_partially_written_claim_is_deferred_while_its_writer_lives(tmp_path):
     # more strongly, and the refusal is itself the observation.
     corrupted = True
     try:
-        (directory / "h4.claim").write_text('{"claimant_pid": 12')
+        handle = os.open(directory / "h4.claim", os.O_RDWR)
+        try:
+            os.write(handle, b"garbage")
+        finally:
+            os.close(handle)
     except OSError:
         corrupted = False
     manager = sessions.ClaimManager(directory)

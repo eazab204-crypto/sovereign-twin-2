@@ -94,7 +94,9 @@ matters more than a local green suite. The nine tests are the nine that use the
 claim protocol; the other 545 tests passed on that runner, including the browser
 integration tests against a real Chromium.
 
-The second run on `132202e` (`52189678299`, `52189680284`) left one failure:
+The second run on `132202e` (`52189678299`, `52189680284`) left one failure, and
+the third on `075eed4` (`52191189894`, `52191191546`) left the same one, because
+the first fix was incomplete:
 `test_a_partially_written_claim_is_deferred_while_its_writer_lives` raised
 `PermissionError: [Errno 13] Permission denied` writing garbage into a claim that
 another process had locked. That is the test being wrong, not the product: on
@@ -102,6 +104,15 @@ Windows the byte-range lock refuses the write, so the record cannot be corrupted
 while its writer lives, which is a stronger guarantee than the test assumed. The
 test now records the refusal and asserts the same thing either way, that the claim
 is deferred while the writer lives and recoverable once it is dead.
+
+That third run also exposed a second product-side hole behind the same test: the
+corrupting write truncated the claim to zero bytes before the locked range refused
+the write, and an empty claim cannot be locked on Windows (a byte range beyond the
+end of the file does not exist). `recover` now takes the lock before touching the
+file at all, treats a claim it cannot even open as `deferred`, and appends one byte
+only after it holds the lock, so a truncated claim is lockable and therefore
+recoverable instead of stuck. A worker that cannot open a claim also defers rather
+than raising.
 
 ## What is not proven here
 
