@@ -164,15 +164,16 @@ automated native scenarios of Phase 1 stay at `b2eb30b`.
 
 Stated plainly, because the difference matters:
 
-1. **The Windows lock and hard-link behaviour has been exercised on
-   `windows-2022` by CI, but not on Windows 10 on the owner's machine.** The
-   one-command check below is for that machine. Until its output exists, the
-   `msvcrt` path is covered by the runner only.
-2. **The "task is no longer active" half of the orphan test is not wired.**
-   `SessionRegistry` accepts a `task_active` callable, and the tool surface passes
-   `None`, so the sweep decides an orphan by the owner process alone. A session
-   whose owner process is alive but whose task has ended is therefore not cleaned
-   by the sweep today; its owner's `finally` and the `atexit` net still close it.
+1. **The Windows lock and hard-link behaviour was, when this record was first
+   written, measured on `windows-2022` only.** It has since been measured on the
+   owner's Windows 10 build as well; see "The owner's Windows 10 run" below. What
+   that run does not cover is a filesystem other than his own, and a Windows build
+   other than 10.
+2. **The "task is no longer active" half of the orphan test was not wired at the
+   time of writing.** It is wired by the separate `orphan-sweep-task-state`
+   increment (commit `88fd747`): the sweep now asks the runtime's task store, and
+   an unknown task or an unanswerable store counts as active rather than ended.
+   The residual limit is that the store and the state directory are both local.
    Wiring it means reading the runtime's task state, which this change did not do.
 3. **The concurrency tests use real processes for the claim protocol** but the
    two-worker race is started by the test, not by two independent sweeps of a live
@@ -185,6 +186,26 @@ Stated plainly, because the difference matters:
    reach without a per-launch job object; `atexit` cannot run on `SIGKILL`; a
    cross-origin fetch endpoint and a form that targets an iframe or a new window
    are reported unverified rather than submitted.
+
+## The owner's Windows 10 run
+
+On 28 December, on his own laptop, on branch `orphan-sweep-task-state` at
+`ce4221f`, with system Python 3.12.10 and psutil present, he ran
+`python scripts/verify_windows_session_claims.py` and reported:
+
+- all eight checks `[PASS]`, final JSON `"ok": true`;
+- `lock_mechanism: msvcrt.locking`, so the Windows lock is the one the protocol
+  actually uses there;
+- the dead-holder recovery worked: the lock was released by the OS when the
+  holder was killed, and the next attempt recovered the claim;
+- the corrupting write to a locked claim was refused with `PermissionError`,
+  which is Windows protecting the record more strongly than POSIX does;
+- the two-worker race produced exactly one winner;
+- the TTL check deferred the competitor, so a live claimant kept its claim.
+
+That closes the gap this record opened: the claim protocol is measured on his
+Windows 10 build, not only on the runner. It is his run, recorded as he reported
+it; the output itself lives in his terminal, not in this repository.
 
 ## Native verification on the owner's machine
 

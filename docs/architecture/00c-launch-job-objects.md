@@ -152,7 +152,8 @@ whose pid list contains the launched pid, with no breakaway bits in its limits.
 What they do not establish: that a child cannot escape by other means on the
 owner's Windows 10 build. The limit set has no breakaway flag, and the OS refuses
 `CREATE_BREAKAWAY_FROM_JOB` without one, but that is an assertion about the limit
-bits on the runner rather than a measured attempt on his machine. The Windows 10
-native check (`scripts/verify_windows_session_claims.py`) does not cover job
-objects; a second one-command check for this increment has not been written, and
-saying so is better than implying the runner's result transfers.
+bits on the runner rather than a measured attempt on his machine. The claim
+protocol's one-command Windows 10 check (`scripts/verify_windows_session_claims.py`)
+has been run on his machine, but it does not cover job objects: a second
+one-command check for this increment has not been written, so the job-object
+result is the runner's alone. Saying so is better than implying it transfers.
