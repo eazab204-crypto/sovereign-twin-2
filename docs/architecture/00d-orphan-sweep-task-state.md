@@ -78,3 +78,21 @@ What they do not establish: that a worker dying mid-task is detected any faster
 than before. That case is still owner-process death, unchanged, and the task store
 is not consulted for it. They also do not establish anything about a task store
 shared across machines: the state directory and the store are both local here.
+
+## Implementation and evidence
+
+Branch `orphan-sweep-task-state`, commit `88fd747`, off the job-object tip.
+
+CI on `88fd747`, both green on the first run:
+
+- Windows Host Agent `52238374559`: **success**, every step.
+  - Host unit and adapter tests: `568 passed, 3 skipped, 36 deselected in 62.26s`
+  - Native suite: `32 passed, 4 skipped in 23.31s`, including
+    `PASSED test_the_sweep_cleans_a_session_whose_task_has_ended_while_its_owner_lives`
+  - Host capability: `32 native tests executed and passed, 4 skipped`
+- Phase 0 on Windows `52238376626`: **success**, `568 passed, 39 skipped in 71.41s`.
+
+One defect was caught by a unit test before CI: the sweep's "first call always
+sweeps" rule used a zero timestamp, and on a machine that booted less than the
+interval ago `monotonic()` is smaller than that, so the first call skipped. It is
+now negative infinity.
