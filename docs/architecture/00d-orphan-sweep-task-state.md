@@ -81,7 +81,10 @@ shared across machines: the state directory and the store are both local here.
 
 ## Implementation and evidence
 
-Branch `orphan-sweep-task-state`, commit `88fd747`, off the job-object tip.
+Branch `orphan-sweep-task-state`, commit `88fd747`, off the job-object tip. The
+branch tip is later than that commit because the record itself was updated on it
+(the owner's Windows 10 run, and the corrected statements that run made out of
+date); the code is unchanged from `88fd747`.
 
 CI on `88fd747`, both green on the first run:
 
@@ -91,6 +94,10 @@ CI on `88fd747`, both green on the first run:
     `PASSED test_the_sweep_cleans_a_session_whose_task_has_ended_while_its_owner_lives`
   - Host capability: `32 native tests executed and passed, 4 skipped`
 - Phase 0 on Windows `52238376626`: **success**, `568 passed, 39 skipped in 71.41s`.
+
+The branch tip `e5367dd`, which carries the record rather than the code, was also
+run: Windows Host Agent `52347778123` and Phase 0 on Windows `52347781208`, both
+**success**.
 
 One defect was caught by a unit test before CI: the sweep's "first call always
 sweeps" rule used a zero timestamp, and on a machine that booted less than the

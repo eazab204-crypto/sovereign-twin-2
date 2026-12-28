@@ -1,5 +1,18 @@
 # Capability completion: implementation record
 
+**This is the entry point.** If only one document is read, read this one: it
+states what was built, what was measured, and what is not proven. The rest, in
+reading order:
+
+1. `docs/capability-completion-audit.md` - the audit the work came from, at
+   `bf3b56e`, read-only.
+2. `docs/architecture/00b-capability-completion-design.md` - the approved design,
+   with the correction rounds folded in.
+3. `docs/architecture/00c-launch-job-objects.md` - the separate job-object
+   increment.
+4. `docs/architecture/00d-orphan-sweep-task-state.md` - the separate orphan-sweep
+   increment.
+
 Design: `docs/architecture/00b-capability-completion-design.md` (approved).
 Code commit: `2a8ab06c26f1cedac0dfe41320acf009758ed6b9` on branch `capability-completion`.
 
@@ -121,8 +134,11 @@ That is the whole suite on `windows-2022`, including every new browser test agai
 a real Chromium and every process-tree and claim test against real processes and
 real Windows locks. https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52192912316
 
-`52192914413` (Windows Host Agent, `2a95bde`) still reports failure, and not
-because of a test. Its unit step passed, and the job then fails on its own
+`52192914413` (Windows Host Agent, `2a95bde`) reported failure at the time, and
+not because of a test. **Superseded:** the assertion below was replaced in
+`c722ff0` and that job is now green; see "The Windows Host Agent job is green"
+further down. The paragraph is kept because it records what the runner found and
+why the check was wrong, not because it describes the current state. Its unit step passed, and the job then fails on its own
 hard-coded check in `.github/workflows/windows-host.yml:62`:
 
 ```

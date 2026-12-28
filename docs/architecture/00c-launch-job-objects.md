@@ -134,6 +134,9 @@ capability-completion branch and its evidence are untouched.
 | `c21834e` | the timeout test opts out as well (it stands in a different class for `subprocess.Popen`) |
 | `10ce8d4` | `QueryInformationJobObject` returns a tuple for `JobObjectBasicProcessIdList`, not a dict; the pid reader handles the dict, `(count, pids)` and flat shapes and drops the leading count |
 
+Branch-head runs at the tip `c7de7bf`: Windows Host Agent `52243932374` and Phase
+0 on Windows `52243934735`, both **success**.
+
 CI on `10ce8d4`:
 
 - Windows Host Agent `52236092852`: **success**, every step.
