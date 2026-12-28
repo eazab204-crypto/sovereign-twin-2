@@ -81,10 +81,12 @@ shared across machines: the state directory and the store are both local here.
 
 ## Implementation and evidence
 
-Branch `orphan-sweep-task-state`, commit `88fd747`, off the job-object tip. The
-branch tip is later than that commit because the record itself was updated on it
-(the owner's Windows 10 run, and the corrected statements that run made out of
-date); the code is unchanged from `88fd747`.
+Branch `orphan-sweep-task-state`, commit `88fd747`, off the job-object tip. This
+increment's code is `88fd747` and has not changed since. The branch tip is later:
+the record was updated on it (the owner's Windows 10 run, and the statements that
+run made out of date), the native suite's own header was corrected in `0d19503`,
+and `9360e9c` adds the restricted-port fix in the controlled form site, which is
+browser test support rather than this increment's code.
 
 CI on `88fd747`, both green on the first run:
 
@@ -95,9 +97,22 @@ CI on `88fd747`, both green on the first run:
   - Host capability: `32 native tests executed and passed, 4 skipped`
 - Phase 0 on Windows `52238376626`: **success**, `568 passed, 39 skipped in 71.41s`.
 
-The branch tip `e5367dd`, which carries the record rather than the code, was also
-run: Windows Host Agent `52347778123` and Phase 0 on Windows `52347781208`, both
+Later tips on this branch carry the record and the form-site fix rather than this
+increment's code, and each was run: `e5367dd` (Windows Host Agent `52347778123`,
+Phase 0 on Windows `52347781208`), `6f6f5ca` (`52348525990`, `52348529147`) and
+`0d19503` (`52352860866`, `52352863821`), all **success**.
+
+The current tip is `9360e9c55efb820b1a68ac971376e99141fb4ac5`, which adds the
+restricted-port fix in the controlled form site and its five pinning tests (see
+`docs/capability-completion-report.md`). Its runs are Windows Host Agent
+`52357592693` (`573 passed, 3 skipped, 36 deselected`; native `32 passed, 4
+skipped`) and Phase 0 on Windows `52357596196` (`573 passed, 39 skipped`), both
 **success**.
+
+On the owner's machine at `9360e9c`, the sweep's own test,
+`test_the_sweep_cleans_a_session_whose_task_has_ended_while_its_owner_lives`, ran
+in the 32-test native suite (`32 passed, 4 skipped`). That is the task-state half
+measured on his Windows 10 build, not only on the runner.
 
 One defect was caught by a unit test before CI: the sweep's "first call always
 sweeps" rule used a zero timestamp, and on a machine that booted less than the

@@ -13,6 +13,10 @@ reading order:
 4. `docs/architecture/00d-orphan-sweep-task-state.md` - the separate orphan-sweep
    increment.
 
+Updated 28 December with the owner-machine acceptance run at the tip of the stack,
+`9360e9c55efb820b1a68ac971376e99141fb4ac5`: see "The owner-machine acceptance
+run" and "The form site bound a port the browser refuses" below.
+
 Design: `docs/architecture/00b-capability-completion-design.md` (approved).
 Code commit: `2a8ab06c26f1cedac0dfe41320acf009758ed6b9` on branch `capability-completion`.
 
@@ -31,7 +35,7 @@ stay attributed to `4f37150` and the 29 automated native scenarios to `b2eb30b`.
 | Form submission | `src/sovereign_twin/browser/submission.py` (452) | per-submission nonce, route-bound fetch path, MutationObserver armed before the submit, evidence rules, receipt |
 | Page actions, tabs, downloads | `browser/actions.py` (115), `browser/downloads.py` (113) | actions with read-back, tabs, download integrity |
 | Tool surface | `browser/tools.py` (387) | `browser.session`, `browser.act`, `browser.forms_submit`, `browser.tabs`, `browser.download` |
-| Test site | `src/sovereign_twin/acceptance/form_site.py` (205) | a loopback site whose pages misbehave on purpose: background polling, a timer mutation, a pre-fired request, a second request to the submission endpoint |
+| Test site | `src/sovereign_twin/acceptance/form_site.py` (235) | a loopback site whose pages misbehave on purpose: background polling, a timer mutation, a pre-fired request, a second request to the submission endpoint |
 | Native verification | `scripts/verify_windows_session_claims.py` (241) | one command that checks the lock and hard-link behaviour on the owner's machine |
 
 Registration: the host entry point (`python -m sovereign_twin.host`) registers the
@@ -55,9 +59,12 @@ New test files and what each one actually exercises:
 | `tests/test_browser_submission.py` | 18 | 10 evidence-rule tests without a browser, 8 against a real Chromium and the loopback site |
 | `tests/test_browser_tools.py` | 6 | real Chromium: session lifecycle, act, tabs, download, submit through the tool |
 | `tests/test_browser_downloads.py` | 11 | sanitisation, containment, completion, size and hash checks |
+| `tests/test_form_site_ports.py` | 5 | a stand-in server for the port sequence and one real bind; a port on Chromium's restricted list is refused and rebound |
 
-Full suite in this environment (Linux, Python 3.10.12, Chromium installed
-locally for the browser tests): **555 passed, 33 skipped, 2 failed**. The two
+Full suite in this environment at the time of writing (Linux, Python 3.10.12,
+Chromium installed locally for the browser tests): **555 passed, 33 skipped, 2
+failed**. The CI counts later in this record are the current ones; this line
+records the authoring environment and is kept because it names the two failures. The two
 failures are `tests/test_mcp_gateway.py`, and they fail identically on `bf3b56e`
 with the changes stashed: they need the `mcp` server to report ready, which this
 sandbox does not provide. They are not related to this work.
@@ -202,6 +209,19 @@ Stated plainly, because the difference matters:
    reach without a per-launch job object; `atexit` cannot run on `SIGKILL`; a
    cross-origin fetch endpoint and a form that targets an iframe or a new window
    are reported unverified rather than submitted.
+6. **The four Phase 1 owner scenarios were not re-run.** They need a person at the
+   keyboard, they are skipped by their own gate, and they stay attributed to
+   `4f37150`. The owner-machine run below reports them as skipped, not passed.
+7. **No descendant has been made to attempt a breakaway from its job.** The limits
+   carry no breakaway flag and a real launch's job reports `breakaway_bits == 0`,
+   and the OS refuses `CREATE_BREAKAWAY_FROM_JOB` without that flag, but no test
+   attempts the escape. The cleanup path when an assignment fails is proven
+   against a fake controller in `tests/test_launch_job.py`: that is our own
+   ordering, not a Windows behaviour.
+8. **The keypress failure seen once on the owner's machine is not explained with
+   certainty.** It is recorded below with its evidence. The cause offered is a
+   hypothesis about focus between two steps, and no test hook was added to prove
+   it.
 
 ## The owner's Windows 10 run
 
@@ -258,3 +278,110 @@ What it checks, and what the output proves:
 The script also accepts `--allow-non-windows` so the same logic can be exercised
 elsewhere; on Linux it reports every check passing with `fcntl.flock`. That run
 is evidence about the logic, not about Windows.
+
+## The form site bound a port the browser refuses
+
+Found by the owner-machine browser run, fixed in `9360e9c`.
+
+At `0d19503` the run reported `10 failed, 17 passed, 37 errors`. The 37 errors
+were a stale pytest basetemp with inherited ACLs (`PermissionError` on
+`AppData\Local\Temp\pytest-of-tech plaza`), resolved by `--basetemp` and not a
+code issue. The 10 failures were all in `tests/test_browser_submission.py` and all
+`playwright._impl._errors.Error: Page.goto: net::ERR_UNSAFE_PORT at
+http://127.0.0.1:1723/`.
+
+The cause was the environment, and it could only appear on a machine whose port
+range allows it:
+
+- `src/sovereign_twin/acceptance/form_site.py` bound port `0`, so the port was the
+  operating system's choice. Before the fix the string `1723` appeared nowhere in
+  the repository.
+- 1723 is PPTP and is on Chromium's restricted list, which Chromium enforces on
+  every platform before any request is made.
+- The Linux runner's ephemeral range is 32768 to 60999, and the Windows runner's
+  default dynamic range is 49152 to 65535, so neither can produce 1723. His laptop
+  handed it out for a free bind.
+- The suite launches Chromium with no arguments (`browser/playwright_engine.py`),
+  and `--explicitly-allowed-ports` appears nowhere in the repository, so the
+  refusal applied as intended.
+
+The tests were right to fail: they stopped at the first navigation instead of
+reporting a submission that never happened on a page the browser would not open.
+
+The fix is confined to the controlled site. `FormSite` now closes a port on
+Chromium's restricted list and asks for another, stopping with a sentence after 32
+attempts rather than hanging. **The browser launcher was not touched and no launch
+argument was added**, so Chromium's refusal still applies to every session the
+runtime opens.
+
+`tests/test_form_site_ports.py` pins it with five tests, all passing on his
+machine and on both CI jobs at `9360e9c`, where the count rose from 568 to 573:
+
+- `test_a_restricted_port_is_closed_and_another_one_asked_for`
+- `test_every_restricted_port_in_a_row_is_skipped`
+- `test_a_machine_that_only_offers_restricted_ports_fails_with_a_sentence`
+- `test_the_restricted_set_names_the_ports_chromium_refuses`
+- `test_a_real_bind_never_lands_on_a_restricted_port`
+
+## The owner-machine acceptance run
+
+Run on his Windows 10 Pro 22H2 laptop, system Python 3.12.10, in a normal
+(non-elevated) PowerShell window, on branch `orphan-sweep-task-state` at
+`9360e9c55efb820b1a68ac971376e99141fb4ac5`. These are his results, recorded as he
+reported them; the CI numbers elsewhere in this record were read from the job logs.
+
+| Command | Result |
+|---|---|
+| `python -m pytest tests/test_host_native.py -q --run-native -rA --junitxml=native.xml --basetemp=...` | `32 passed, 4 skipped`, exit 0, 36 collected |
+| `python -m sovereign_twin.host.acceptance --junit native.xml --out host-acceptance.json --commit 9360e9c... --claim-owner-machine` | `PASS`, `claim: owner_machine`, executed 32, skipped 4, failures 0, errors 0, tests 36, `host_integrity: medium`, `establishes_integrity_boundary: true` |
+| `python -m pytest tests/test_launch_job.py -q` | `9 passed` |
+| `python -m pytest tests/test_browser.py tests/test_browser_tools.py tests/test_browser_sessions.py tests/test_browser_submission.py tests/test_browser_downloads.py -q` | `64 passed` |
+
+The four skipped native tests are the ones that need a person at the keyboard:
+`test_win32_reports_real_input`, `test_win32_detects_lock_and_unlock`,
+`test_win32_does_not_treat_video_or_reading_as_input` and
+`test_an_elevated_target_is_refused_natively`. They were not enabled and are not
+claimed.
+
+What this closes: the native suite now has owner-machine results on Windows 10 for
+the whole stack, including the two job-object tests
+(`test_a_launch_job_still_lists_a_child_whose_parent_exited` and
+`test_the_backend_records_a_job_for_a_launched_app`) and the orphan sweep's
+task-state test (`test_the_sweep_cleans_a_session_whose_task_has_ended_while_its_owner_lives`),
+and the browser capability workflows have run on his machine as well as the runner.
+
+What it does not close: the four scenarios above, a measured breakaway attempt,
+the assignment-failure cleanup path, any Windows build other than 10 Pro 22H2 and
+`windows-2022`, any filesystem other than his own, and anything about third-party
+sites.
+
+## The keypress failure, recorded
+
+The first full native run on his machine, at `0d19503`, was `1 failed, 31 passed,
+4 skipped`. The failure was `test_keypress_sends_a_shortcut_the_application_obeys`:
+the application reported `pressed:abcX` where the test expects `pressed:X`, so the
+character reached the field and the Ctrl+A selected nothing.
+
+The evidence gathered afterwards:
+
+- alone, with `-k keypress`, it passed in 4.26 s;
+- it passed in the full suite on the two subsequent runs, including the final one
+  at `9360e9c` (`32 passed, 4 skipped`);
+- it has 29 prior green CI executions. The `native.xml` artifact of every
+  `windows-host` run that produced one was read, 36 runs. The only other non-pass
+  was a setup **error** at `fcff708` (`52028101031`), "the test application did not
+  open a window within 20 s", an app-start defect fixed in `7846260`. One run
+  (`52192914413`) never executed the native step and five produced no artifact.
+
+The cause is a hypothesis and is labelled as one: the test sends `^a` and then `X`
+as two steps, and the backend sends each with pywinauto's `type_keys`, which sets
+the foreground window first. If another window takes the foreground between the
+two steps, the edit loses and regains activation and the selection collapses to
+the caret at the end, so the character appends. That fits every observation,
+including why it passes on a quiet runner and alone. It is not proven; proving it
+needs a failing run captured with focus diagnostics.
+
+The test itself is sound: a shortcut that never arrives leaves the old text in
+place, so it separates "the keys arrived" from "the call returned success". Its
+fragility is that it depends on a selection surviving between two calls that each
+re-assert focus.

@@ -152,11 +152,21 @@ that spawns a child and exits leaves that child listed in the job and reachable 
 `job.terminate()`, which ends it; and the backend's own launch path returns a job
 whose pid list contains the launched pid, with no breakaway bits in its limits.
 
-What they do not establish: that a child cannot escape by other means on the
-owner's Windows 10 build. The limit set has no breakaway flag, and the OS refuses
-`CREATE_BREAKAWAY_FROM_JOB` without one, but that is an assertion about the limit
-bits on the runner rather than a measured attempt on his machine. The claim
-protocol's one-command Windows 10 check (`scripts/verify_windows_session_claims.py`)
-has been run on his machine, but it does not cover job objects: a second
-one-command check for this increment has not been written, so the job-object
-result is the runner's alone. Saying so is better than implying it transfers.
+On the owner's machine, 28 December: both native tests above ran there as part of
+the 32-test native suite at `9360e9c55efb820b1a68ac971376e99141fb4ac5` (`32 passed,
+4 skipped`), and `tests/test_launch_job.py` was `9 passed` on the same laptop. So
+the containment, the surviving child and the termination are measured on his
+Windows 10 build, not only on the runner.
+
+What they do not establish, stated the same way: that a child cannot escape by
+other means. The limit set has no breakaway flag and the OS refuses
+`CREATE_BREAKAWAY_FROM_JOB` without one, but no test makes a descendant attempt
+the escape, so that remains an assertion about the limit bits rather than a
+measured attempt on any machine. The cleanup path when an assignment fails is
+proven against a fake controller in `tests/test_launch_job.py`: our own ordering,
+not a Windows behaviour.
+
+There is still no single-command Windows 10 check for job objects of its own, the
+way `scripts/verify_windows_session_claims.py` exists for the claim protocol. The
+coverage is the native suite's two tests plus the unit file, both run on his
+machine.
