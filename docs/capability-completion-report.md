@@ -141,6 +141,25 @@ Linux acceptance on the final commit `71e23a1` (`52194586178`): **success, 557
 passed, 33 skipped**.
 https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52194586178
 
+## The Windows Host Agent job is green
+
+With the workflow's tool check naming the eleven registered tools (`c722ff0`,
+`.github/workflows/windows-host.yml` only), run `52226626885` on `c722ff0`
+completed **success**, every step:
+
+| Step | Result |
+|---|---|
+| Host unit and adapter tests on Windows | `554 passed, 3 skipped, 33 deselected in 65.59s` |
+| The host tools register on Windows | the eleven names, in order |
+| Native suite (real UIA, real input, real kills) | `29 passed, 4 skipped in 24.48s` |
+| Host capability | success, receipt `29 native tests executed and passed, 4 skipped`, 0 failures, 0 errors |
+
+https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52226626885
+
+That native suite is `tests/test_host_native.py` on the runner. It is not the
+Phase 1 owner evidence: the four owner scenarios stay at `4f37150` and the 29
+automated native scenarios of Phase 1 stay at `b2eb30b`.
+
 ## What is not proven here
 
 Stated plainly, because the difference matters:
