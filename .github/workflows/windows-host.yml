@@ -56,10 +56,10 @@ jobs:
       - name: Host unit and adapter tests on Windows
         run: python -m pytest tests -q -m "not windows"
 
-      - name: The five tools register on Windows
+      - name: The host tools register on Windows
         run: |
           python -m sovereign_twin.host tools > host-tools.json
-          python -c "import json;d=json.load(open('host-tools.json'));assert len(d['registered'])==5, d;print(d['registered'])"
+          python -c "import json;d=json.load(open('host-tools.json'));expected=['host.windows_list_windows','host.windows_read_tree','host.windows_screenshot','host.windows_act','host.windows_launch','host.windows_process','browser.session','browser.act','browser.forms_submit','browser.tabs','browser.download'];assert d['registered']==expected, d;print(d['registered'])"
 
       # --run-native is passed explicitly as well as ST_HOST_NATIVE=1, so the step
       # says what it is doing rather than depending on an environment variable that
