@@ -121,3 +121,38 @@ replaces one spawn call on one platform, adds one assignment step, and reuses th
 job-object pattern the host already trusts for its worker. The Linux path and the
 existing launch contract (return the window owned by the pid, refuse on timeout)
 are unchanged.
+
+## Implementation and evidence
+
+Branch `launch-job-objects`, off the capability-completion tip. The
+capability-completion branch and its evidence are untouched.
+
+| Commit | What it did |
+|---|---|
+| `d0a91f9` | the increment: `host/launch_job.py`, the contained branch in `PywinautoBackend.launch`, the job on the process record, `terminate` ending the job after the validated walk |
+| `4d638d9` | the three window-poll tests opt out of containment with `contain_launches=False`, because a contained launch starts a real process by design; the availability check asserts the platform's truth |
+| `c21834e` | the timeout test opts out as well (it stands in a different class for `subprocess.Popen`) |
+| `10ce8d4` | `QueryInformationJobObject` returns a tuple for `JobObjectBasicProcessIdList`, not a dict; the pid reader handles the dict, `(count, pids)` and flat shapes and drops the leading count |
+
+CI on `10ce8d4`:
+
+- Windows Host Agent `52236092852`: **success**, every step.
+  - Host unit and adapter tests: `563 passed, 3 skipped, 35 deselected in 62.01s`
+  - Native suite: `31 passed, 4 skipped in 24.50s`, including
+    `PASSED test_a_launch_job_still_lists_a_child_whose_parent_exited` and
+    `PASSED test_the_backend_records_a_job_for_a_launched_app`
+  - Host capability: `31 native tests executed and passed, 4 skipped`
+- Phase 0 on Windows `52236095131`: **success**.
+
+What the two native tests establish on a real Windows machine: a launched process
+that spawns a child and exits leaves that child listed in the job and reachable by
+`job.terminate()`, which ends it; and the backend's own launch path returns a job
+whose pid list contains the launched pid, with no breakaway bits in its limits.
+
+What they do not establish: that a child cannot escape by other means on the
+owner's Windows 10 build. The limit set has no breakaway flag, and the OS refuses
+`CREATE_BREAKAWAY_FROM_JOB` without one, but that is an assertion about the limit
+bits on the runner rather than a measured attempt on his machine. The Windows 10
+native check (`scripts/verify_windows_session_claims.py`) does not cover job
+objects; a second one-command check for this increment has not been written, and
+saying so is better than implying the runner's result transfers.
