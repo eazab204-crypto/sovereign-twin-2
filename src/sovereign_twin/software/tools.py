@@ -58,6 +58,44 @@ FILE_SEARCH_SCHEMA = {
 }
 
 
+FILE_WRITE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "text": {"type": "string"},
+        "base_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    },
+    "required": ["path", "text"],
+    "additionalProperties": False,
+}
+
+FILE_EDIT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "operation": {"type": "string", "enum": ["replace", "insert"]},
+        "old": {"type": "string"},
+        "new": {"type": "string"},
+        "line": {"type": "integer", "minimum": 1},
+        "text": {"type": "string"},
+        "base_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    },
+    "required": ["path", "operation", "base_sha256"],
+    "additionalProperties": False,
+}
+
+FILE_PATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "patch": {"type": "string", "minLength": 1},
+        "base_sha256": {"type": "string", "minLength": 64, "maxLength": 64},
+    },
+    "required": ["path", "patch", "base_sha256"],
+    "additionalProperties": False,
+}
+
+
 def register_software_read_tools(registry: ToolRegistry, *, workspaces, tasks) -> None:
     """Register the four read tools. Call once, at the composition root."""
 
@@ -219,4 +257,90 @@ def register_software_read_tools(registry: ToolRegistry, *, workspaces, tasks) -
         handler=file_search,
         verifier=verify_search,
         tags=["software", "read", "untrusted_output"],
+    ))
+
+
+def register_software_write_tools(registry: ToolRegistry, *, workspaces, tasks) -> None:
+    """Register the three write tools. Call once, at the composition root."""
+
+    def target(ctx, args: dict, *, tool: str):
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied(
+                "this task is not bound to a workspace; bind one before writing anything",
+                tool=tool,
+            )
+        workspace = workspaces.get(workspace_id)
+        resolved = workspaces.resolve(workspace_id, args["path"])
+        root = Path(workspace.root)
+        relative = resolved.relative_to(root).as_posix()
+        if relative.split("/")[0] == ".git":
+            raise PolicyDenied(f"{relative} is inside .git; git's own files are not ours to edit", tool=tool)
+        if files.is_sensitive(relative):
+            raise PolicyDenied(
+                f"{relative} is on the sensitive list; it is not writable through this tool",
+                tool=tool,
+                detail={"path": relative},
+            )
+        return workspace, resolved, relative
+
+    def verify_written(_ctx, _args, result: dict) -> dict:
+        path = Path(result["absolute"])
+        checks = [{"check": "exists", "ok": path.is_file()}]
+        if path.is_file():
+            checks.append({"check": "digest_matches", "ok": files.digest(path) == result["after_sha256"]})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    def file_write(ctx, args: dict) -> dict:
+        _workspace, path, relative = target(ctx, args, tool="software.file_write")
+        written = files.write_text(path, args["text"], base_sha256=args.get("base_sha256"))
+        return {"absolute": str(path), "path": relative, **written}
+
+    registry.register(ToolSpec(
+        name="software.file_write",
+        description="Create a text file, or overwrite one that has not changed since it was read, inside the task's workspace.",
+        input_schema=FILE_WRITE_SCHEMA,
+        risk=Risk.LOW,
+        side_effect=SideEffect.WRITE,
+        handler=file_write,
+        verifier=verify_written,
+        tags=["software", "write"],
+    ))
+
+    def file_edit(ctx, args: dict) -> dict:
+        _workspace, path, relative = target(ctx, args, tool="software.file_edit")
+        operation = args["operation"]
+        if operation == "replace":
+            edited = files.str_replace(path, args.get("old", ""), args.get("new", ""),
+                                       base_sha256=args.get("base_sha256"))
+        else:
+            edited = files.insert_lines(path, int(args.get("line", 0)), args.get("text", ""),
+                                        base_sha256=args.get("base_sha256"))
+        return {"absolute": str(path), "path": relative, **edited}
+
+    registry.register(ToolSpec(
+        name="software.file_edit",
+        description="Replace exactly one occurrence of a string, or insert text at a line, in a file inside the task's workspace.",
+        input_schema=FILE_EDIT_SCHEMA,
+        risk=Risk.LOW,
+        side_effect=SideEffect.WRITE,
+        handler=file_edit,
+        verifier=verify_written,
+        tags=["software", "write"],
+    ))
+
+    def file_patch(ctx, args: dict) -> dict:
+        _workspace, path, relative = target(ctx, args, tool="software.file_patch")
+        applied = files.apply_patch(path, args["patch"], base_sha256=args.get("base_sha256"))
+        return {"absolute": str(path), "path": relative, **applied}
+
+    registry.register(ToolSpec(
+        name="software.file_patch",
+        description="Apply a unified diff to one file inside the task's workspace, refusing any hunk whose context does not match.",
+        input_schema=FILE_PATCH_SCHEMA,
+        risk=Risk.LOW,
+        side_effect=SideEffect.WRITE,
+        handler=file_patch,
+        verifier=verify_written,
+        tags=["software", "write"],
     ))

@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 
 from ..clock import iso
 from ..errors import SovereignError
+from .atomic import write_atomic
 
 #: A file bigger than this is handed back as a prefix plus an artifact. The
 #: number is a token budget, not a disk limit.
@@ -284,3 +285,162 @@ def search(root: Path, query: str, *, mode: str = "content", glob: str | None = 
         hits = _python_search(root, query, glob=glob, limit=limit)
     return {"mode": mode, "engine": engine, "hits": hits, "count": len(hits),
             "truncated": len(hits) >= limit}
+
+
+# -- writing ---------------------------------------------------------------
+
+class WriteConflict(SovereignError):
+    """A write would replace content the caller did not see."""
+
+
+class EditRefused(SovereignError):
+    """An edit names something the file does not contain, or contains twice."""
+
+
+def _encode(text: str, bom: bool) -> bytes:
+    body = text.encode("utf-8")
+    return BOM_UTF8 + body if bom else body
+
+
+def write_text(path: Path, text: str, *, base_sha256: str | None = None) -> dict:
+    """Write a text file, atomically, preserving what the old file looked like.
+
+    Overwriting requires the digest of the file being replaced: a caller that
+    has not seen the current content cannot overwrite it. Creating a new file
+    needs no digest, because there is nothing to lose.
+    """
+    existed = path.exists()
+    before: str | None = None
+    bom = False
+    mode: int | None = None
+    if existed:
+        if path.is_dir():
+            raise ReadError(f"{path.name} is a directory; file_write does not write directories")
+        if not base_sha256:
+            raise WriteConflict(
+                f"{path.name} already exists; an overwrite must carry the digest of the file it replaces"
+            )
+        before = digest(path)
+        if base_sha256 != before:
+            raise WriteConflict(
+                f"{path.name} changed since it was read: expected {base_sha256[:12]}, found {before[:12]}"
+            )
+        with path.open("rb") as handle:
+            bom = handle.read(3) == BOM_UTF8
+        mode = path.stat().st_mode & 0o777
+    write_atomic(path, _encode(text, bom), mode=mode)
+    after = digest(path)
+    return {
+        "path": path.name,
+        "created": not existed,
+        "before_sha256": before,
+        "after_sha256": after,
+        "bytes": path.stat().st_size,
+        "bom": bom,
+        "line_endings": line_endings(text),
+        "mode": oct(mode) if mode is not None else None,
+    }
+
+
+def _rewrite(path: Path, text: str, *, base_sha256: str | None) -> dict:
+    current = read_text(path, limit=64 * 1024 * 1024)
+    if not base_sha256:
+        raise WriteConflict(f"an edit of {path.name} must carry the digest of the file it edits")
+    if base_sha256 != current["sha256"]:
+        raise WriteConflict(
+            f"{path.name} changed since it was read: expected {base_sha256[:12]}, found {current['sha256'][:12]}"
+        )
+    mode = path.stat().st_mode & 0o777
+    write_atomic(path, _encode(text, current["bom"]), mode=mode)
+    return {
+        "before_sha256": current["sha256"],
+        "after_sha256": digest(path),
+        "bytes": path.stat().st_size,
+        "bom": current["bom"],
+        "line_endings": line_endings(text),
+        "mode": oct(mode),
+    }
+
+
+def str_replace(path: Path, old: str, new: str, *, base_sha256: str | None) -> dict:
+    """Replace exactly one occurrence, refusing zero and refusing more than one."""
+    if not old:
+        raise EditRefused("a replacement needs the text to replace")
+    current = read_text(path, limit=64 * 1024 * 1024)
+    occurrences = current["text"].count(old)
+    if occurrences == 0:
+        raise EditRefused(f"the text to replace does not appear in {path.name}")
+    if occurrences > 1:
+        raise EditRefused(
+            f"the text to replace appears {occurrences} times in {path.name}; "
+            "include more context so the edit is unambiguous"
+        )
+    result = _rewrite(path, current["text"].replace(old, new, 1), base_sha256=base_sha256)
+    return {"operation": "replace", **result}
+
+
+def insert_lines(path: Path, line: int, text: str, *, base_sha256: str | None) -> dict:
+    """Insert text before a 1-based line number, keeping the file's line endings."""
+    current = read_text(path, limit=64 * 1024 * 1024)
+    lines = current["text"].splitlines(keepends=True)
+    if line < 1 or line > len(lines) + 1:
+        raise EditRefused(f"line {line} is outside {path.name}, which has {len(lines)} lines")
+    if current["line_endings"] == "crlf" and "\n" in text and "\r\n" not in text:
+        text = text.replace("\n", "\r\n")
+    if text and not text.endswith(("\n", "\r\n")):
+        text += "\r\n" if current["line_endings"] == "crlf" else "\n"
+    lines.insert(line - 1, text)
+    result = _rewrite(path, "".join(lines), base_sha256=base_sha256)
+    return {"operation": "insert", "line": line, **result}
+
+
+def apply_patch(path: Path, patch: str, *, base_sha256: str | None) -> dict:
+    """Apply one unified diff to one file, strictly: no fuzz, no offset guessing."""
+    current = read_text(path, limit=64 * 1024 * 1024)
+    if not base_sha256:
+        raise WriteConflict(f"a patch of {path.name} must carry the digest of the file it patches")
+    if base_sha256 != current["sha256"]:
+        raise WriteConflict(
+            f"{path.name} changed since it was read: expected {base_sha256[:12]}, found {current['sha256'][:12]}"
+        )
+    original = current["text"].splitlines(keepends=True)
+    output: list[str] = []
+    cursor = 0
+    hunks = 0
+    for raw in patch.splitlines(keepends=True):
+        if raw.startswith(("---", "+++", "diff ", "index ")):
+            continue
+        if raw.startswith("@@"):
+            hunks += 1
+            header = raw.split("@@")[1].strip()
+            try:
+                old_range = header.split()[0]
+                start = int(old_range[1:].split(",")[0])
+            except (IndexError, ValueError) as exc:
+                raise EditRefused(f"unreadable hunk header: {raw.strip()}") from exc
+            target = max(start - 1, 0)
+            if target < cursor:
+                raise EditRefused("the hunks are not in file order")
+            output.extend(original[cursor:target])
+            cursor = target
+            continue
+        if not hunks:
+            continue
+        if raw.startswith(" "):
+            expected = raw[1:]
+            if cursor >= len(original) or original[cursor] != expected:
+                raise EditRefused(f"the patch context does not match {path.name} at line {cursor + 1}")
+            output.append(original[cursor])
+            cursor += 1
+        elif raw.startswith("-"):
+            expected = raw[1:]
+            if cursor >= len(original) or original[cursor] != expected:
+                raise EditRefused(f"the patch removes a line {path.name} does not have at line {cursor + 1}")
+            cursor += 1
+        elif raw.startswith("+"):
+            output.append(raw[1:])
+    if not hunks:
+        raise EditRefused("the patch contains no hunks")
+    output.extend(original[cursor:])
+    result = _rewrite(path, "".join(output), base_sha256=base_sha256)
+    return {"operation": "patch", "hunks": hunks, **result}

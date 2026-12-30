@@ -31,14 +31,17 @@ PHASE0_TOOLS = (
 #: Phase 2 adds the read tools to the same registry. They are named here so
 #: these tests still catch a host tool leaking into the base registry, or a base
 #: tool disappearing, rather than merely tolerating whatever is registered.
-PHASE2_READ_TOOLS = (
+PHASE2_TOOLS = (
+    "software.file_edit",
     "software.file_list",
     "software.file_meta",
+    "software.file_patch",
     "software.file_read",
     "software.file_search",
+    "software.file_write",
 )
 
-BASE_TOOLS = tuple(sorted(PHASE0_TOOLS + PHASE2_READ_TOOLS))
+BASE_TOOLS = tuple(sorted(PHASE0_TOOLS + PHASE2_TOOLS))
 
 
 @pytest.fixture()
