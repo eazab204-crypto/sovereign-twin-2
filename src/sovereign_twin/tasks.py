@@ -13,6 +13,7 @@ from typing import Any
 
 from .clock import iso
 from .errors import SovereignError
+from .software.workspace import WorkspaceError
 from .ids import new_id
 from .ledger import EventLedger
 from .store import Database
@@ -96,6 +97,30 @@ class TaskService:
             return None
         return {"project_id": row["project_id"], "name": row["name"],
                 "meta": json.loads(row["meta"]), "created_at": row["created_at"]}
+
+    # -- workspace binding -------------------------------------------------
+    def bind_workspace(self, task_id: str, workspace_id: str) -> str:
+        """Bind a task to the workspace it may touch. One workspace per task."""
+        task = self.get(task_id)
+        if task.terminal:
+            raise SovereignError(f"task {task_id} is {task.status}; it cannot be bound to a workspace")
+        if self.db.query_one("SELECT 1 FROM workspaces WHERE workspace_id = ?", (workspace_id,)) is None:
+            raise WorkspaceError(f"unknown workspace: {workspace_id}")
+        now = iso()
+        with self.db.transaction():
+            self.db.execute(
+                "INSERT INTO task_workspaces (task_id, workspace_id, bound_at) VALUES (?, ?, ?)"
+                " ON CONFLICT(task_id) DO UPDATE SET workspace_id = excluded.workspace_id,"
+                " bound_at = excluded.bound_at",
+                (task_id, workspace_id, now),
+            )
+            self.ledger.append("task.workspace_bound", task_id=task_id,
+                               payload={"workspace_id": workspace_id})
+        return workspace_id
+
+    def workspace_for_task(self, task_id: str) -> str | None:
+        row = self.db.query_one("SELECT workspace_id FROM task_workspaces WHERE task_id = ?", (task_id,))
+        return row["workspace_id"] if row else None
 
     # -- tasks -------------------------------------------------------------
     def create(

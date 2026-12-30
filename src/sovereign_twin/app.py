@@ -34,7 +34,9 @@ from .providers.groq import GroqProvider
 from .providers.localtest import LocalTestProvider
 from .providers.ollama import OllamaProvider
 from .providers.openrouter import OpenRouterProvider
+from .software.config import WorkspaceSettings
 from .software.openhands_backend import OpenHandsBackend
+from .software.workspace import WorkspaceService
 from .store import Database
 from .tasks import TaskService
 from .workflow.graph import SovereignWorkflow
@@ -49,6 +51,7 @@ class Runtime:
     db: Database
     ledger: EventLedger
     tasks: TaskService
+    workspaces: WorkspaceService
     artifacts: ArtifactStore
     registry: ToolRegistry
     policy: PolicyEngine
@@ -155,6 +158,8 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
 
     ledger = EventLedger(db)
     tasks = TaskService(db, ledger)
+    workspace_settings = WorkspaceSettings.from_env(base=settings.data_dir)
+    workspaces = WorkspaceService(db, ledger, allowed_roots=workspace_settings.roots)
     artifacts = ArtifactStore(db, settings.artifacts_dir)
     registry = ToolRegistry(db)
     policy = PolicyEngine(registry, approvals_enabled=settings.approvals_enabled)
@@ -214,7 +219,7 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
     workflow = SovereignWorkflow(nodes=nodes, tasks=tasks, checkpoint_path=settings.checkpoint_path)
 
     return Runtime(
-        settings=settings, db=db, ledger=ledger, tasks=tasks, artifacts=artifacts, registry=registry,
+        settings=settings, db=db, ledger=ledger, tasks=tasks, workspaces=workspaces, artifacts=artifacts, registry=registry,
         policy=policy, approvals=approvals, operations=operations, recovery=recovery, receipts=receipts,
         executor=executor, gateway=gateway, mcp=mcp, openhands=openhands, nodes=nodes, workflow=workflow,
         mcp_servers=mcp_servers,
