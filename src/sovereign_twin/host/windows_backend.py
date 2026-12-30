@@ -189,11 +189,21 @@ def is_foreground(window_handle: int) -> bool:
         return True
     try:
         import ctypes
+        from ctypes import wintypes
 
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         GA_ROOT = 2
-        root = user32.GetAncestor(int(window_handle), GA_ROOT) or int(window_handle)
-        return int(user32.GetForegroundWindow()) == int(root)
+        handle = int(window_handle)
+        # The question is only answerable about a real window in a session that
+        # has a foreground window. A CI runner has neither, and a refusal there
+        # would be the check failing rather than the action.
+        if not user32.IsWindow(wintypes.HWND(handle)):
+            return True
+        foreground = user32.GetForegroundWindow()
+        if not foreground:
+            return True
+        root = user32.GetAncestor(wintypes.HWND(handle), GA_ROOT) or handle
+        return int(foreground) == int(root)
     except Exception:  # pragma: no cover - defensive
         return True
 

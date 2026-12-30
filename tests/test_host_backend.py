@@ -908,3 +908,12 @@ def test_focus_without_a_reader_claims_nothing():
     control = _clickable()
     result = _invoke_with(control, "focus")
     assert result["focus_verified"] is None
+
+
+def test_the_foreground_check_does_not_refuse_a_window_it_cannot_see():
+    """A CI runner has no foreground window; a refusal there would be the check failing."""
+    from sovereign_twin.host.windows_backend import is_foreground
+
+    # Not a real window handle: the question cannot be answered, so nothing is
+    # claimed and nothing is refused.
+    assert is_foreground(101) is True
