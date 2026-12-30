@@ -967,6 +967,33 @@ def test_launch_starts_an_allowlisted_executable(session, app_process):
 
 
 @needs_windows
+def test_a_launched_window_owned_by_a_child_process_is_found(session):
+    """The shape that failed on the owner's machine: the launcher spawns the app.
+
+    There the launched pid was 1184 and the window belonged to pid 13400, a
+    process 1184 had spawned. The launch loop matched only the launched pid, so it
+    timed out after twenty seconds on a window that was already on screen. This
+    launches the same way: a short-lived launcher that starts the app and exits.
+    """
+    import psutil
+
+    title = "Sovereign Host Spawned App"
+    code = (
+        "import subprocess, sys; "
+        f"subprocess.Popen([sys.executable, '-m', 'sovereign_twin.host.test_app', '--title', {title!r}])"
+    )
+    window = session["surface"].backend.launch(sys.executable, ["-c", code], timeout_s=20)
+    try:
+        assert title in window.title, window
+        assert window.process_id != 0
+    finally:
+        try:
+            psutil.Process(window.process_id).terminate()
+        except Exception:  # pragma: no cover - it may already be gone
+            pass
+
+
+@needs_windows
 def test_launch_refuses_an_executable_outside_the_allowlist(session, app_process):
     with pytest.raises(PolicyDenied) as excinfo:
         call(session, wt.LAUNCH, {"executable": "notepad.exe"})

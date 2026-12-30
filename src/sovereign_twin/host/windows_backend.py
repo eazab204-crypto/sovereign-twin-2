@@ -170,6 +170,102 @@ class NullBackend:
         self._refuse()
 
 
+def _alive(pid: int) -> bool:
+    try:
+        import psutil
+
+        return psutil.Process(int(pid)).is_running()
+    except Exception:
+        return False
+
+
+def is_foreground(window_handle: int) -> bool:
+    """Whether this window is the one the keyboard reaches.
+
+    True when the question cannot be answered on this platform: a check that
+    cannot run must never turn a working action into a refusal.
+    """
+    if not sys.platform.startswith("win"):
+        return True
+    try:
+        import ctypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        GA_ROOT = 2
+        root = user32.GetAncestor(int(window_handle), GA_ROOT) or int(window_handle)
+        return int(user32.GetForegroundWindow()) == int(root)
+    except Exception:  # pragma: no cover - defensive
+        return True
+
+
+def _control_text(target: Any) -> str | None:
+    """What a control holds now, or None when it cannot be read.
+
+    A control that cannot be read is not a failed action: the read-back exists to
+    catch a lost keystroke, not to make every control readable.
+    """
+    for reader in ("window_text", "get_value"):
+        try:
+            value = getattr(target, reader)()
+        except Exception:
+            continue
+        if value is not None:
+            return str(value)
+    return None
+
+
+def _require_the_text_landed(before: str | None, after: str | None, text: str) -> None:
+    """Raise unless the typed text is now at the end of the control.
+
+    ``type_keys`` sets the focus and then sends keys to whatever has it. When a
+    window refuses the focus, or loses it in between, nothing arrives and the
+    call still returns - so the control is read back and a typed text that is not
+    there is a refusal, not a success.
+    """
+    if before is None or after is None or not text:
+        return
+    if after != before and after.endswith(text):
+        return
+    raise HostUnavailable(
+        "the typed text did not land in the control",
+        action="type_text", expected_tail=text[-40:], before=before[-80:], after=after[-80:],
+    )
+
+
+def _descendants_of(pid: int, since: float) -> set[int]:
+    """Live processes that descend from this pid and started at or after `since`.
+
+    A launched app is not always the process that owns its window: on the owner's
+    machine ``python -m sovereign_twin.host.test_app`` started pid 1184 and the
+    window belonged to pid 13400, a process 1184 had spawned. Matching only the
+    launched pid timed out on a window that was already on screen.
+
+    Two bounds keep a recycled pid from passing as a descendant. The candidate
+    must descend from the launched pid by the live parent chain, and it must have
+    been created at or after the launch, so a process that already existed when
+    the launch happened can never be taken for one the launch created.
+    """
+    try:
+        import psutil
+    except Exception:  # pragma: no cover - psutil is a dependency
+        return set()
+    found: set[int] = set()
+    try:
+        root = psutil.Process(pid)
+    except Exception:
+        return found
+    try:
+        for child in root.children(recursive=True):
+            try:
+                if child.create_time() >= since:
+                    found.add(int(child.pid))
+            except Exception:
+                continue
+    except Exception:
+        return found
+    return found
+
+
 def send_message_timeout(window_handle: int, timeout_ms: int) -> tuple[bool | None, str]:
     """Ask a window whether it is answering. Returns (answered, detail).
 
@@ -656,8 +752,11 @@ class PywinautoBackend:
                 target.click_input()
                 return {"action": action, "performed": True}
             if action == "type_text":
-                target.type_keys(str(kwargs.get("text", "")), with_spaces=True)
-                return {"action": action, "performed": True}
+                text = str(kwargs.get("text", ""))
+                before = _control_text(target)
+                target.type_keys(text, with_spaces=True)
+                _require_the_text_landed(before, _control_text(target), text)
+                return {"action": action, "performed": True, "value_after": _control_text(target)}
             if action == "key":
                 # ``keys`` arrives as a list from the tool schema and as one
                 # sequence at the provider. Stringifying the list sent the literal
@@ -668,6 +767,16 @@ class PywinautoBackend:
                 if not sequence:
                     raise HostUnavailable("keypress needs at least one key", action=action)
                 target.type_keys(sequence, with_spaces=True)
+                # A keystroke goes to whatever holds the foreground. If this
+                # window lost it between the focus and the send, the application
+                # never saw the key and reporting success would be a false
+                # receipt, which is the class this project has already paid for
+                # once with select.
+                if not self._is_foreground(window_handle):
+                    raise HostUnavailable(
+                        "the window did not hold the foreground while the keys were sent",
+                        action=action, keys=sequence,
+                    )
                 return {"action": action, "performed": True, "keys": sequence}
             if action == "invoke":
                 target.invoke()
@@ -747,6 +856,9 @@ class PywinautoBackend:
         except Exception as exc:
             raise self._normalize(exc, action="screenshot") from exc
 
+    def _is_foreground(self, window_handle: int) -> bool:
+        return is_foreground(window_handle)
+
     def launch(self, executable: str, args: Sequence[str] = (),
                timeout_s: float = 20.0) -> WindowInfo:
         """Start a process and return the window it opens.
@@ -784,20 +896,37 @@ class PywinautoBackend:
             pid = process.pid
 
         deadline = time.monotonic() + max(0.1, float(timeout_s))
+        started_at = time.time()
+        try:
+            import psutil
+
+            started_at = psutil.Process(pid).create_time()
+        except Exception:
+            pass
+        # The window may belong to the launched process or to a process it
+        # spawned, so the set of pids that count as "the launch" grows while the
+        # loop runs and is never narrowed: a parent that exits after starting its
+        # window's owner must not take the match away with it.
+        known = {int(pid)}
         while time.monotonic() < deadline:
+            known |= _descendants_of(pid, started_at)
             for window in self.list_windows():
-                if window.process_id == pid:
+                if window.process_id in known:
                     if job is not None:
                         self._launch_jobs[int(pid)] = job
                     return window
             exit_code = job.poll() if job is not None else process.poll()
             if exit_code is not None:
-                if job is not None:
-                    job.close()
-                raise HostUnavailable(
-                    "the process exited before opening a window",
-                    executable=str(executable), exit_code=exit_code,
-                )
+                # A launcher is allowed to start the app and exit: the window's
+                # owner may still be alive in the same launch. Only when nothing
+                # the launch started is still running is the exit the answer.
+                if not any(_alive(member) for member in known):
+                    if job is not None:
+                        job.close()
+                    raise HostUnavailable(
+                        "the process exited before opening a window",
+                        executable=str(executable), exit_code=exit_code,
+                    )
             time.sleep(0.2)
         if job is not None:
             self._launch_jobs[int(pid)] = job

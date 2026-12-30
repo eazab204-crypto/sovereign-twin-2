@@ -675,3 +675,89 @@ def test_the_backend_never_passes_keywords_to_the_provider():
     source = Path("src/sovereign_twin/host/windows_backend.py").read_text(encoding="utf-8")
     assert "descendants(**" not in source, "the provider is not asked to filter"
     assert "_selector" not in source
+
+
+# -- the launch loop's two mechanisms --------------------------------------
+
+def test_a_descendant_that_started_after_the_launch_is_in_the_set():
+    """The mechanism the launch loop needs: a child that owns the window.
+
+    On the owner's machine the launched process was pid 1184 and the window
+    belonged to pid 13400, a process 1184 had spawned; matching only the launched
+    pid timed out on a window that was already on screen.
+    """
+    import subprocess
+    import sys
+    import time
+
+    from sovereign_twin.host.windows_backend import _descendants_of
+
+    parent = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time; "
+         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+         "print(child.pid, flush=True); time.sleep(30)"],
+        stdout=subprocess.PIPE,
+    )
+    try:
+        import psutil
+
+        # The bound is the launched process's own create_time, the same clock
+        # source psutil reports for its children, not a wall clock read here.
+        started_at = psutil.Process(parent.pid).create_time()
+        child = int(parent.stdout.readline().decode().strip())
+        assert child in _descendants_of(parent.pid, started_at)
+    finally:
+        parent.kill()
+        parent.wait(timeout=20)
+
+
+def test_a_process_that_existed_before_the_launch_is_never_a_descendant():
+    """The bound against a recycled pid: an older process cannot be a descendant."""
+    import subprocess
+    import sys
+    import time
+
+    from sovereign_twin.host.windows_backend import _descendants_of
+
+    older = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    parent = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time; "
+         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+         "print(child.pid, flush=True); time.sleep(30)"],
+        stdout=subprocess.PIPE,
+    )
+    try:
+        import psutil
+
+        started_at = psutil.Process(parent.pid).create_time()
+        child = int(parent.stdout.readline().decode().strip())
+        found = _descendants_of(parent.pid, started_at)
+        assert child in found, (child, found)
+        assert older.pid not in found
+    finally:
+        for process in (parent, older):
+            process.kill()
+            process.wait(timeout=20)
+
+
+def test_a_typed_text_that_did_not_land_is_refused():
+    """A lost keystroke used to be reported as success; now it is a refusal."""
+    from sovereign_twin.host.errors import HostUnavailable
+    from sovereign_twin.host.windows_backend import _require_the_text_landed
+
+    with pytest.raises(HostUnavailable, match="did not land"):
+        _require_the_text_landed("abc", "abc", "X")
+    with pytest.raises(HostUnavailable, match="did not land"):
+        _require_the_text_landed("abc", "abcX", "Z")
+
+
+def test_a_typed_text_that_landed_is_accepted():
+    from sovereign_twin.host.windows_backend import _require_the_text_landed
+
+    _require_the_text_landed("", "X", "X")
+    _require_the_text_landed("abc", "X", "X")
+    _require_the_text_landed("abc", "abcX", "X")
+    _require_the_text_landed(None, "whatever", "X")
+    _require_the_text_landed("abc", None, "X")
