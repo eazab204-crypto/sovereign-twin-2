@@ -344,3 +344,95 @@ def register_software_write_tools(registry: ToolRegistry, *, workspaces, tasks) 
         verifier=verify_written,
         tags=["software", "write"],
     ))
+
+
+FILE_DELETE_SCHEMA = {
+    "type": "object",
+    "properties": {"path": {"type": "string", "minLength": 1}},
+    "required": ["path"],
+    "additionalProperties": False,
+}
+
+FILE_READ_SENSITIVE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 64 * 1024 * 1024},
+    },
+    "required": ["path"],
+    "additionalProperties": False,
+}
+
+
+def register_software_destructive_tools(registry: ToolRegistry, *, workspaces, tasks) -> None:
+    """Register the two tools that need a person. Both are high risk and approval-gated."""
+
+    def bound(ctx, args: dict, *, tool: str, allow_sensitive: bool = False):
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied("this task is not bound to a workspace; bind one first", tool=tool)
+        workspace = workspaces.get(workspace_id)
+        resolved = workspaces.resolve(workspace_id, args["path"])
+        relative = resolved.relative_to(Path(workspace.root)).as_posix()
+        if relative == ".":
+            raise PolicyDenied("the workspace root itself is not a target", tool=tool)
+        if relative.split("/")[0] == ".git":
+            raise PolicyDenied(f"{relative} is inside .git; git's own files are not ours to delete or read", tool=tool)
+        if not allow_sensitive and files.is_sensitive(relative):
+            raise PolicyDenied(
+                f"{relative} is on the sensitive list; it needs the owner's approval through software.file_read_sensitive",
+                tool=tool,
+            )
+        return workspace, resolved, relative
+
+    def file_delete(ctx, args: dict) -> dict:
+        _workspace, path, relative = bound(ctx, args, tool="software.file_delete")
+        removed = files.delete_file(path)
+        return {"absolute": str(path), "path": relative, **removed}
+
+    def verify_deleted(_ctx, _args, result: dict) -> dict:
+        path = Path(result["absolute"])
+        checks = [{"check": "gone", "ok": not path.exists()}]
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.file_delete",
+        description="Delete one file, or an empty directory, inside the task's workspace. High risk, needs the owner's approval, and never deletes a tree.",
+        input_schema=FILE_DELETE_SCHEMA,
+        risk=Risk.HIGH,
+        side_effect=SideEffect.IRREVERSIBLE,
+        requires_approval=True,
+        handler=file_delete,
+        verifier=verify_deleted,
+        tags=["software", "delete"],
+    ))
+
+    def file_read_sensitive(ctx, args: dict) -> dict:
+        _workspace, path, relative = bound(ctx, args, tool="software.file_read_sensitive", allow_sensitive=True)
+        if not files.is_sensitive(relative):
+            raise PolicyDenied(
+                f"{relative} is not on the sensitive list; read it with software.file_read",
+                tool="software.file_read_sensitive",
+            )
+        limit = int(args.get("limit") or files.MAX_READ_BYTES)
+        data = files.read_text(path, limit=limit)
+        return {"absolute": str(path), "path": relative, **data}
+
+    def verify_sensitive_read(_ctx, _args, result: dict) -> dict:
+        path = Path(result["absolute"])
+        checks = [{"check": "exists", "ok": path.is_file()}]
+        if path.is_file():
+            checks.append({"check": "digest_matches", "ok": files.digest(path) == result["sha256"]})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.file_read_sensitive",
+        description="Read a file whose name is on the sensitive list, such as .env or a key. High risk, needs the owner's approval, and returns the content as untrusted output.",
+        input_schema=FILE_READ_SENSITIVE_SCHEMA,
+        risk=Risk.HIGH,
+        side_effect=SideEffect.READ,
+        requires_approval=True,
+        handler=file_read_sensitive,
+        verifier=verify_sensitive_read,
+        tags=["software", "read", "untrusted_output"],
+    ))

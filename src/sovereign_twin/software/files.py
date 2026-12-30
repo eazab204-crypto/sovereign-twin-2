@@ -444,3 +444,34 @@ def apply_patch(path: Path, patch: str, *, base_sha256: str | None) -> dict:
     output.extend(original[cursor:])
     result = _rewrite(path, "".join(output), base_sha256=base_sha256)
     return {"operation": "patch", "hunks": hunks, **result}
+
+
+def delete_file(path: Path) -> dict:
+    """Remove one file, or an empty directory. Never a tree."""
+    if not path.exists() and not path.is_symlink():
+        raise ReadError(f"no such file: {path.name}")
+    info = path.lstat()
+    if path.is_dir():
+        try:
+            children = list(path.iterdir())
+        except OSError as exc:
+            raise ReadError(f"cannot inspect {path.name}: {exc.strerror or exc}") from exc
+        if children:
+            raise EditRefused(
+                f"{path.name} is a directory holding {len(children)} entries; a tool does not delete a tree"
+            )
+        try:
+            os.rmdir(path)
+        except OSError as exc:
+            raise ReadError(f"cannot delete {path.name}: {exc.strerror or exc}") from exc
+        return {"deleted": True, "kind": "dir", "bytes": 0, "sha256": None,
+                "mode": oct(info.st_mode & 0o777)}
+
+    before = digest(path)
+    try:
+        os.remove(path)
+    except OSError as exc:
+        # A read-only file or one another process holds is a result, not a crash.
+        raise ReadError(f"cannot delete {path.name}: {exc.strerror or exc}") from exc
+    return {"deleted": True, "kind": "file", "bytes": info.st_size, "sha256": before,
+            "mode": oct(info.st_mode & 0o777)}

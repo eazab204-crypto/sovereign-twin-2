@@ -35,7 +35,11 @@ from .providers.localtest import LocalTestProvider
 from .providers.ollama import OllamaProvider
 from .providers.openrouter import OpenRouterProvider
 from .software.config import WorkspaceSettings
-from .software.tools import register_software_read_tools, register_software_write_tools
+from .software.tools import (
+    register_software_destructive_tools,
+    register_software_read_tools,
+    register_software_write_tools,
+)
 from .software.openhands_backend import OpenHandsBackend
 from .software.workspace import WorkspaceService
 from .store import Database
@@ -197,6 +201,7 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
 
     register_software_read_tools(registry, workspaces=workspaces, tasks=tasks)
     register_software_write_tools(registry, workspaces=workspaces, tasks=tasks)
+    register_software_destructive_tools(registry, workspaces=workspaces, tasks=tasks)
 
     mcp: MCPGateway | None = None
     mcp_servers: list[dict] = []

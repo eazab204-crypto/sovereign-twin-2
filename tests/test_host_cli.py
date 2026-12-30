@@ -32,11 +32,13 @@ PHASE0_TOOLS = (
 #: these tests still catch a host tool leaking into the base registry, or a base
 #: tool disappearing, rather than merely tolerating whatever is registered.
 PHASE2_TOOLS = (
+    "software.file_delete",
     "software.file_edit",
     "software.file_list",
     "software.file_meta",
     "software.file_patch",
     "software.file_read",
+    "software.file_read_sensitive",
     "software.file_search",
     "software.file_write",
 )

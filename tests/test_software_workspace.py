@@ -368,9 +368,9 @@ def test_no_registered_tool_can_change_trust_or_grant_it(runtime, workspace):
     # tool that could trust a workspace or grant code execution has to fail it.
     names = runtime.registry.names()
     assert [n for n in names if n.startswith("software.")] == [
-        "software.file_edit", "software.file_list", "software.file_meta", "software.file_patch",
-        "software.file_read", "software.file_search", "software.file_write",
-        "software.openhands_task",
+        "software.file_delete", "software.file_edit", "software.file_list", "software.file_meta",
+        "software.file_patch", "software.file_read", "software.file_read_sensitive",
+        "software.file_search", "software.file_write", "software.openhands_task",
     ]
     assert not [n for n in names if "workspace" in n or "trust" in n or "grant" in n]
 
