@@ -293,6 +293,17 @@ def control(session, window_ref, name, control_type=None):
     pytest.fail(f"no usable {control_type or 'element'} named {name!r}; the tree has {dump}")
 
 
+def read_control_value(session, window_ref, label, control_type):
+    """The control's own text, read through the tool rather than the app."""
+    try:
+        field = control(session, window_ref, label, control_type)
+        result, _ = call(session, wt.ACT, {"window_ref": window_ref,
+                                           "steps": [{"action": "read_text", "ref": field}]})
+        return result.get("value")
+    except Exception as exc:  # noqa: BLE001 - a diagnosis that fails is still a diagnosis
+        return f"(could not read: {exc})"
+
+
 def wait_for_name(session, window_ref, expected, timeout=15.0):
     """Wait until the application itself reports the name, then return the tree."""
     deadline = time.time() + timeout
@@ -847,9 +858,19 @@ def test_keypress_sends_a_shortcut_the_application_obeys(session, app_process):
                   {"action": "type", "ref": field, "text": "X"}],
     })
     assert result["sent"] == 2, result
+    field_value = read_control_value(session, ref, test_app.FIELD_LABEL, "Edit")
     call(session, wt.ACT, {"window_ref": ref,
                            "steps": [{"action": "invoke", "ref": ok}]})
-    assert "pressed:X" in wait_for_name(session, ref, "pressed:X"), names_in(session, ref)
+    try:
+        wait_for_name(session, ref, "pressed:X", timeout=5.0)
+    except Exception:  # noqa: BLE001 - the diagnosis is the point
+        names = sorted(names_in(session, ref))
+        pytest.fail(
+            "the application never reported 'pressed:X'. "
+            f"the field held {field_value!r} when OK was pressed, so the shortcut "
+            f"{'did' if field_value == 'X' else 'did not'} select the text before the "
+            f"replacement; the application reports {names}"
+        )
 
 
 @needs_windows
