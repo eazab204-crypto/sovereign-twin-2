@@ -45,6 +45,32 @@ Windows-only cases.
 | WP-11 engine bridge | `a2679c8` | `pytest tests/test_software_engine.py -q` | 7 passed |
 | WP-13 acceptance harness | `c99fb30` | `pytest tests/test_phase2_acceptance.py -q` | 4 passed |
 
+## The suite after the Windows repairs, at `c5414fb`
+
+| Command | Result |
+|---|---|
+| `python -m pytest tests -q` | 8 failed, 788 passed, 50 skipped, 10 errors |
+
+The 18 failures and errors are the same set, test for test and message for
+message, that a clean clone of `a2c5136` produces in this environment: the
+Playwright launches that need a browser binary this container does not have
+(`Executable doesn't exist ... chromium_headless_shell-1260`). Nothing Phase 2
+touches is in that set.
+
+Compared with `c99fb30`: 9 more passes and 1 more skip. The skip is the POSIX
+mode assertion, which is now honest about NTFS; the extra passes are the tests
+added by the repairs (three CRLF-preservation cases, the mode invariant, the two
+byte-exact git stdin cases, and the Job Object handle wiring).
+
+## Native Windows, the full suite at `d2b08f2`
+
+The owner ran the whole suite on his machine (Windows 10 Pro 22H2, Python
+3.12.10, plain PowerShell): **14 failed, 793 passed, 39 skipped, 345s**. This is
+the first E3 evidence for WP-2 through WP-13, and it is evidence of failure: 14
+tests named 13 real defects and one platform limit. All 14 are diagnosed in
+`phase2-known-limitations.md` and repaired at `c5414fb`, which has not yet been
+run on Windows.
+
 ## Native Windows, WP-1
 
 The one package with E3 evidence. On the owner's machine (Windows 10 Pro 22H2,
@@ -55,12 +81,16 @@ skipped, 0 failed, 39.33s**. The six cases that skip on Linux (junction,
 alternate data stream, long path, case variant, drive-relative, 8.3 alias) ran
 and passed there.
 
-## Native Windows, WP-2 onwards
+## Native Windows, WP-2 onwards, per package
 
-None. See `phase2-known-limitations.md`: eight CI runs, zero runners assigned.
+None. The full-suite run above covers the packages collectively; the
+per-package Windows runs do not exist. Eight CI runs were created and pushed,
+and none was assigned a runner.
 
 ## What this evidence does not cover
 
-- No E2 or E3 evidence for WP-2 through WP-13.
+- No passing E3 evidence for WP-2 through WP-13: the one Windows run that exists
+  is the run that found the 14 failures, and the repairs it led to are proven on
+  Linux only.
 - No real OpenHands SDK run: the bridge is tested against a stub.
 - No network observation: `network_used` is `unknown` by design.
