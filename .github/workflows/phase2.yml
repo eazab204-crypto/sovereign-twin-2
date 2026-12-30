@@ -1,0 +1,47 @@
+name: Phase 2 branch
+
+# Runs the work-package suites and then the whole suite on Windows, so a
+# package's Windows behaviour is known before anyone spends time on the
+# owner's machine. This is controlled CI evidence, not the owner's machine.
+on:
+  push:
+    branches: ["phase2"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      # A controlled provider over real HTTP: the gateway's real code path with
+      # no credential and no network.
+      ST_PROVIDER_ORDER: "localtest"
+      ST_LOCALTEST_ENABLED: "true"
+      ST_BROWSER_HEADLESS: "true"
+      ST_LOG_LEVEL: "WARNING"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          pip install -e .
+
+      - name: Install Chromium for Playwright
+        run: python -m playwright install chromium
+
+      - name: Work-package suites
+        # Every test whose name or module mentions software, which covers the
+        # Phase 2 packages as they land. A new package adds its own
+        # tests/test_software_*.py and is picked up without editing this file.
+        run: python -m pytest tests -q -k software
+
+      - name: Full suite
+        run: python -m pytest tests -q
