@@ -391,6 +391,31 @@ def _ensure_selection(target: Any, sequence: str, selection: str | None) -> str 
     return _selection_text(target) or f"selected through {method}"
 
 
+def _require_actionable(target: Any) -> str:
+    """Refuse a control that cannot receive this action, before sending it.
+
+    A disabled or invisible control swallows an invoke or a click and returns
+    without a word, which is a false receipt. Both are readable before the fact,
+    so they are refused rather than reported as performed. What a click or an
+    invoke actually did is not readable in general: the receipt says the
+    preconditions held, and never more than that.
+    """
+    for reader, label in (("is_enabled", "enabled"), ("is_visible", "visible")):
+        check = getattr(target, reader, None)
+        if not callable(check):
+            continue
+        try:
+            state = check()
+        except Exception:
+            continue
+        if state is False:
+            raise HostUnavailable(
+                f"the control is not {label}, so the action would do nothing",
+                action="act", control=label,
+            )
+    return "enabled and visible where the control reports them"
+
+
 def _toggle(target: Any) -> None:
     """Toggle a check box or radio button through the pattern it exposes."""
     toggle = getattr(target, "toggle", None)
@@ -823,8 +848,10 @@ class PywinautoBackend:
             chosen = select_match(candidates, identity, window_handle)
             target = wrappers[candidates.index(chosen)]
             if action == "click":
+                preconditions = _require_actionable(target)
                 target.click_input()
-                return {"action": action, "performed": True}
+                return {"action": action, "performed": True,
+                        "verified": preconditions}
             if action == "type_text":
                 text = str(kwargs.get("text", ""))
                 # The keys go to whatever holds the foreground, so the window is
@@ -869,8 +896,10 @@ class PywinautoBackend:
                 return {"action": action, "performed": True, "keys": sequence,
                         "selection": selection}
             if action == "invoke":
+                preconditions = _require_actionable(target)
                 target.invoke()
-                return {"action": action, "performed": True}
+                return {"action": action, "performed": True,
+                        "verified": preconditions}
             if action == "set_value":
                 value = str(kwargs.get("text", ""))
                 try:
@@ -904,7 +933,21 @@ class PywinautoBackend:
                         "verified": after}
             if action == "focus":
                 target.set_focus()
-                return {"action": action, "performed": True}
+                # Whether the control took the focus is readable, so it is read.
+                # A control that reports nothing leaves the receipt saying so
+                # rather than claiming a focus it cannot show.
+                probe = getattr(target, "has_keyboard_focus", None)
+                if callable(probe):
+                    try:
+                        focused = probe()
+                    except Exception:
+                        focused = None
+                    if focused is False:
+                        raise HostUnavailable(
+                            "the control did not take the keyboard focus", action=action
+                        )
+                    return {"action": action, "performed": True, "focus_verified": bool(focused)}
+                return {"action": action, "performed": True, "focus_verified": None}
             if action == "read_text":
                 # The same order the select verification uses: a combo box has no
                 # get_value() on a dropdown list and its window_text() is the label

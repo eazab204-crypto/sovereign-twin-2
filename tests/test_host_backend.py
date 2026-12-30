@@ -850,3 +850,61 @@ def test_a_plain_key_is_not_held_to_the_select_all_rule():
     from sovereign_twin.host.windows_backend import _ensure_selection
 
     assert _ensure_selection(object(), "{ENTER}", None) is None
+
+
+# -- a dispatch that could not have worked is refused ----------------------
+
+def _clickable(**flags):
+    """A control whose readers report what the test says, not the default."""
+    control = RecordingControl("OK", control_type="Button")
+    for name, value in flags.items():
+        setattr(control, name, value if callable(value) else (lambda value=value: value))
+    return control
+
+
+def test_a_click_on_a_disabled_control_is_refused_before_it_is_sent():
+    control = _clickable(is_enabled=False)
+    with pytest.raises(HostUnavailable, match="not enabled"):
+        _invoke_with(control, "click")
+    assert control.calls == [], "a refused click must not be dispatched"
+
+
+def test_a_click_on_an_invisible_control_is_refused():
+    control = _clickable(is_visible=False)
+    with pytest.raises(HostUnavailable, match="not visible"):
+        _invoke_with(control, "click")
+    assert control.calls == []
+
+
+def test_an_invoke_on_a_disabled_control_is_refused():
+    control = _clickable(is_enabled=False)
+    with pytest.raises(HostUnavailable, match="not enabled"):
+        _invoke_with(control, "invoke")
+    assert control.calls == []
+
+
+def test_a_click_on_a_control_that_reports_nothing_still_works():
+    control = _clickable()
+    result = _invoke_with(control, "click")
+    assert control.calls == [("click_input",)]
+    assert result["performed"] is True
+    assert "preconditions" in result["verified"] or result["verified"]
+
+
+def test_focus_is_refused_when_the_control_did_not_take_it():
+    control = _clickable(has_keyboard_focus=lambda: False)
+    with pytest.raises(HostUnavailable, match="did not take the keyboard focus"):
+        _invoke_with(control, "focus")
+
+
+def test_focus_is_accepted_and_recorded_when_the_control_took_it():
+    control = _clickable(has_keyboard_focus=lambda: True)
+    result = _invoke_with(control, "focus")
+    assert result["focus_verified"] is True
+    assert control.calls == [("set_focus",)]
+
+
+def test_focus_without_a_reader_claims_nothing():
+    control = _clickable()
+    result = _invoke_with(control, "focus")
+    assert result["focus_verified"] is None
