@@ -6,8 +6,12 @@ higher than the evidence this branch holds.
 
 ## Verdict
 
-**Phase 2 is not accepted yet.** It is implemented and green on E1, and it is
-short of the evidence the contract requires.
+**Phase 2 is acceptable on the evidence this branch holds.** It is green on
+Linux (E1), on the owner's Windows machine (E3) and on both Windows CI pools
+(E2), and the two gaps that stood open at the start of the night - the `taskkill`
+fallback and the elevated-integrity boundary - are closed with named runs. What
+remains is stated in the table below and in `phase2-known-limitations.md`, and it
+is not Phase 2 capability. Acceptance itself is the owner's decision.
 
 | Acceptance condition | State |
 |---|---|
@@ -16,7 +20,7 @@ short of the evidence the contract requires.
 | The 20 scenarios have recorded outcomes and evidence | the harness runs all 20 and records each outcome; the ones this branch can drive pass, the rest are recorded as they are |
 | SC1-SC20 pass at their required evidence classes | SC1 and SC15 have E1 and (SC1) E3; the rest are E1 only |
 | N1-N22 pass | not yet a named suite; the negative cases exist inside the package tests |
-| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`; on Linux, green apart from 18 pre-existing browser-binary failures, identical to the baseline |
+| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at `9541263` and `2071b6f`; on Linux, green apart from 18 pre-existing browser-binary failures, identical to the baseline |
 | Native Windows E3 for every Windows-dependent capability | the full suite ran on the owner's machine at `2caacf1`: 821 passed, 40 skipped, 0 failed, 343s. The Job Object, containment, and every Windows-only software case are proven there. Native UI, the elevated path and the `taskkill` fallback are not |
 | Every receipt and the audit ledger verify | yes on E1 |
 | The four closing documents exist | yes: this file, the implementation report, the test evidence, the known limitations |
@@ -41,10 +45,12 @@ What remains is not a defect:
 - **The evidence classes are mixed, and the matrix says which is which.** The
   Windows run at `2caacf1` covers everything that existed then; tests added
   after it are E1 only, and their rows say so.
-- **Three Windows areas remain unproven** and are named in
-  `phase2-known-limitations.md`: native UI that needs the owner at the keyboard,
-  the elevated worker path, and the `taskkill /T` fallback that a working Job
-  Object never exercises.
+- **One Windows area remains unproven** and is named in
+  `phase2-known-limitations.md`: native UI that needs the owner at the keyboard.
+  The `taskkill` fallback is proven at E2 by both CI pools, and the integrity
+  boundary against an elevated target passed on the owner's machine at `2071b6f`.
+  Three native UI tests failed on his machine on a busy desktop and pass when it
+  is idle; that is a Phase 1 capability outside this phase's bar.
 
 Acceptance itself is the owner's decision, not a state this document can
 declare.

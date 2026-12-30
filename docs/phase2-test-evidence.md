@@ -3,6 +3,21 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
+## Windows CI, at `9541263` and `2071b6f`: the E2 evidence
+
+The workflow's runners were assigned for the first time on 30 December. Two runs
+completed green on both pools:
+
+| Run | Commit | windows-2022 | windows-2025 |
+|---|---|---|---|
+| 52842739523 | `9541263` | 841 passed, 42 skipped, 0 failed | 841 passed, 42 skipped, 0 failed |
+| 52847425889 | `2071b6f` | 841 passed, 42 skipped, 0 failed | 841 passed, 42 skipped, 0 failed |
+
+The first assigned run, at `5d2dd4d`, failed on one test - a fixture that relied
+on a machine having a global git identity, which a fresh runner does not - and
+that is repaired at `4490989`. Every later run is green on both pools, and the
+work-package step (`pytest tests -q -k software`) is green in each of them.
+
 ## What makes a run evidence
 
 A run is evidence for the tree it imported, not for the tree it collected from.

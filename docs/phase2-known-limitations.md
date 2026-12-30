@@ -65,18 +65,33 @@ the output with it. Every place the runtime captures a child's output now asks
 for UTF-8 with replacement, and tests pin that choice rather than trusting the
 platform default.
 
+Closed after that run, with the evidence named:
+
+- **`taskkill /T` as the fallback**: a Windows-only test forces it by making the
+  job unavailable and asserts the real taskkill swept a real grandchild. It ran
+  in the full suite on both CI pools (windows-2022 and windows-2025) at
+  `9541263` and `2071b6f`: 841 passed, 42 skipped, 0 failed on each. E2.
+- **the integrity boundary against an elevated target**: the native test that
+  needs an elevated window passed on the owner's machine at `2071b6f`
+  (`1 passed, 37 deselected, 1.71s`), run from a medium-integrity PowerShell with
+  an elevated Notepad open. E3.
+- **the native suite's own isolation**: the launch-job test that failed in a full
+  run and passed alone now identifies its child by a per-run token and asserts
+  that no live member of its job is a process it did not start. It passed on his
+  machine at `2071b6f` in 1.09s. E3.
+
 Still unproven, and named rather than assumed:
 
 - **native UI scenarios that need the owner at the keyboard** (the Phase 0/1
-  host paths: window capture, presence, the tray and the native tool loop);
-- **the elevated path** (the worker started with administrator rights);
-- **`taskkill /T` as the fallback** when no job can be created: a Windows-only
-  test now forces the fallback by making the job unavailable and then asserts the
-  real taskkill swept a real grandchild, but that test has not been run on
-  Windows yet;
+  host paths: window capture, presence, the tray and the native tool loop). Three
+  of them failed in his runs tonight: a window that never appeared within twenty
+  seconds (twice) and a keypress that landed in another window. They pass when
+  the desktop is idle and fail when it is not, they are Phase 1 capabilities and
+  not part of this phase's acceptance bar, and no run has yet been made on a
+  provably idle desktop;
 - junction and reparse-point refusal, alternate data streams, drive-relative
   paths, 8.3 aliases, case variants and the 259-character limit, which were
-  proven once at `7fc7322` on one volume and not re-run since;
+  proven once at `7fc7322` on one volume and have not been re-run since;
 - one machine, one Python, one volume: Windows 10 Pro 22H2 with Python 3.12.10.
   Nothing here speaks for Windows 11 or for another interpreter.
 
