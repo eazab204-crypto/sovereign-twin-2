@@ -32,9 +32,9 @@ def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
-    (root / "README.md").write_text("hello\n", encoding="utf-8")
+    (root / "README.md").write_bytes(("hello\n").encode("utf-8"))
     (root / "src").mkdir()
-    (root / "src" / "app.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
+    (root / "src" / "app.py").write_bytes(("def greet():\n    return 'hi'\n").encode("utf-8"))
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
     return root
@@ -84,10 +84,10 @@ def test_a_clean_repository_reports_clean(runtime, task, repo):
 
 
 def test_staged_and_unstaged_changes_are_separated(runtime, task, repo):
-    (repo / "README.md").write_text("changed\n", encoding="utf-8")
-    (repo / "src" / "app.py").write_text("staged\n", encoding="utf-8")
+    (repo / "README.md").write_bytes(("changed\n").encode("utf-8"))
+    (repo / "src" / "app.py").write_bytes(("staged\n").encode("utf-8"))
     git(repo, "add", "src/app.py")
-    (repo / "new.txt").write_text("untracked\n", encoding="utf-8")
+    (repo / "new.txt").write_bytes(("untracked\n").encode("utf-8"))
     result = run(runtime, task, "software.git_status")
     assert [entry["path"] for entry in result.result["staged"]] == ["src/app.py"]
     assert [entry["path"] for entry in result.result["unstaged"]] == ["README.md"]
@@ -98,29 +98,29 @@ def test_staged_and_unstaged_changes_are_separated(runtime, task, repo):
 # -- diff ------------------------------------------------------------------
 
 def test_the_working_tree_diff_matches_git(runtime, task, repo):
-    (repo / "README.md").write_text("goodbye\n", encoding="utf-8")
+    (repo / "README.md").write_bytes(("goodbye\n").encode("utf-8"))
     result = run(runtime, task, "software.git_diff")
     assert result.result["diff"].strip() == git(repo, "diff", "--no-color")
     assert result.result["changed_files"] == ["README.md"]
 
 
 def test_a_diff_can_be_limited_to_a_path(runtime, task, repo):
-    (repo / "README.md").write_text("x\n", encoding="utf-8")
-    (repo / "src" / "app.py").write_text("y\n", encoding="utf-8")
+    (repo / "README.md").write_bytes(("x\n").encode("utf-8"))
+    (repo / "src" / "app.py").write_bytes(("y\n").encode("utf-8"))
     result = run(runtime, task, "software.git_diff", {"paths": ["README.md"]})
     assert "README.md" in result.result["diff"]
     assert "src/app.py" not in result.result["diff"]
 
 
 def test_the_staged_diff_is_available(runtime, task, repo):
-    (repo / "README.md").write_text("staged\n", encoding="utf-8")
+    (repo / "README.md").write_bytes(("staged\n").encode("utf-8"))
     git(repo, "add", "README.md")
     result = run(runtime, task, "software.git_diff", {"staged": True})
     assert "+staged" in result.result["diff"]
 
 
 def test_a_diff_of_one_commit(runtime, task, repo):
-    (repo / "README.md").write_text("second\n", encoding="utf-8")
+    (repo / "README.md").write_bytes(("second\n").encode("utf-8"))
     git(repo, "commit", "-qam", "second")
     head = git(repo, "rev-parse", "HEAD")
     result = run(runtime, task, "software.git_diff", {"commit": head})
@@ -161,14 +161,14 @@ def test_a_repository_with_no_commits_reports_no_head(empty_repo):
 
 
 def test_a_diff_reads_taint_the_task(runtime, task, repo):
-    (repo / "README.md").write_text("x\n", encoding="utf-8")
+    (repo / "README.md").write_bytes(("x\n").encode("utf-8"))
     run(runtime, task, "software.git_diff")
     assert runtime.tasks.get(task.task_id).tainted is True
 
 
 def test_a_path_that_looks_like_an_option_is_not_read_as_one(runtime, task, repo):
     # '--' goes before the paths, so a path called --upload-pack is a path.
-    (repo / "--weird-name").write_text("x\n", encoding="utf-8")
+    (repo / "--weird-name").write_bytes(("x\n").encode("utf-8"))
     result = run(runtime, task, "software.git_status")
     assert result.result["untracked"] == ["--weird-name"]
 
@@ -178,7 +178,7 @@ def test_a_repository_path_with_spaces_and_non_ascii_works(runtime, project, tmp
     root = tmp_path / "مشروع repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
-    (root / "ملف.txt").write_text("x\n", encoding="utf-8")
+    (root / "ملف.txt").write_bytes(("x\n").encode("utf-8"))
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
     workspace = runtime.workspaces.open("spaced", root)

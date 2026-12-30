@@ -36,11 +36,11 @@ def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
-    (root / "README.md").write_text("hello\n", encoding="utf-8")
-    (root / "old.txt").write_text("remove me\n", encoding="utf-8")
+    (root / "README.md").write_bytes(("hello\n").encode("utf-8"))
+    (root / "old.txt").write_bytes(("remove me\n").encode("utf-8"))
     (root / "keep").mkdir()
-    (root / "keep" / "inner.txt").write_text("x\n", encoding="utf-8")
-    (root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (root / "keep" / "inner.txt").write_bytes(("x\n").encode("utf-8"))
+    (root / ".env").write_bytes(("SECRET=1\n").encode("utf-8"))
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
     return root
@@ -115,7 +115,7 @@ def test_a_non_empty_directory_is_refused(runtime, task, repo):
 
 
 def test_deleting_outside_the_workspace_is_refused(runtime, task, tmp_path):
-    (tmp_path / "outside.txt").write_text("x\n", encoding="utf-8")
+    (tmp_path / "outside.txt").write_bytes(("x\n").encode("utf-8"))
     # The approval comes first, because policy gates the tool before its handler
     # runs; the refusal has to hold even for an approved call.
     approval_id = approve(runtime, task, "software.file_delete", {"path": "../outside.txt"})
@@ -151,7 +151,7 @@ def test_a_delete_shows_up_in_git(runtime, task, repo):
 @WINDOWS_ONLY
 def test_a_read_only_file_is_refused_on_windows(runtime, task, repo):
     target = repo / "locked.txt"
-    target.write_text("x\n", encoding="utf-8")
+    target.write_bytes(("x\n").encode("utf-8"))
     target.chmod(0o444)
     approval_id = approve(runtime, task, "software.file_delete", {"path": "locked.txt"})
     with pytest.raises(Exception) as excinfo:

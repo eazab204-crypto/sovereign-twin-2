@@ -20,6 +20,9 @@ from sovereign_twin.software.files import EditRefused, ReadError, WriteConflict
 from sovereign_twin.software.workspace import WorkspaceEscape
 
 WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="Windows path rules")
+#: NTFS stores no POSIX permission bits: chmod there only toggles the read-only
+#: attribute, and stat reports 0o666 for a writable file however it was chmodded.
+POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="NTFS has no POSIX mode bits")
 
 
 def git(root: Path, *args: str) -> str:
@@ -36,10 +39,10 @@ def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
-    (root / "README.md").write_text("hello\n", encoding="utf-8")
+    (root / "README.md").write_bytes(("hello\n").encode("utf-8"))
     (root / "src").mkdir()
-    (root / "src" / "app.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
-    (root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (root / "src" / "app.py").write_bytes(("def greet():\n    return 'hi'\n").encode("utf-8"))
+    (root / ".env").write_bytes(("SECRET=1\n").encode("utf-8"))
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
     return root
@@ -96,7 +99,7 @@ def test_an_overwrite_with_the_current_digest_lands(runtime, task, repo):
 
 def test_an_overwrite_with_a_stale_digest_is_refused_and_the_file_kept(runtime, task, repo):
     before = digest_of(repo, "README.md")
-    (repo / "README.md").write_text("someone else's work\n", encoding="utf-8")
+    (repo / "README.md").write_bytes(("someone else's work\n").encode("utf-8"))
     with pytest.raises(WriteConflict, match="changed since it was read"):
         run(runtime, task, "software.file_write",
             {"path": "README.md", "text": "mine\n", "base_sha256": before})
@@ -118,9 +121,36 @@ def test_a_crlf_file_stays_crlf_after_an_edit(runtime, task, repo):
     assert (repo / "win.txt").read_bytes() == b"one\r\nthree\r\n"
 
 
+def test_an_overwrite_keeps_a_crlf_file_crlf(runtime, task, repo):
+    (repo / "win.txt").write_bytes(b"one\r\ntwo\r\n")
+    result = run(runtime, task, "software.file_write",
+                 {"path": "win.txt", "text": "one\ntwo\nthree\n",
+                  "base_sha256": digest_of(repo, "win.txt")})
+    assert result.result["line_endings"] == "crlf"
+    assert (repo / "win.txt").read_bytes() == b"one\r\ntwo\r\nthree\r\n"
+
+
+def test_a_multi_line_replace_matches_a_crlf_file(runtime, task, repo):
+    (repo / "win.txt").write_bytes(b"one\r\ntwo\r\n")
+    run(runtime, task, "software.file_edit",
+        {"path": "win.txt", "operation": "replace", "old": "one\ntwo", "new": "one\nthree",
+         "base_sha256": digest_of(repo, "win.txt")})
+    assert (repo / "win.txt").read_bytes() == b"one\r\nthree\r\n"
+
+
+def test_a_patch_keeps_a_crlf_file_crlf(runtime, task, repo):
+    (repo / "win.txt").write_bytes(b"one\r\ntwo\r\n")
+    patch = "--- a/win.txt\n+++ b/win.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n"
+    result = run(runtime, task, "software.file_patch",
+                 {"path": "win.txt", "patch": patch,
+                  "base_sha256": digest_of(repo, "win.txt")})
+    assert result.result["line_endings"] == "crlf"
+    assert (repo / "win.txt").read_bytes() == b"one\r\nthree\r\n"
+
+
 def test_a_bom_survives_an_edit(runtime, task, repo):
     target = repo / "bom.txt"
-    target.write_text("alpha\n", encoding="utf-8-sig")
+    target.write_bytes("alpha\n".encode("utf-8-sig"))
     run(runtime, task, "software.file_edit",
         {"path": "bom.txt", "operation": "replace", "old": "alpha", "new": "beta",
          "base_sha256": files.digest(target)})
@@ -130,27 +160,41 @@ def test_a_bom_survives_an_edit(runtime, task, repo):
 
 
 def test_no_trailing_newline_is_added(runtime, task, repo):
-    (repo / "bare.txt").write_text("no newline", encoding="utf-8")
+    (repo / "bare.txt").write_bytes(b"no newline")
     run(runtime, task, "software.file_edit",
         {"path": "bare.txt", "operation": "replace", "old": "newline", "new": "newline here",
          "base_sha256": files.digest(repo / "bare.txt")})
     assert (repo / "bare.txt").read_text(encoding="utf-8") == "no newline here"
 
 
-def test_the_file_mode_is_preserved(runtime, task, repo):
+def test_an_edit_leaves_the_files_mode_as_it_found_it(runtime, task, repo):
+    # The invariant that holds on every platform: a write does not change the
+    # mode the file already had. On Windows that is the read-only attribute.
     target = repo / "run.sh"
-    target.write_text("#!/bin/sh\n", encoding="utf-8")
-    target.chmod(0o755)
+    target.write_bytes(b"#!/bin/sh\n")
+    before = oct(target.stat().st_mode & 0o777)
     run(runtime, task, "software.file_edit",
         {"path": "run.sh", "operation": "replace", "old": "sh", "new": "bash",
          "base_sha256": files.digest(target)})
+    assert oct(target.stat().st_mode & 0o777) == before
+
+
+@POSIX_ONLY
+def test_the_posix_mode_bits_are_preserved(runtime, task, repo):
+    target = repo / "run.sh"
+    target.write_bytes(b"#!/bin/sh\n")
+    target.chmod(0o755)
+    result = run(runtime, task, "software.file_edit",
+                 {"path": "run.sh", "operation": "replace", "old": "sh", "new": "bash",
+                  "base_sha256": files.digest(target)})
+    assert result.result["mode"] == "0o755"
     assert oct(target.stat().st_mode & 0o777) == "0o755"
 
 
 # -- editing ---------------------------------------------------------------
 
 def test_replace_refuses_a_string_that_appears_twice(runtime, task, repo):
-    (repo / "twice.txt").write_text("same\nsame\n", encoding="utf-8")
+    (repo / "twice.txt").write_bytes(("same\nsame\n").encode("utf-8"))
     with pytest.raises(EditRefused, match="appears 2 times"):
         run(runtime, task, "software.file_edit",
             {"path": "twice.txt", "operation": "replace", "old": "same", "new": "other",
@@ -182,7 +226,7 @@ def test_insert_outside_the_file_is_refused(runtime, task, repo):
 
 def test_an_edit_with_a_stale_digest_is_refused(runtime, task, repo):
     stale = digest_of(repo, "README.md")
-    (repo / "README.md").write_text("changed\n", encoding="utf-8")
+    (repo / "README.md").write_bytes(("changed\n").encode("utf-8"))
     with pytest.raises(WriteConflict, match="changed since it was read"):
         run(runtime, task, "software.file_edit",
             {"path": "README.md", "operation": "replace", "old": "changed", "new": "x",
@@ -276,7 +320,7 @@ def test_an_edit_shows_up_as_exactly_one_change_in_git(runtime, task, repo):
 @WINDOWS_ONLY
 def test_a_read_only_file_is_refused_on_windows(runtime, task, repo):
     target = repo / "readonly.txt"
-    target.write_text("x\n", encoding="utf-8")
+    target.write_bytes(("x\n").encode("utf-8"))
     target.chmod(0o444)
     with pytest.raises((WriteConflict, ReadError, OSError)):
         run(runtime, task, "software.file_edit",

@@ -19,6 +19,7 @@ import pytest
 
 from sovereign_twin.errors import ApprovalRequired, PolicyDenied
 from sovereign_twin.policy.registry import Risk, SideEffect
+from sovereign_twin.host.worker_process import handle_value
 from sovereign_twin.software import commands, policy
 from sovereign_twin.software.commands import CommandRefused
 
@@ -289,14 +290,22 @@ class FakeJob:
         self.assign_ok = assign_ok
         self.created = False
         self.assigned: list[int] = []
+        self.handles: list[object] = []
+        self.calls: list[str] = []
         self.terminated = False
         self.closed = False
 
     def create(self) -> None:
         self.created = True
+        self.calls.append("create")
+
+    def attach_process_handle(self, process_handle) -> None:
+        self.handles.append(process_handle)
+        self.calls.append("attach")
 
     def assign(self, pid: int) -> None:
         self.assigned.append(pid)
+        self.calls.append("assign")
 
     def verify_assignment(self, pid: int) -> bool:
         return self.assign_ok
@@ -323,6 +332,51 @@ def test_the_job_wrapper_refuses_a_job_it_could_not_verify():
     job = FakeJob(assign_ok=False)
     assert commands._job_for(4321, platform="nt", controller_factory=lambda: job) is None
     assert job.closed is True
+
+
+def test_the_job_wrapper_hands_the_controller_the_process_handle():
+    """Assignment needs the handle CreateProcess returned, and it needs it first.
+
+    The controller refuses a pid-only assignment, so a job built without the
+    handle is no job at all: the run fell back to taskkill /T on Windows for
+    exactly this reason.
+    """
+    job = FakeJob()
+    got = commands._job_for(4321, handle=9876, platform="nt", controller_factory=lambda: job)
+    assert got is job
+    assert job.handles == [9876]
+    assert job.calls == ["create", "attach", "assign"]
+
+
+def test_the_job_wrapper_works_when_no_handle_is_offered():
+    job = FakeJob()
+    assert commands._job_for(4321, platform="nt", controller_factory=lambda: job) is job
+    assert job.handles == []
+    assert job.assigned == [4321]
+
+
+def test_a_job_whose_assignment_failed_is_closed_rather_than_left_open():
+    class Refusing(FakeJob):
+        def assign(self, pid: int) -> None:
+            raise RuntimeError("assignment needs the process handle from CreateProcess, not a pid")
+
+    job = Refusing()
+    assert commands._job_for(4321, platform="nt", controller_factory=lambda: job) is None
+    assert job.closed is True
+
+
+@WINDOWS_ONLY
+def test_a_windows_child_exposes_the_handle_the_job_object_needs():
+    process = subprocess.Popen([PYTHON, "--version"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        handle = getattr(process, "_handle", None)
+        assert handle is not None
+        assert handle_value(handle) > 0
+    finally:
+        process.wait(timeout=30)
+        process.stdout.close()
+        process.stderr.close()
 
 
 def test_the_job_wrapper_is_absent_off_windows():

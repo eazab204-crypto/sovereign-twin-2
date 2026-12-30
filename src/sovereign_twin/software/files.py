@@ -137,7 +137,14 @@ def read_text(path: Path, *, limit: int = MAX_READ_BYTES) -> dict:
 
 
 def meta(path: Path) -> dict:
-    """Size, modification time, digest and the link flags, without reading content."""
+    """Size, modification time, digest and the link flags, without reading content.
+
+    ``mode`` is what the platform reports. On POSIX that is the permission
+    bits. On Windows it is 0o666 for a writable file and 0o444 for a read-only
+    one, because NTFS stores no POSIX bits and chmod there only toggles the
+    read-only attribute; the runtime reports that rather than a number it made
+    up.
+    """
     info = _stat(path)
     out = {
         "size": info.st_size,
@@ -152,19 +159,25 @@ def meta(path: Path) -> dict:
 
 
 def _git_ignored(root: Path, relatives: list[str]) -> set[str]:
-    """The subset of these paths git reports as ignored, or nothing when git is absent."""
+    """The subset of these paths git reports as ignored, or nothing when git is absent.
+
+    The path list goes in as UTF-8 bytes with no newline translation: text mode
+    would hand git "build\r" on Windows, no pattern matches a name with a
+    carriage return in it, and every entry came back unignored.
+    """
     if not relatives or shutil.which("git") is None:
         return set()
     try:
         done = subprocess.run(
             ["git", "-C", str(root), "check-ignore", "--stdin"],
-            input="\n".join(relatives), capture_output=True, text=True, timeout=10,
+            input="\n".join(relatives).encode("utf-8"), capture_output=True, timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
         return set()
     if done.returncode not in (0, 1):
         return set()
-    return {line.strip() for line in done.stdout.splitlines() if line.strip()}
+    printed = done.stdout.decode("utf-8", errors="replace")
+    return {line.rstrip("\r\n") for line in printed.splitlines() if line.strip()}
 
 
 def list_dir(path: Path, root: Path, *, limit: int = 500) -> dict:
@@ -297,6 +310,25 @@ class EditRefused(SovereignError):
     """An edit names something the file does not contain, or contains twice."""
 
 
+def _crlf(text: str) -> str:
+    """The same text with CRLF endings, without doubling the ones already there."""
+    return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def _in_the_files_endings(kind: str, old: str, new: str) -> tuple[str, str]:
+    """Give the caller's text the line endings the file already uses.
+
+    A file that uses CRLF has to stay CRLF: the caller writes ``\n`` because
+    that is what a model, a patch or an editor writes, and the file keeps its
+    own convention rather than being quietly rewritten. A file with mixed
+    endings is left exactly as it is, because there is no single convention to
+    adopt.
+    """
+    if kind != "crlf":
+        return old, new
+    return _crlf(old), _crlf(new)
+
+
 def _encode(text: str, bom: bool) -> bytes:
     body = text.encode("utf-8")
     return BOM_UTF8 + body if bom else body
@@ -326,7 +358,13 @@ def write_text(path: Path, text: str, *, base_sha256: str | None = None) -> dict
                 f"{path.name} changed since it was read: expected {base_sha256[:12]}, found {before[:12]}"
             )
         with path.open("rb") as handle:
-            bom = handle.read(3) == BOM_UTF8
+            head = handle.read(64 * 1024)
+        bom = head.startswith(BOM_UTF8)
+        body = head[len(BOM_UTF8):] if bom else head
+        if line_endings(body.decode("utf-8", errors="replace")) == "crlf":
+            # A full overwrite is still an edit of a file that already has a
+            # convention: the file keeps its CRLF endings.
+            text = _crlf(text)
         mode = path.stat().st_mode & 0o777
     write_atomic(path, _encode(text, bom), mode=mode)
     after = digest(path)
@@ -367,6 +405,7 @@ def str_replace(path: Path, old: str, new: str, *, base_sha256: str | None) -> d
     if not old:
         raise EditRefused("a replacement needs the text to replace")
     current = read_text(path, limit=64 * 1024 * 1024)
+    old, new = _in_the_files_endings(current["line_endings"], old, new)
     occurrences = current["text"].count(old)
     if occurrences == 0:
         raise EditRefused(f"the text to replace does not appear in {path.name}")
@@ -404,6 +443,7 @@ def apply_patch(path: Path, patch: str, *, base_sha256: str | None) -> dict:
             f"{path.name} changed since it was read: expected {base_sha256[:12]}, found {current['sha256'][:12]}"
         )
     original = current["text"].splitlines(keepends=True)
+    ending = "\r\n" if current["line_endings"] == "crlf" else "\n"
     output: list[str] = []
     cursor = 0
     hunks = 0
@@ -427,18 +467,17 @@ def apply_patch(path: Path, patch: str, *, base_sha256: str | None) -> dict:
         if not hunks:
             continue
         if raw.startswith(" "):
-            expected = raw[1:]
-            if cursor >= len(original) or original[cursor] != expected:
+            if cursor >= len(original) or original[cursor].rstrip("\r\n") != raw[1:].rstrip("\r\n"):
                 raise EditRefused(f"the patch context does not match {path.name} at line {cursor + 1}")
             output.append(original[cursor])
             cursor += 1
         elif raw.startswith("-"):
-            expected = raw[1:]
-            if cursor >= len(original) or original[cursor] != expected:
+            if cursor >= len(original) or original[cursor].rstrip("\r\n") != raw[1:].rstrip("\r\n"):
                 raise EditRefused(f"the patch removes a line {path.name} does not have at line {cursor + 1}")
             cursor += 1
         elif raw.startswith("+"):
-            output.append(raw[1:])
+            body = raw[1:]
+            output.append(body.rstrip("\r\n") + ending if body.endswith("\n") else body)
     if not hunks:
         raise EditRefused("the patch contains no hunks")
     output.extend(original[cursor:])

@@ -21,20 +21,31 @@ class GitError(SovereignError):
 
 
 def _git(root: Path, *args: str, timeout: float = GIT_TIMEOUT_S, stdin: str | None = None) -> str:
+    """Run git and return what it printed.
+
+    Text handed to git is a byte-exact protocol, so it is passed as UTF-8 bytes
+    with no newline translation. Python's text mode rewrites every ``\n`` as
+    ``\r\n`` on Windows, and a patch delivered that way no longer matches the
+    file it patches: git reported "patch does not apply" on an untouched file.
+    Output is decoded here for the same reason, with replacement, so one odd
+    byte in a path cannot turn a read into a crash.
+    """
     try:
         done = subprocess.run(
             ["git", "-C", str(root), "--no-pager", *args],
-            capture_output=True, text=True, timeout=timeout,
-            input=stdin if stdin is not None else None,
+            capture_output=True, timeout=timeout,
+            input=stdin.encode("utf-8") if stdin is not None else None,
         )
     except FileNotFoundError as exc:
         raise GitError("git is not installed or not on PATH") from exc
     except subprocess.SubprocessError as exc:
         raise GitError(f"git {args[0]} did not finish: {exc}") from exc
+    stdout = done.stdout.decode("utf-8", errors="replace")
     if done.returncode != 0:
-        message = (done.stderr or done.stdout).strip().splitlines()
+        stderr = done.stderr.decode("utf-8", errors="replace")
+        message = (stderr or stdout).strip().splitlines()
         raise GitError(f"git {args[0]} failed: {message[0] if message else 'no message'}")
-    return done.stdout
+    return stdout
 
 
 def require_repository(root: Path) -> None:

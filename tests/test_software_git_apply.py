@@ -13,6 +13,7 @@ import pytest
 
 from sovereign_twin.errors import PolicyDenied
 from sovereign_twin.software import changes
+from sovereign_twin.software import git as git_module
 from sovereign_twin.software.git import GitError
 
 
@@ -30,8 +31,8 @@ def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
-    (root / "app.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
-    (root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (root / "app.py").write_bytes(("def greet():\n    return 'hi'\n").encode("utf-8"))
+    (root / ".env").write_bytes(("SECRET=1\n").encode("utf-8"))
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
     return root
@@ -95,6 +96,32 @@ def test_a_patch_touching_a_sensitive_file_is_refused(runtime, task, repo):
     assert (repo / ".env").read_text(encoding="utf-8") == "SECRET=1\n"
 
 
+def test_a_patch_reaches_git_as_bytes_with_no_translated_line_endings(monkeypatch):
+    """The patch must arrive exactly as written.
+
+    Python's text mode rewrites every \n as \r\n when it writes to a pipe on
+    Windows, and git then reads a patch whose context lines carry a carriage
+    return: it reported "patch does not apply" for an untouched file. The bytes
+    are asserted here, on any platform, because that is the whole property.
+    """
+    seen: list[bytes] = []
+
+    class Done:
+        returncode = 0
+        stdout = b""
+        stderr = b""
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs["input"])
+        return Done()
+
+    monkeypatch.setattr(git_module.subprocess, "run", fake_run)
+    patch = "@@ -1,2 +1,2 @@\n def greet():\n-    return 'hi'\n+    return 'hello'\n"
+    git_module._git(Path("."), "apply", "--index", "-", stdin=patch)
+    assert seen == [patch.encode("utf-8")]
+    assert b"\r\n" not in seen[0]
+
+
 def test_a_patch_reaching_outside_the_workspace_is_refused(runtime, task, tmp_path):
     patch = "--- a/../outside.txt\n+++ b/../outside.txt\n@@ -1 +1 @@\n-a\n+b\n"
     with pytest.raises(Exception) as excinfo:
@@ -103,7 +130,7 @@ def test_a_patch_reaching_outside_the_workspace_is_refused(runtime, task, tmp_pa
 
 
 def test_a_patch_over_the_owners_dirty_file_is_refused(runtime, task, repo):
-    (repo / "app.py").write_text("def greet():\n    return 'owner edit'\n", encoding="utf-8")
+    (repo / "app.py").write_bytes(("def greet():\n    return 'owner edit'\n").encode("utf-8"))
     with pytest.raises(PolicyDenied, match="did not make"):
         run(runtime, task, GOOD_PATCH)
 

@@ -40,13 +40,13 @@ def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
-    (root / "README.md").write_text("hello\n", encoding="utf-8")
+    (root / "README.md").write_bytes(("hello\n").encode("utf-8"))
     (root / "src").mkdir()
-    (root / "src" / "app.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
-    (root / ".gitignore").write_text("build/\n", encoding="utf-8")
+    (root / "src" / "app.py").write_bytes(("def greet():\n    return 'hi'\n").encode("utf-8"))
+    (root / ".gitignore").write_bytes(("build/\n").encode("utf-8"))
     (root / "build").mkdir()
-    (root / "build" / "out.txt").write_text("ignored\n", encoding="utf-8")
-    (root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+    (root / "build" / "out.txt").write_bytes(("ignored\n").encode("utf-8"))
+    (root / ".env").write_bytes(("SECRET=1\n").encode("utf-8"))
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
     return root
@@ -98,7 +98,7 @@ def test_a_utf8_file_is_returned_with_its_digest(runtime, task, repo):
 
 def test_a_bom_is_reported_and_not_returned_as_text(runtime, task, repo):
     target = repo / "bom.txt"
-    target.write_text("hello\n", encoding="utf-8-sig")
+    target.write_bytes("hello\n".encode("utf-8-sig"))
     result = run(runtime, task, "software.file_read", {"path": "bom.txt"})
     assert result.result["bom"] is True
     assert result.result["text"] == "hello\n"
@@ -155,7 +155,7 @@ def test_a_large_file_is_truncated_with_a_marker_and_an_artifact(runtime, task, 
 
 
 def test_a_read_outside_the_workspace_is_refused(runtime, task, tmp_path):
-    (tmp_path / "outside.txt").write_text("no\n", encoding="utf-8")
+    (tmp_path / "outside.txt").write_bytes(b"no\n")
     with pytest.raises(WorkspaceEscape):
         run(runtime, task, "software.file_read", {"path": "../outside.txt"})
 
@@ -168,7 +168,7 @@ def test_a_sensitive_name_is_refused_before_anything_is_read(runtime, task):
 def test_a_path_with_a_space_and_a_non_ascii_name_reads(runtime, task, repo):
     folder = repo / "notes dir"
     folder.mkdir()
-    (folder / "تقرير.md").write_text("سطر\n", encoding="utf-8")
+    (folder / "تقرير.md").write_bytes(("سطر\n").encode("utf-8"))
     result = run(runtime, task, "software.file_read", {"path": "notes dir/تقرير.md"})
     assert result.result["text"] == "سطر\n"
     assert result.verification["ok"] is True
@@ -179,7 +179,7 @@ def test_a_file_locked_by_another_process_is_reported(runtime, task, repo):
     import msvcrt
 
     target = repo / "locked.txt"
-    target.write_text("x\n", encoding="utf-8")
+    target.write_bytes(("x\n").encode("utf-8"))
     handle = os.open(target, os.O_RDWR)
     try:
         msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
@@ -212,6 +212,30 @@ def test_metadata_of_a_directory_has_no_digest(runtime, task):
 
 # -- listing ---------------------------------------------------------------
 
+def test_the_ignore_check_hands_git_paths_without_a_carriage_return(monkeypatch):
+    """The path list must reach git byte-exact.
+
+    Text mode turned each newline into \r\n on Windows, so git read "build\r",
+    matched no pattern, and every entry came back unignored.
+    """
+    seen: list[bytes] = []
+
+    class Done:
+        returncode = 0
+        stdout = b"build\n"
+        stderr = b""
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs["input"])
+        return Done()
+
+    monkeypatch.setattr(files.subprocess, "run", fake_run)
+    ignored = files._git_ignored(Path("."), ["build", "src"])
+    assert ignored == {"build"}
+    assert seen == [b"build\nsrc"]
+    assert b"\r" not in seen[0]
+
+
 def test_listing_honours_the_ignore_rules(runtime, task):
     result = run(runtime, task, "software.file_list", {"path": "."})
     entries = {entry["name"]: entry for entry in result.result["entries"]}
@@ -235,7 +259,7 @@ def test_listing_a_file_is_refused(runtime, task):
 
 def test_listing_respects_the_limit(runtime, task, repo):
     for index in range(5):
-        (repo / f"note{index}.txt").write_text("x\n", encoding="utf-8")
+        (repo / f"note{index}.txt").write_bytes(("x\n").encode("utf-8"))
     result = run(runtime, task, "software.file_list", {"path": ".", "limit": 3})
     assert len(result.result["entries"]) == 3
     assert result.result["truncated"] is True

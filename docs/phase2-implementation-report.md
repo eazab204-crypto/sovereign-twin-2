@@ -69,8 +69,11 @@ staged before the task starts.
 | ripgrep, when installed | content search, with a Python walk behind it |
 | JUnit XML from pytest | the test verdict |
 
-No new dependency was added. Nothing from Aider, mini-SWE-agent or SWE-ReX was
-introduced.
+One dependency was added to the base set after the first native Windows run:
+`pywin32==312; sys_platform == 'win32'`. It was already in the `host` extra, but
+`software.command_run` promises a Job Object on Windows, so the package that
+provides it belongs in the base install rather than in an extra an owner may
+never ask for. Nothing from Aider, mini-SWE-agent or SWE-ReX was introduced.
 
 ## Deviations from Revision 3b
 

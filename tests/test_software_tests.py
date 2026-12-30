@@ -32,9 +32,8 @@ def project_dir(tmp_path) -> Path:
     root = tmp_path / "proj"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
-    (root / "test_sample.py").write_text(
-        "def test_one():\n    assert 1 + 1 == 2\n\n\ndef test_two():\n    assert 'a' == 'a'\n",
-        encoding="utf-8",
+    (root / "test_sample.py").write_bytes(
+        "def test_one():\n    assert 1 + 1 == 2\n\n\ndef test_two():\n    assert 'a' == 'a'\n".encode("utf-8")
     )
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
@@ -127,8 +126,7 @@ def test_a_real_passing_suite_is_pass(runtime, task, project_dir):
 
 
 def test_a_broken_test_is_fail_with_its_node_id(runtime, task, project_dir):
-    (project_dir / "test_sample.py").write_text(
-        "def test_one():\n    assert 1 + 1 == 3\n", encoding="utf-8")
+    (project_dir / "test_sample.py").write_bytes(b"def test_one():\n    assert 1 + 1 == 3\n")
     result = run_tests(runtime, task)
     verdict = result.result["verdict"]
     assert verdict["outcome"] == taxonomy.FAIL

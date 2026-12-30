@@ -30,8 +30,8 @@ def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
-    (root / "README.md").write_text("hello\n", encoding="utf-8")
-    (root / "test_sample.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    (root / "README.md").write_bytes(("hello\n").encode("utf-8"))
+    (root / "test_sample.py").write_bytes(("def test_ok():\n    assert True\n").encode("utf-8"))
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
     return root

@@ -68,7 +68,7 @@ def _survivors(pid: int) -> int | None:
     return count
 
 
-def _job_for(pid: int, *, platform: str | None = None, controller_factory=None):
+def _job_for(pid: int, *, handle=None, platform: str | None = None, controller_factory=None):
     """The runtime's own Job Object, when this machine can give us one.
 
     The Job Object is the single containment owner on Windows: the child is
@@ -85,15 +85,28 @@ def _job_for(pid: int, *, platform: str | None = None, controller_factory=None):
             from ..host.windows_jobs import PywinautoJobController as controller_factory
         except Exception:
             return None
+    controller = None
     try:
         controller = controller_factory()
         controller.create()
+        if handle is not None:
+            # AssignProcessToJobObject needs the handle CreateProcess returned,
+            # not a pid: the controller refuses a pid-only assignment.
+            controller.attach_process_handle(handle)
         controller.assign(pid)
         if not controller.verify_assignment(pid):
             controller.close()
             return None
         return controller
     except Exception:
+        # A job whose assignment failed must not stay open: an open job handle
+        # is a live containment object, and leaving it behind would kill the
+        # wrong processes when it is finally closed.
+        if controller is not None:
+            try:
+                controller.close()
+            except Exception:
+                pass
         return None
 
 
@@ -156,7 +169,7 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
         stderr=subprocess.PIPE,
         **creation,
     )
-    job = _job_for(process.pid)
+    job = _job_for(process.pid, handle=getattr(process, "_handle", None))
     timed_out = False
     cancelled = False
     containment: dict = {"pid": process.pid, "signal_sent": None, "escalated": False,
