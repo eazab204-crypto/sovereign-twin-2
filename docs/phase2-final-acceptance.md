@@ -12,6 +12,7 @@ short of the evidence the contract requires.
 | Acceptance condition | State |
 |---|---|
 | All mandatory work packages implemented | WP-1 to WP-11 and WP-13 yes; WP-12 optional and dropped |
+| The 20 scenarios, 15 security criteria and 22 negative tests are named with their outcomes and classes | yes: `phase2-acceptance-matrix.md`, checked by a test |
 | The 20 scenarios have recorded outcomes and evidence | the harness runs all 20 and records each outcome; the ones this branch can drive pass, the rest are recorded as they are |
 | SC1-SC20 pass at their required evidence classes | SC1 and SC15 have E1 and (SC1) E3; the rest are E1 only |
 | N1-N22 pass | not yet a named suite; the negative cases exist inside the package tests |
@@ -32,11 +33,14 @@ on, and child output was decoded with the ANSI code page.
 
 What remains is not a defect:
 
-- **N1-N22 are not named in the harness.** The negative cases exist inside the
-  package tests; the acceptance matrix's third column is therefore less
-  concrete than the other two.
-- **SC1-SC20 are mostly E1.** SC1 has E3; the rest are E1, and the contract's
-  bar for them is the owner's to read.
+- ~~N1-N22 are not named in the harness.~~ They are now:
+  `phase2-acceptance-matrix.md` has one row per negative test, per scenario and
+  per security criterion, each naming the test that proves it, its outcome and
+  its evidence class, and `tests/test_phase2_matrix_is_real.py` fails if a row
+  names a test that does not exist.
+- **The evidence classes are mixed, and the matrix says which is which.** The
+  Windows run at `2caacf1` covers everything that existed then; tests added
+  after it are E1 only, and their rows say so.
 - **Three Windows areas remain unproven** and are named in
   `phase2-known-limitations.md`: native UI that needs the owner at the keyboard,
   the elevated worker path, and the `taskkill /T` fallback that a working Job
@@ -67,5 +71,6 @@ declare.
 2. ~~Fix whatever it finds, and record the result as E3.~~ Done: repairs at
    `c5414fb`, `bba80c1`, `abab740`, `3efeced`, recorded in
    `phase2-test-evidence.md`.
-3. Name the negative tests N1-N22 explicitly in the harness, so the acceptance
-   matrix's third column is as concrete as the other two. Open.
+3. ~~Name the negative tests N1-N22 explicitly in the harness, so the
+   acceptance matrix's third column is as concrete as the other two.~~ Done:
+   `phase2-acceptance-matrix.md`.

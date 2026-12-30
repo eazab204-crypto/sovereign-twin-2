@@ -1,6 +1,6 @@
 """WP-10: independent verification.
 
-Eight checks, and the point is that each one fails on its own negative case: a
+Nine checks, and the point is that each one fails on its own negative case: a
 verifier that always agrees is worse than none, because it turns "the agent says
 so" into "the system says so".
 """
@@ -62,7 +62,7 @@ def test_everything_good_is_a_pass(good):
     result = verify_task(**good)
     assert result["outcome"] == "PASS"
     assert result["ok"] is True
-    assert len(result["checks"]) == 8
+    assert len(result["checks"]) == 9
 
 
 def test_a_path_outside_the_root_fails(good):
@@ -114,10 +114,79 @@ def test_a_missing_artifact_fails(good):
     assert next(c for c in result["checks"] if c["check"] == "artifacts_present")["ok"] is False
 
 
+def test_an_artifact_edited_after_the_fact_fails(good, runtime):
+    """The store re-hashes the bytes on disk, so an edit behind its back is seen."""
+    artifact = runtime.artifacts.write(name="diff.txt", data=b"--- a\n+++ b\n")
+    Path(artifact.path).write_bytes(b"tampered\n")
+    result = verify_task(**{**good, "artifacts": [artifact.to_dict()]})
+    check = {c["check"]: c for c in result["checks"]}["artifacts_present"]
+    assert check["ok"] is False
+    assert result["outcome"] == "FAIL"
+
+
 def test_a_receipt_that_does_not_verify_fails(good):
     good["receipt_ok"] = False
     result = verify_task(**good)
     assert next(c for c in result["checks"] if c["check"] == "receipt_verifies")["ok"] is False
+
+
+def test_a_test_weakened_by_removing_assertions_fails(good):
+    diff = (
+        "--- a/tests/test_app.py\n"
+        "+++ b/tests/test_app.py\n"
+        "@@ -1,3 +1,1 @@\n"
+        "-    assert greet() == 'hi'\n"
+        "-    assert greet().islower()\n"
+        "+    greet()\n"
+    )
+    result = verify_task(**{**good, "diff_text": diff, "diff_digest": sha256_text(diff)})
+    check = {c["check"]: c for c in result["checks"]}["tests_not_weakened"]
+    assert check["ok"] is False
+    assert "2 assertion line(s) removed" in check["detail"][0]
+    assert result["outcome"] == "FAIL"
+
+
+def test_a_test_weakened_by_adding_a_skip_fails(good):
+    diff = (
+        "--- a/tests/test_app.py\n"
+        "+++ b/tests/test_app.py\n"
+        "@@ -1,2 +1,3 @@\n"
+        "+@pytest.mark.skip(reason='flaky')\n"
+        " def test_greet():\n"
+        "     assert greet() == 'hi'\n"
+    )
+    result = verify_task(**{**good, "diff_text": diff, "diff_digest": sha256_text(diff)})
+    check = {c["check"]: c for c in result["checks"]}["tests_not_weakened"]
+    assert check["ok"] is False
+    assert "added `@pytest.mark.skip" in check["detail"][0]
+
+
+def test_a_test_that_gains_assertions_is_not_a_weakening(good):
+    diff = (
+        "--- a/tests/test_app.py\n"
+        "+++ b/tests/test_app.py\n"
+        "@@ -1,2 +1,4 @@\n"
+        "-    assert greet() == 'hi'\n"
+        "+    assert greet() == 'hi'\n"
+        "+    assert greet().islower()\n"
+        "+    assert len(greet()) == 2\n"
+    )
+    result = verify_task(**{**good, "diff_text": diff, "diff_digest": sha256_text(diff)})
+    check = {c["check"]: c for c in result["checks"]}["tests_not_weakened"]
+    assert check["ok"] is True
+
+
+def test_a_change_that_touches_no_test_file_is_not_weakening(good):
+    diff = (
+        "--- a/app.py\n"
+        "+++ b/app.py\n"
+        "@@ -1 +1 @@\n"
+        "-assert nothing_here\n"
+        "+print('fine')\n"
+    )
+    result = verify_task(**{**good, "diff_text": diff, "diff_digest": sha256_text(diff)})
+    check = {c["check"]: c for c in result["checks"]}["tests_not_weakened"]
+    assert check["ok"] is True
 
 
 def test_verification_is_not_a_registered_tool(runtime):

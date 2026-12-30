@@ -168,6 +168,22 @@ def test_no_trailing_newline_is_added(runtime, task, repo):
     assert (repo / "bare.txt").read_text(encoding="utf-8") == "no newline here"
 
 
+def test_a_write_that_fails_before_the_rename_leaves_the_old_file(runtime, task, repo, monkeypatch):
+    """Killed mid-write, the file is the old one, not half of the new one."""
+    from sovereign_twin.software import atomic
+
+    def refuse(source, destination):
+        raise OSError("the volume went away")
+
+    monkeypatch.setattr(atomic.os, "replace", refuse)
+    before = digest_of(repo, "README.md")
+    with pytest.raises(Exception):
+        run(runtime, task, "software.file_write",
+            {"path": "README.md", "text": "new\n", "base_sha256": before})
+    assert (repo / "README.md").read_bytes() == b"hello\n"
+    assert list(repo.glob(".st-write-*")) == [], "the temporary file must be cleaned up"
+
+
 def test_an_edit_leaves_the_files_mode_as_it_found_it(runtime, task, repo):
     # The invariant that holds on every platform: a write does not change the
     # mode the file already had. On Windows that is the read-only attribute.

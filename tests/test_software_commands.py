@@ -213,6 +213,16 @@ def test_network_is_reported_honestly(runtime, task):
     assert result.result["network_used"] in {"none", "possible", "unknown"}
 
 
+def test_network_is_never_reported_as_none(runtime, task):
+    """'none' is a claim about the connection table, and nothing here can make it.
+
+    The only honest value this runtime can produce is 'unknown', and reporting it
+    as 'none' would be a containment claim the code cannot support.
+    """
+    result = run_tool(runtime, task, [PYTHON, "--version"])
+    assert result.result["network_used"] == "unknown"
+
+
 # -- policy helpers --------------------------------------------------------
 
 def test_the_classifier_marks_an_inline_program_as_elevated():

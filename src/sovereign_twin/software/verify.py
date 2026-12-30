@@ -4,16 +4,18 @@ The verifier reads the filesystem, the index and the artifact store. It does not
 ask the agent, and it is not a registered tool, so a model cannot call it and
 cannot manufacture a pass by saying so.
 
-Eight checks, each named with the evidence that produced it:
+Nine checks, each named with the evidence that produced it:
 
 1. every path the task claims is inside the workspace root;
 2. everything staged was claimed by the task;
 3. the recorded diff digest matches the diff it describes;
 4. no path the owner had changed before the task is in the change set;
-5. the tests passed on a re-run, with a parsed report behind the verdict;
-6. no process survived a timed-out command;
-7. every artifact the result names still verifies in the store;
-8. the receipt verifies.
+5. no test was weakened: no assertion line removed without a replacement, and no
+   skip added, because a fix that passes by deleting the assertion is not a fix;
+6. the tests passed on a re-run, with a parsed report behind the verdict;
+7. no process survived a timed-out command;
+8. every artifact the result names still verifies in the store;
+9. the receipt verifies.
 """
 
 from __future__ import annotations
@@ -31,6 +33,57 @@ def _inside(root: Path, relative: str) -> bool:
     key_root = os.path.normcase(os.path.normpath(str(root)))
     candidate = os.path.normcase(os.path.normpath(str(root / relative)))
     return candidate == key_root or candidate.startswith(key_root + os.sep)
+
+
+#: What a test line has to contain to count as an assertion.
+ASSERTION_MARKERS = ("assert ", "assert(", "pytest.raises", "self.assert", "self.assertEqual")
+
+#: What counts as a new skip rather than a narrowing.
+SKIP_MARKERS = ("@pytest.mark.skip", "@unittest.skip", "pytest.skip(", "unittest.skip(")
+
+
+def _is_test_path(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return f"/{path}".find("/tests/") != -1 or name.startswith("test_") or name.endswith("_test.py")
+
+
+def _weakened_tests(diff_text: str) -> list[str]:
+    """Test lines a change removed without replacing, or a skip it added.
+
+    The comparison is per test file and it is a count, not a keyword hunt: a fix
+    that rewrites three assertions into four is a change, and a fix that turns
+    three into one is a weakening. Adding a skip to a test that used to run is a
+    weakening however many assertions stay.
+    """
+    added: dict[str, int] = {}
+    removed: dict[str, int] = {}
+    skips: list[str] = []
+    current: str | None = None
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            target = line[4:].strip()
+            current = target[2:] if target.startswith("b/") else target
+            continue
+        if current is None or not _is_test_path(current):
+            continue
+        if line.startswith("-") and not line.startswith("---"):
+            body = line[1:].strip()
+            if any(marker in body for marker in ASSERTION_MARKERS):
+                removed[current] = removed.get(current, 0) + 1
+        elif line.startswith("+") and not line.startswith("+++"):
+            body = line[1:].strip()
+            if any(marker in body for marker in ASSERTION_MARKERS):
+                added[current] = added.get(current, 0) + 1
+            if any(body.startswith(marker) for marker in SKIP_MARKERS):
+                skips.append(f"{current}: added `{body[:80]}`")
+    findings = list(skips)
+    for path, count in sorted(removed.items()):
+        kept = added.get(path, 0)
+        if count > kept:
+            findings.append(
+                f"{path}: {count} assertion line(s) removed and {kept} added"
+            )
+    return findings
 
 
 def verify_task(
@@ -65,6 +118,9 @@ def verify_task(
     owner = set(owner_paths or [])
     touched = sorted(owner.intersection(set(claimed) | set(staged)))
     checks.append({"check": "owner_work_untouched", "ok": not touched, "detail": touched})
+
+    weakened = _weakened_tests(diff_text or "")
+    checks.append({"check": "tests_not_weakened", "ok": not weakened, "detail": weakened})
 
     if test_verdict is None:
         checks.append({"check": "tests_pass_on_rerun", "ok": False, "detail": "no test verdict was recorded"})

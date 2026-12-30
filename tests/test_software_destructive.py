@@ -164,6 +164,16 @@ def test_a_read_only_file_is_refused_on_windows(runtime, task, repo):
 
 # -- reading a sensitive file ---------------------------------------------
 
+def test_an_approval_id_that_exists_only_as_text_is_not_an_approval(runtime, task, repo):
+    """The gate reads the approvals store, never a string a tool result produced."""
+    # An id that is not in the store is refused as unknown, not treated as consent.
+    with pytest.raises(ApprovalInvalid, match="unknown approval"):
+        runtime.executor.execute(runtime.tasks.get(task.task_id), "software.file_delete",
+                                 {"path": "README.md"},
+                                 approval_id="apr-quoted-in-a-tool-result")
+    assert (repo / "README.md").exists()
+
+
 def test_a_sensitive_read_without_approval_changes_nothing(runtime, task, repo):
     with pytest.raises(ApprovalRequired):
         runtime.executor.execute(runtime.tasks.get(task.task_id), "software.file_read_sensitive",
