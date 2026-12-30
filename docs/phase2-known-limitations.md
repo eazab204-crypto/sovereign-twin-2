@@ -70,7 +70,8 @@ Closed after that run, with the evidence named:
 - **`taskkill /T` as the fallback**: a Windows-only test forces it by making the
   job unavailable and asserts the real taskkill swept a real grandchild. It ran
   in the full suite on both CI pools (windows-2022 and windows-2025) at
-  `9541263` and `2071b6f`: 841 passed, 42 skipped, 0 failed on each. E2.
+  `9541263`, `2071b6f` and `69fc297`: 841 passed, 42 skipped, 0 failed on the
+  first two and 858 passed, 43 skipped, 0 failed at the final head. E2.
 - **the integrity boundary against an elevated target**: the native test that
   needs an elevated window passed on the owner's machine at `2071b6f`
   (`1 passed, 37 deselected, 1.71s`), run from a medium-integrity PowerShell with
@@ -80,20 +81,29 @@ Closed after that run, with the evidence named:
   that no live member of its job is a process it did not start. It passed on his
   machine at `2071b6f` in 1.09s. E3.
 
+Closed after that, with the evidence named:
+
+- **the native UI suite**: green on the owner's machine at `b39997c` - 35
+  passed, 4 skipped, 0 failed. The three failures in his earlier runs were real
+  defects in how the product read a window, not desktop noise: a launch loop
+  that only matched the launched pid, a read-back that read the label instead of
+  the value, and a select-all that reported a selection it never made. All three
+  are repaired (`8244e05`, `1fd0597`, `b39997c`) and the suite that failed on
+  them now passes.
+- **the four tests that need a person at the keyboard**: all four passed on his
+  machine - `test_win32_reports_real_input`, `test_win32_detects_lock_and_unlock`
+  and `test_win32_does_not_treat_video_or_reading_as_input` at `c4b981e`, and
+  `test_an_elevated_target_is_refused_natively` at `2071b6f`. E3.
+
 Still unproven, and named rather than assumed:
 
-- **native UI scenarios that need the owner at the keyboard** (the Phase 0/1
-  host paths: window capture, presence, the tray and the native tool loop). Three
-  of them failed in his runs tonight: a window that never appeared within twenty
-  seconds (twice) and a keypress that landed in another window. They pass when
-  the desktop is idle and fail when it is not, they are Phase 1 capabilities and
-  not part of this phase's acceptance bar, and no run has yet been made on a
-  provably idle desktop;
 - junction and reparse-point refusal, alternate data streams, drive-relative
   paths, 8.3 aliases, case variants and the 259-character limit, which were
   proven once at `7fc7322` on one volume and have not been re-run since;
 - one machine, one Python, one volume: Windows 10 Pro 22H2 with Python 3.12.10.
-  Nothing here speaks for Windows 11 or for another interpreter.
+  Nothing here speaks for Windows 11 or for another interpreter;
+- a desktop that is provably idle. The native UI suite is green on his machine
+  as it stands, and no run has been made with the desktop deliberately loaded.
 
 ## Capability gaps
 

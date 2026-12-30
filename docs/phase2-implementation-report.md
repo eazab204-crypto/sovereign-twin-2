@@ -14,6 +14,7 @@ to `main` and no other branch was touched.
 | `7fc7322` | WP-1: the workspace model, trust, commit-scoped grants, path containment |
 | `06b9753` | the WP-1 evidence record |
 | `9140423` | WP-2: file_list, file_read, file_meta, file_search |
+| `97fbf94` | CI: the Phase 2 suites run on Windows for every push to `phase2` |
 | `f78e40d` | WP-3: file_write, file_edit, file_patch, atomic writes |
 | `66c2c10` | WP-4: file_delete, file_read_sensitive, both approval-gated |
 | `22abe44` | WP-5: command_run, allowlist, deadline, containment, capture |
@@ -27,6 +28,40 @@ to `main` and no other branch was touched.
 | `03df417` | WP-10: independent verification |
 | `a2679c8` | WP-11: the governed engine bridge |
 | `c99fb30` | WP-13: the acceptance harness |
+
+The phase then closed its documents and went to the owner's machine, which found
+what Linux could not. Those commits, in order:
+
+| Commit | What it adds |
+|---|---|
+| `d2b08f2` | WP-14: the four Phase 2 closing documents |
+| `c5414fb` | repairs from the first native Windows run: bytes to git, UTF-8 from children |
+| `92ba8da` | the evidence record for that repair |
+| `bba80c1` | the job controller opens the handle it assigns |
+| `878bb7a` | the evidence record at `bba80c1` |
+| `97b87a4` | a run must import the checkout it collected from |
+| `abab740` | a terminated job is not finished with `taskkill` |
+| `2caacf1` | the evidence record at `abab740`: the run that made Windows green |
+| `3efeced` | child output is UTF-8 everywhere, never the ANSI code page |
+| `bd855cb` | the native Windows run recorded as E3 evidence, and the limits it settles |
+| `7735642` | the acceptance document records the Windows evidence as closed |
+| `45d2ec7` | the acceptance matrix, and the four gaps it exposed |
+| `0997f91` | the evidence record at `45d2ec7` |
+| `5d2dd4d` | the `taskkill` fallback is forced and proven, not assumed |
+| `4490989` | a repository without a git identity says what to set |
+| `9541263` | the launch-job test identifies its own child, and proves the isolation |
+| `2071b6f` | a job lists members, so the isolation test asks about live strangers |
+| `237f706` | the evidence the last three runs produced, recorded |
+| `ad83a6c` | a probe for the launched app that opens no window |
+| `8244e05` | a launched window may belong to a child, and a lost keystroke is not success |
+| `1fd0597` | read the value not the label, bring the window forward, keep the job reachable |
+| `593e37b` | the keypress test says what the field held when OK was pressed |
+| `b39997c` | a select-all that selected nothing is not a success |
+| `c4b981e` | click, invoke and focus refuse what could not have worked |
+| `69fc297` | the foreground check answers only where it can |
+
+`69fc297` is the head this document describes: 42 commits on `phase2`, nothing
+merged to `main`.
 
 ## The shape of it
 

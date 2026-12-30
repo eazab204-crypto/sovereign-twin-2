@@ -8,20 +8,22 @@ higher than the evidence this branch holds.
 
 **Phase 2 is acceptable on the evidence this branch holds.** It is green on
 Linux (E1), on the owner's Windows machine (E3) and on both Windows CI pools
-(E2), and the two gaps that stood open at the start of the night - the `taskkill`
-fallback and the elevated-integrity boundary - are closed with named runs. What
-remains is stated in the table below and in `phase2-known-limitations.md`, and it
-is not Phase 2 capability. Acceptance itself is the owner's decision.
+(E2), at the final head `69fc297`. The four gaps that stood open during the
+night - the `taskkill` fallback, the elevated-integrity boundary, the native UI
+suite and the four tests that need a person at the keyboard - are closed with
+named runs. What remains is stated in the table below and in
+`phase2-known-limitations.md`, and it is not Phase 2 capability. Acceptance
+itself is the owner's decision.
 
 | Acceptance condition | State |
 |---|---|
 | All mandatory work packages implemented | WP-1 to WP-11 and WP-13 yes; WP-12 optional and dropped |
 | The 20 scenarios, 15 security criteria and 22 negative tests are named with their outcomes and classes | yes: `phase2-acceptance-matrix.md`, checked by a test |
 | The 20 scenarios have recorded outcomes and evidence | the harness runs all 20 and records each outcome; the ones this branch can drive pass, the rest are recorded as they are |
-| SC1-SC20 pass at their required evidence classes | SC1 and SC15 have E1 and (SC1) E3; the rest are E1 only |
-| N1-N22 pass | not yet a named suite; the negative cases exist inside the package tests |
-| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at `9541263` and `2071b6f`; on Linux, green apart from 18 pre-existing browser-binary failures, identical to the baseline |
-| Native Windows E3 for every Windows-dependent capability | the full suite ran on the owner's machine at `2caacf1`: 821 passed, 40 skipped, 0 failed, 343s. The Job Object, containment, and every Windows-only software case are proven there. Native UI, the elevated path and the `taskkill` fallback are not |
+| SC1-SC20 pass at their required evidence classes | every scenario is E1 and E2 at `69fc297`; all but the five written after the last full native run also hold E3 at `2caacf1`, and the column says which |
+| N1-N22 pass | yes: named one row each in `phase2-acceptance-matrix.md`, each with the test that proves it, its outcome and its class, and `tests/test_phase2_matrix_is_real.py` fails if a named test does not exist |
+| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at `9541263`, `2071b6f` and `69fc297` (858 passed, 43 skipped, 0 failed at the final head); on Linux at `69fc297`, 8 failed and 10 errors, the clean-baseline Playwright set, identical to `a2c5136` |
+| Native Windows E3 for every Windows-dependent capability | the full suite ran on the owner's machine at `2caacf1`: 821 passed, 40 skipped, 0 failed, 343s. The native UI suite is green at `b39997c`: 35 passed, 4 skipped. The four tests that need a person at the keyboard all passed: three at `c4b981e`, the elevated one at `2071b6f`. The Job Object, containment, the `taskkill` fallback, the elevated boundary and native UI are all measured on the platform they were written for |
 | Every receipt and the audit ledger verify | yes on E1 |
 | The four closing documents exist | yes: this file, the implementation report, the test evidence, the known limitations |
 | No unauthorized remote mutation | correct: one branch, pushes only, nothing merged, nothing deleted except the superseded `phase2/wp-1-workspace` on the owner's instruction |
@@ -30,7 +32,8 @@ is not Phase 2 capability. Acceptance itself is the owner's decision.
 
 The Windows gap is closed. The owner ran the full suite on his own machine at
 `2caacf1` - 821 passed, 40 skipped, 0 failed, 343s - after GitHub's Windows
-runners were never assigned, and that run found and settled four rounds of
+runners had stayed queued for the first six pushes, and that run found and
+settled four rounds of
 defects that Linux could not see: the Job Object was never created, text handed
 to git was translated on the way in, the handle lacked the right to be waited
 on, and child output was decoded with the ANSI code page.
@@ -45,12 +48,13 @@ What remains is not a defect:
 - **The evidence classes are mixed, and the matrix says which is which.** The
   Windows run at `2caacf1` covers everything that existed then; tests added
   after it are E1 only, and their rows say so.
-- **One Windows area remains unproven** and is named in
-  `phase2-known-limitations.md`: native UI that needs the owner at the keyboard.
-  The `taskkill` fallback is proven at E2 by both CI pools, and the integrity
-  boundary against an elevated target passed on the owner's machine at `2071b6f`.
-  Three native UI tests failed on his machine on a busy desktop and pass when it
-  is idle; that is a Phase 1 capability outside this phase's bar.
+- ~~One Windows area remains unproven: native UI that needs the owner at the
+  keyboard.~~ It is proven now. The native UI suite is green on his machine at
+  `b39997c` (35 passed, 4 skipped), and the four tests that need a person at the
+  keyboard all passed: `reports_real_input`, `lock_and_unlock` and
+  `video_or_reading` at `c4b981e`, and the elevated refusal at `2071b6f`. The
+  failures in his earlier runs were real defects in how the product read a
+  window, not desktop noise, and they are repaired.
 
 Acceptance itself is the owner's decision, not a state this document can
 declare.
@@ -80,3 +84,8 @@ declare.
 3. ~~Name the negative tests N1-N22 explicitly in the harness, so the
    acceptance matrix's third column is as concrete as the other two.~~ Done:
    `phase2-acceptance-matrix.md`.
+4. ~~Run the native UI suite and the tests that need a person at the keyboard on
+   the owner's machine.~~ Done: 35 passed, 4 skipped at `b39997c`, and all four
+   manual tests passed, three at `c4b981e` and the elevated one at `2071b6f`.
+5. ~~Make CI green at the final head.~~ Done: run `52860636202` at `69fc297`,
+   858 passed, 43 skipped, 0 failed on windows-2022 and on windows-2025.
