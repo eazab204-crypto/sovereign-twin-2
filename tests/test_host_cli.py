@@ -51,6 +51,7 @@ PHASE2_TOOLS = (
     "software.git_stage",
     "software.git_status",
     "software.git_switch",
+    "software.test_run",
 )
 
 BASE_TOOLS = tuple(sorted(PHASE0_TOOLS + PHASE2_TOOLS))

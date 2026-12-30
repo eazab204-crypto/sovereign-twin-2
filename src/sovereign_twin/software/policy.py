@@ -65,7 +65,9 @@ def resolve(program: str) -> Path:
     found = shutil.which(name)
     if found is None:
         raise PolicyDenied(f"{base} is on the allowlist but was not found on PATH", tool="software.command_run")
-    return Path(os.path.realpath(found))
+    # abspath, not realpath: resolving a virtual environment's python to the
+    # base interpreter would drop the environment's site-packages.
+    return Path(os.path.abspath(found))
 
 
 def classify(program: str, arguments: list[str]) -> str:

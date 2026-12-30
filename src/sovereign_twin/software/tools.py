@@ -12,11 +12,13 @@ the single place the boundary lives.
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 from ..errors import PolicyDenied, SovereignError
 from ..policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
 from . import changes, commands, files, git as git_read, policy as command_policy
+from . import tests as test_outcomes
 
 FILE_LIST_SCHEMA = {
     "type": "object",
@@ -752,3 +754,84 @@ def register_software_git_write_tools(registry: ToolRegistry, *, workspaces, tas
             verifier=verify_git_write,
             tags=["software", "git", "write"],
         ))
+
+
+TEST_RUN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "argv": {"type": "array", "items": {"type": "string", "minLength": 1},
+                 "minItems": 1, "maxItems": 32},
+        "cwd": {"type": "string", "minLength": 1},
+        "timeout_s": {"type": "number", "minimum": 1, "maximum": 3600},
+    },
+    "additionalProperties": False,
+}
+
+
+def register_software_test_tool(registry: ToolRegistry, *, workspaces, tasks) -> None:
+    """Register software.test_run: a command whose result is a verdict, not a wall of text."""
+
+    def test_run(ctx, args: dict) -> dict:
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied("this task is not bound to a workspace; bind one first",
+                               tool="software.test_run")
+        workspaces.require_code_execution(workspace_id, tool_name="software.test_run")
+        cwd = workspaces.resolve(workspace_id, args.get("cwd") or ".")
+        program = command_policy.resolve(args["argv"][0])
+        argv = [str(program), *[str(part) for part in args["argv"][1:]]]
+        report_dir = Path(tempfile.mkdtemp(prefix="st-test-report-"))
+        report_path = report_dir / "report.xml"
+        is_pytest = "pytest" in " ".join(argv)
+        run_argv = argv + ([f"--junitxml={report_path}"] if is_pytest and not any(
+            part.startswith("--junitxml") for part in argv) else [])
+        result = commands.run(run_argv, cwd=cwd,
+                              timeout_s=float(args.get("timeout_s") or 900),
+                              cancel_token=ctx.extras.get("cancel_event"))
+        report = test_outcomes.parse_junit(report_path) if report_path.exists() else None
+        verdict = test_outcomes.classify(
+            exit_code=result["exit_code"], report=report, stdout=result["stdout"],
+            stderr=result["stderr"], timed_out=result["timed_out"], cancelled=result["cancelled"],
+        )
+        artifacts = [
+            ctx.write_artifact("test-stdout.txt", result["stdout"].encode("utf-8"), "text/plain").to_dict(),
+            ctx.write_artifact("test-stderr.txt", result["stderr"].encode("utf-8"), "text/plain").to_dict(),
+        ]
+        if report_path.exists():
+            artifacts.append(ctx.write_artifact("test-report.xml", report_path.read_bytes(),
+                                                "application/xml").to_dict())
+            report_path.unlink(missing_ok=True)
+        try:
+            report_dir.rmdir()
+        except OSError:
+            pass
+        return {"workspace_id": workspace_id, "argv": run_argv, "exit_code": result["exit_code"],
+                "stdout": result["stdout"], "stderr": result["stderr"],
+                "duration_ms": result["duration_ms"], "timed_out": result["timed_out"],
+                "cancelled": result["cancelled"], "verdict": verdict, "artifacts": artifacts,
+                "network_used": result["network_used"]}
+
+    def verify_test(_ctx, _args, result: dict) -> dict:
+        verdict = result.get("verdict", {})
+        checks = [
+            {"check": "outcome_is_one_of_five", "ok": verdict.get("outcome") in test_outcomes.OUTCOMES},
+            {"check": "pass_needs_zero_exit",
+             "ok": not (verdict.get("outcome") == test_outcomes.PASS and result.get("exit_code") != 0)},
+            {"check": "pass_needs_a_report",
+             "ok": not (verdict.get("outcome") == test_outcomes.PASS and verdict.get("report") != "junit")},
+        ]
+        for artifact in result.get("artifacts", []):
+            checks.append({"check": "artifact_verifies",
+                           "ok": bool(_ctx.artifact_store.verify(artifact["artifact_id"]).get("ok"))})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.test_run",
+        description="Run a test command in the task's workspace and return one of PASS, FAIL, INCOMPLETE, SKIPPED or NOT RUN with the report hashed as an artifact.",
+        input_schema=TEST_RUN_SCHEMA,
+        risk=Risk.MEDIUM,
+        side_effect=SideEffect.IRREVERSIBLE,
+        handler=test_run,
+        verifier=verify_test,
+        tags=["software", "test", "untrusted_output"],
+    ))
