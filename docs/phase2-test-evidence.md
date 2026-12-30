@@ -53,6 +53,47 @@ Windows-only cases.
 | WP-11 engine bridge | `a2679c8` | `pytest tests/test_software_engine.py -q` | 7 passed |
 | WP-13 acceptance harness | `c99fb30` | `pytest tests/test_phase2_acceptance.py -q` | 4 passed |
 
+## Native Windows, the full suite at `2caacf1`: the E3 evidence for Phase 2
+
+| Field | Value |
+|---|---|
+| Machine | the owner's laptop, Windows 10 Pro 22H2 |
+| Python | 3.12.10, the venv holding the editable install |
+| Commit | `2caacf1` |
+| Command | `python -m pytest tests -q --basetemp="$env:TEMP\st-phase2c-tmp"` |
+| Result | **821 passed, 40 skipped, 0 failed, 343s** |
+
+Run by the owner himself, at our request, because GitHub's Windows runners were
+never assigned: six workflow runs were created on this branch and every job
+stayed queued with no runner, on both labels, while GitHub reported Actions
+operational.
+
+It settles, on the real kernel, what the Linux suite could only test against
+fakes: the Job Object is created, the child is assigned, the assignment is
+verified, and a deadline expiry terminates the tree through
+`TerminateJobObject` (`signal_sent == "job object terminate"`). It also runs and
+passes every Windows-only case in the software packages that Linux skips:
+junctions and reparse points, alternate data streams, the 259-character limit,
+case variants, 8.3 aliases, a locked file, a read-only file, a repository path
+with spaces and Arabic characters, and the PowerShell-backed shell.
+
+One defect surfaced in that run as a warning rather than a failure: child output
+was decoded with the Windows ANSI code page, so a UTF-8 hit, diff or path killed
+subprocess's reader thread and took the output with it. It is repaired at
+`3efeced` and that repair is Linux-proven only.
+
+The runs that led there, for the record: `d2b08f2` (14 failed, 793 passed, 39
+skipped, 345s), `97b87a4` (1 failed, 816 passed, 40 skipped, 336s), both
+diagnosed and repaired in `c5414fb`, `bba80c1` and `abab740`.
+
+## The suite after the UTF-8 repair, at `3efeced`
+
+| Command | Result |
+|---|---|
+| `python -m pytest tests -q` | 8 failed, 801 passed, 49 skipped, 10 errors |
+
+The failure set is the clean-baseline one, unchanged.
+
 ## The suite after the termination repair, at `abab740`
 
 | Command | Result |
