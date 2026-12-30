@@ -372,8 +372,9 @@ def test_no_registered_tool_can_change_trust_or_grant_it(runtime, workspace):
         "software.file_list",
         "software.file_meta",
         "software.file_patch", "software.file_read", "software.file_read_sensitive",
-        "software.file_search", "software.file_write", "software.git_branch", "software.git_diff",
-        "software.git_log", "software.git_status", "software.openhands_task",
+        "software.file_search", "software.file_write", "software.git_branch",
+        "software.git_branch_create", "software.git_commit", "software.git_diff", "software.git_log",
+        "software.git_stage", "software.git_status", "software.git_switch", "software.openhands_task",
     ]
     assert not [n for n in names if "workspace" in n or "trust" in n or "grant" in n]
 

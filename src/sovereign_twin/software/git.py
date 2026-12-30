@@ -132,3 +132,47 @@ def branches(root: Path) -> dict:
     except GitError:
         head = None
     return {"current": current, "branches": [n for n in names if n], "head": head}
+
+
+# -- writing ---------------------------------------------------------------
+
+def create_branch(root: Path, name: str) -> dict:
+    require_repository(root)
+    if not name.strip() or name.startswith("-"):
+        raise GitError(f"{name!r} is not a usable branch name")
+    _git(root, "branch", name)
+    return {"created": name, "branches": branches(root)["branches"]}
+
+
+def switch_branch(root: Path, name: str) -> dict:
+    require_repository(root)
+    current = status(root)
+    if not current["clean"]:
+        # A switch with changes in the way either carries them to another branch
+        # or refuses halfway; neither is something a tool decides for the owner.
+        raise GitError(
+            "the working tree has uncommitted changes; commit or discard them before switching branches"
+        )
+    _git(root, "checkout", name)
+    return {"branch": name, "head": _git(root, "rev-parse", "HEAD").strip()}
+
+
+def stage(root: Path, paths: list[str]) -> dict:
+    require_repository(root)
+    if not paths:
+        raise GitError("staging needs at least one path")
+    _git(root, "add", "--", *paths)
+    staged = _git(root, "diff", "--cached", "--name-only").split()
+    return {"staged": staged}
+
+
+def commit(root: Path, message: str) -> dict:
+    require_repository(root)
+    if not message.strip():
+        raise GitError("a commit needs a message")
+    staged = _git(root, "diff", "--cached", "--name-only").split()
+    if not staged:
+        raise GitError("nothing is staged; there is nothing to commit")
+    _git(root, "commit", "-m", message)
+    return {"sha": _git(root, "rev-parse", "HEAD").strip(), "files": staged,
+            "subject": _git(root, "log", "-1", "--pretty=%s").strip()}

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..errors import PolicyDenied, SovereignError
 from ..policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
-from . import commands, files, git as git_read, policy as command_policy
+from . import changes, commands, files, git as git_read, policy as command_policy
 
 FILE_LIST_SCHEMA = {
     "type": "object",
@@ -260,8 +260,12 @@ def register_software_read_tools(registry: ToolRegistry, *, workspaces, tasks) -
     ))
 
 
-def register_software_write_tools(registry: ToolRegistry, *, workspaces, tasks) -> None:
-    """Register the three write tools. Call once, at the composition root."""
+def register_software_write_tools(registry: ToolRegistry, *, workspaces, tasks, ledger=None) -> None:
+    """Register the three write tools. Call once, at the composition root.
+
+    A successful write records the path in the task's change set, which is what
+    the git write tools are allowed to stage later.
+    """
 
     def target(ctx, args: dict, *, tool: str):
         workspace_id = tasks.workspace_for_task(ctx.task_id)
@@ -294,6 +298,8 @@ def register_software_write_tools(registry: ToolRegistry, *, workspaces, tasks) 
     def file_write(ctx, args: dict) -> dict:
         _workspace, path, relative = target(ctx, args, tool="software.file_write")
         written = files.write_text(path, args["text"], base_sha256=args.get("base_sha256"))
+        if ledger is not None:
+            changes.record(ledger, task_id=ctx.task_id, path=relative, operation="write")
         return {"absolute": str(path), "path": relative, **written}
 
     registry.register(ToolSpec(
@@ -316,6 +322,8 @@ def register_software_write_tools(registry: ToolRegistry, *, workspaces, tasks) 
         else:
             edited = files.insert_lines(path, int(args.get("line", 0)), args.get("text", ""),
                                         base_sha256=args.get("base_sha256"))
+        if ledger is not None:
+            changes.record(ledger, task_id=ctx.task_id, path=relative, operation="edit")
         return {"absolute": str(path), "path": relative, **edited}
 
     registry.register(ToolSpec(
@@ -332,6 +340,8 @@ def register_software_write_tools(registry: ToolRegistry, *, workspaces, tasks) 
     def file_patch(ctx, args: dict) -> dict:
         _workspace, path, relative = target(ctx, args, tool="software.file_patch")
         applied = files.apply_patch(path, args["patch"], base_sha256=args.get("base_sha256"))
+        if ledger is not None:
+            changes.record(ledger, task_id=ctx.task_id, path=relative, operation="patch")
         return {"absolute": str(path), "path": relative, **applied}
 
     registry.register(ToolSpec(
@@ -364,7 +374,7 @@ FILE_READ_SENSITIVE_SCHEMA = {
 }
 
 
-def register_software_destructive_tools(registry: ToolRegistry, *, workspaces, tasks) -> None:
+def register_software_destructive_tools(registry: ToolRegistry, *, workspaces, tasks, ledger=None) -> None:
     """Register the two tools that need a person. Both are high risk and approval-gated."""
 
     def bound(ctx, args: dict, *, tool: str, allow_sensitive: bool = False):
@@ -388,6 +398,8 @@ def register_software_destructive_tools(registry: ToolRegistry, *, workspaces, t
     def file_delete(ctx, args: dict) -> dict:
         _workspace, path, relative = bound(ctx, args, tool="software.file_delete")
         removed = files.delete_file(path)
+        if ledger is not None:
+            changes.record(ledger, task_id=ctx.task_id, path=relative, operation="delete")
         return {"absolute": str(path), "path": relative, **removed}
 
     def verify_deleted(_ctx, _args, result: dict) -> dict:
@@ -639,4 +651,104 @@ def register_software_git_read_tools(registry: ToolRegistry, *, workspaces, task
             handler=handler,
             verifier=verify_git,
             tags=["software", "git", "read", "untrusted_output"],
+        ))
+
+
+GIT_BRANCH_CREATE_SCHEMA = {
+    "type": "object",
+    "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 120}},
+    "required": ["name"],
+    "additionalProperties": False,
+}
+GIT_SWITCH_SCHEMA = {
+    "type": "object",
+    "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 120}},
+    "required": ["name"],
+    "additionalProperties": False,
+}
+GIT_STAGE_SCHEMA = {
+    "type": "object",
+    "properties": {"paths": {"type": "array", "items": {"type": "string", "minLength": 1},
+                             "minItems": 1, "maxItems": 50}},
+    "required": ["paths"],
+    "additionalProperties": False,
+}
+GIT_COMMIT_SCHEMA = {
+    "type": "object",
+    "properties": {"message": {"type": "string", "minLength": 1, "maxLength": 4000}},
+    "required": ["message"],
+    "additionalProperties": False,
+}
+
+
+def register_software_git_write_tools(registry: ToolRegistry, *, workspaces, tasks, ledger) -> None:
+    """Branch, stage and commit, restricted to the task's own change set."""
+
+    def root_for(ctx, *, tool: str) -> tuple[str, Path]:
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied("this task is not bound to a workspace; bind one first", tool=tool)
+        workspace = workspaces.get(workspace_id)
+        if workspace.kind != "git":
+            raise git_read.GitError(f"{workspace.root} is not a git repository")
+        return workspace_id, Path(workspace.root)
+
+    def verify_git_write(_ctx, _args, result: dict) -> dict:
+        root = Path(result["root"])
+        checks = [{"check": "still_a_repository", "ok": root.is_dir()}]
+        if result.get("sha"):
+            checks.append({"check": "head_is_the_commit",
+                           "ok": git_read._git(root, "rev-parse", "HEAD").strip() == result["sha"]})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    def git_branch_create(ctx, args: dict) -> dict:
+        _workspace_id, root = root_for(ctx, tool="software.git_branch_create")
+        return {"root": str(root), **git_read.create_branch(root, args["name"])}
+
+    def git_switch(ctx, args: dict) -> dict:
+        _workspace_id, root = root_for(ctx, tool="software.git_switch")
+        return {"root": str(root), **git_read.switch_branch(root, args["name"])}
+
+    def git_stage(ctx, args: dict) -> dict:
+        _workspace_id, root = root_for(ctx, tool="software.git_stage")
+        paths = [str(path) for path in args["paths"]]
+        for path in paths:
+            # The owner's own dirty paths are not this task's to stage.
+            changes.require_member(ledger, ctx.task_id, path)
+            workspaces.resolve(_workspace_id, path)
+        return {"root": str(root), **git_read.stage(root, paths)}
+
+    def git_commit(ctx, args: dict) -> dict:
+        _workspace_id, root = root_for(ctx, tool="software.git_commit")
+        staged = git_read._git(root, "diff", "--cached", "--name-only").split()
+        own = set(changes.for_task(ledger, ctx.task_id))
+        outside = [path for path in staged if path not in own]
+        if outside:
+            raise PolicyDenied(
+                f"{outside} is staged but was not changed by this task; refusing to commit the owner's work",
+                tool="software.git_commit",
+                detail={"paths": outside},
+            )
+        return {"root": str(root), **git_read.commit(root, args["message"])}
+
+    for name, schema, handler, description, effect in (
+        ("software.git_branch_create", GIT_BRANCH_CREATE_SCHEMA, git_branch_create,
+         "Create a local branch in the task's workspace.", SideEffect.WRITE),
+        ("software.git_switch", GIT_SWITCH_SCHEMA, git_switch,
+         "Switch to an existing branch, refused when the working tree has changes in the way.", SideEffect.WRITE),
+        ("software.git_stage", GIT_STAGE_SCHEMA, git_stage,
+         "Stage paths, and only paths this task changed.", SideEffect.WRITE),
+        ("software.git_commit", GIT_COMMIT_SCHEMA, git_commit,
+         "Commit the staged change set with a message, refusing to include anything this task did not change.",
+         SideEffect.WRITE),
+    ):
+        registry.register(ToolSpec(
+            name=name,
+            description=description,
+            input_schema=schema,
+            risk=Risk.LOW,
+            side_effect=effect,
+            handler=handler,
+            verifier=verify_git_write,
+            tags=["software", "git", "write"],
         ))
