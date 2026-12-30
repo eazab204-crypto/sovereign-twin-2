@@ -43,6 +43,10 @@ PHASE2_TOOLS = (
     "software.file_read_sensitive",
     "software.file_search",
     "software.file_write",
+    "software.git_branch",
+    "software.git_diff",
+    "software.git_log",
+    "software.git_status",
 )
 
 BASE_TOOLS = tuple(sorted(PHASE0_TOOLS + PHASE2_TOOLS))

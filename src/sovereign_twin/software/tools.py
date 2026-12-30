@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..errors import PolicyDenied, SovereignError
 from ..policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
-from . import commands, files, policy as command_policy
+from . import commands, files, git as git_read, policy as command_policy
 
 FILE_LIST_SCHEMA = {
     "type": "object",
@@ -563,3 +563,80 @@ def register_software_shell_tool(registry: ToolRegistry, *, workspaces, tasks, e
         handler=command_shell,
         tags=["software", "command", "shell", "untrusted_output"],
     ))
+
+
+GIT_STATUS_SCHEMA = {"type": "object", "properties": {}, "additionalProperties": False}
+GIT_DIFF_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "staged": {"type": "boolean"},
+        "commit": {"type": "string", "minLength": 1, "maxLength": 64},
+        "paths": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 20},
+    },
+    "additionalProperties": False,
+}
+GIT_LOG_SCHEMA = {
+    "type": "object",
+    "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 200}},
+    "additionalProperties": False,
+}
+GIT_BRANCH_SCHEMA = {"type": "object", "properties": {}, "additionalProperties": False}
+
+
+def register_software_git_read_tools(registry: ToolRegistry, *, workspaces, tasks) -> None:
+    """The four git read tools. Nothing here writes to a repository."""
+
+    def root_for(ctx, *, tool: str) -> Path:
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied("this task is not bound to a workspace; bind one first", tool=tool)
+        workspace = workspaces.get(workspace_id)
+        if workspace.kind != "git":
+            raise git_read.GitError(f"{workspace.root} is not a git repository")
+        return Path(workspace.root)
+
+    def git_status(ctx, _args: dict) -> dict:
+        root = root_for(ctx, tool="software.git_status")
+        return {"root": str(root), **git_read.status(root)}
+
+    def git_diff(ctx, args: dict) -> dict:
+        root = root_for(ctx, tool="software.git_diff")
+        return {"root": str(root), **git_read.diff(root, staged=bool(args.get("staged")),
+                                                   commit=args.get("commit"), paths=args.get("paths"))}
+
+    def git_log(ctx, args: dict) -> dict:
+        root = root_for(ctx, tool="software.git_log")
+        return {"root": str(root), **git_read.log(root, limit=int(args.get("limit") or 20))}
+
+    def git_branch(ctx, _args: dict) -> dict:
+        root = root_for(ctx, tool="software.git_branch")
+        return {"root": str(root), **git_read.branches(root)}
+
+    def verify_git(_ctx, _args, result: dict) -> dict:
+        root = Path(result["root"])
+        checks = [{"check": "still_a_repository", "ok": (root / ".git").exists() or root.is_dir()}]
+        if "head" in result:
+            checks.append({"check": "head_matches_git",
+                           "ok": result["head"] is None or result["head"] == git_read._git(root, "rev-parse", "HEAD").strip()})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    for name, schema, handler, description in (
+        ("software.git_status", GIT_STATUS_SCHEMA, git_status,
+         "Report the working tree's state: branch, head, staged, unstaged and untracked paths."),
+        ("software.git_diff", GIT_DIFF_SCHEMA, git_diff,
+         "Return the unified diff of the working tree, the index, or one commit, optionally limited to paths."),
+        ("software.git_log", GIT_LOG_SCHEMA, git_log,
+         "Return recent commits with their sha, author, date, subject and files."),
+        ("software.git_branch", GIT_BRANCH_SCHEMA, git_branch,
+         "List the branches and name the current one with its head."),
+    ):
+        registry.register(ToolSpec(
+            name=name,
+            description=description,
+            input_schema=schema,
+            risk=Risk.LOW,
+            side_effect=SideEffect.READ,
+            handler=handler,
+            verifier=verify_git,
+            tags=["software", "git", "read", "untrusted_output"],
+        ))

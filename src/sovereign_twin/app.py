@@ -40,6 +40,7 @@ from .software.tools import (
     register_software_command_tools,
     register_software_shell_tool,
     register_software_destructive_tools,
+    register_software_git_read_tools,
     register_software_read_tools,
     register_software_write_tools,
 )
@@ -205,6 +206,7 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
     register_software_read_tools(registry, workspaces=workspaces, tasks=tasks)
     register_software_write_tools(registry, workspaces=workspaces, tasks=tasks)
     register_software_destructive_tools(registry, workspaces=workspaces, tasks=tasks)
+    register_software_git_read_tools(registry, workspaces=workspaces, tasks=tasks)
     register_software_command_tools(registry, workspaces=workspaces, tasks=tasks)
     register_software_shell_tool(registry, workspaces=workspaces, tasks=tasks,
                                   enabled=workspace_settings.shell_enabled)

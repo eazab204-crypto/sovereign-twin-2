@@ -1,0 +1,134 @@
+"""Read-only git facts, taken from the git CLI in argv form.
+
+Nothing here writes to a repository: no add, no commit, no checkout, no reset.
+Every call passes ``-C <root>`` and ``--no-pager``, uses an argument vector, and
+puts ``--`` before any path so a path can never be read as an option. The
+output is what git printed, not a reinterpretation of it.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from ..errors import SovereignError
+
+GIT_TIMEOUT_S = 20
+
+
+class GitError(SovereignError):
+    """git refused, or this directory is not a repository."""
+
+
+def _git(root: Path, *args: str, timeout: float = GIT_TIMEOUT_S) -> str:
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "--no-pager", *args],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except FileNotFoundError as exc:
+        raise GitError("git is not installed or not on PATH") from exc
+    except subprocess.SubprocessError as exc:
+        raise GitError(f"git {args[0]} did not finish: {exc}") from exc
+    if done.returncode != 0:
+        message = (done.stderr or done.stdout).strip().splitlines()
+        raise GitError(f"git {args[0]} failed: {message[0] if message else 'no message'}")
+    return done.stdout
+
+
+def require_repository(root: Path) -> None:
+    try:
+        inside = _git(root, "rev-parse", "--is-inside-work-tree").strip()
+    except GitError as exc:
+        raise GitError(f"{root} is not a git repository: {exc}") from exc
+    if inside != "true":
+        raise GitError(f"{root} is not a git repository")
+
+
+def status(root: Path) -> dict:
+    require_repository(root)
+    porcelain = _git(root, "status", "--porcelain=v1", "--branch")
+    lines = porcelain.splitlines()
+    branch_line = lines[0] if lines and lines[0].startswith("##") else ""
+    entries = [line for line in lines[1:]] if branch_line else lines
+    staged, unstaged, untracked = [], [], []
+    for entry in entries:
+        code, _, path = entry[:2], entry[2:3], entry[3:]
+        if code == "??":
+            untracked.append(path)
+            continue
+        if code[0] not in (" ", "?"):
+            staged.append({"path": path, "code": code[0]})
+        if code[1] != " ":
+            unstaged.append({"path": path, "code": code[1]})
+    head = None
+    try:
+        head = _git(root, "rev-parse", "HEAD").strip()
+    except GitError:
+        head = None  # a repository with no commits yet
+    ahead = behind = None
+    if "[" in branch_line and "]" in branch_line:
+        inside = branch_line[branch_line.index("[") + 1:branch_line.index("]")]
+        for part in inside.split(","):
+            part = part.strip()
+            if part.startswith("ahead "):
+                ahead = int(part.split()[1])
+            elif part.startswith("behind "):
+                behind = int(part.split()[1])
+    return {
+        "branch_line": branch_line,
+        "branch": branch_line[3:].split("...")[0] if branch_line.startswith("## ") else None,
+        "head": head,
+        "clean": not entries,
+        "staged": staged,
+        "unstaged": unstaged,
+        "untracked": untracked,
+        "ahead": ahead,
+        "behind": behind,
+    }
+
+
+def diff(root: Path, *, staged: bool = False, commit: str | None = None,
+         paths: list[str] | None = None) -> dict:
+    require_repository(root)
+    arguments = ["diff", "--no-color"]
+    if staged:
+        arguments.append("--cached")
+    if commit:
+        # One commit's own change, not "that commit against the working tree".
+        arguments.append(f"{commit}^!")
+    arguments.append("--")
+    if paths:
+        arguments.extend(paths)
+    text = _git(root, *arguments)
+    return {"staged": staged, "commit": commit, "paths": paths or [], "diff": text,
+            "changed_files": sorted({line.split(" b/")[-1] for line in text.splitlines()
+                                     if line.startswith("diff --git ")})}
+
+
+def log(root: Path, *, limit: int = 20) -> dict:
+    require_repository(root)
+    raw = _git(root, "log", f"-{int(limit)}", "--name-only", "--pretty=format:%H%x1f%an%x1f%ad%x1f%s",
+                "--date=iso-strict")
+    commits = []
+    current = None
+    for line in raw.splitlines():
+        if "\x1f" in line:
+            sha, author, date, subject = line.split("\x1f", 3)
+            current = {"sha": sha, "author": author, "date": date, "subject": subject, "files": []}
+            commits.append(current)
+        elif line.strip() and current is not None:
+            current["files"].append(line.strip())
+    return {"commits": commits, "count": len(commits)}
+
+
+def branches(root: Path) -> dict:
+    require_repository(root)
+    current = _git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    names = [line.strip(" *") for line in _git(root, "branch", "--list", "--format=%(refname:short)").splitlines()]
+    head = None
+    try:
+        head = _git(root, "rev-parse", "HEAD").strip()
+    except GitError:
+        head = None
+    return {"current": current, "branches": [n for n in names if n], "head": head}
