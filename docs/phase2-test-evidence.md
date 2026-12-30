@@ -45,11 +45,17 @@ Windows-only cases.
 | WP-11 engine bridge | `a2679c8` | `pytest tests/test_software_engine.py -q` | 7 passed |
 | WP-13 acceptance harness | `c99fb30` | `pytest tests/test_phase2_acceptance.py -q` | 4 passed |
 
-## The suite after the Windows repairs, at `c5414fb`
+## The suite after the Windows repairs, at `bba80c1`
 
 | Command | Result |
 |---|---|
-| `python -m pytest tests -q` | 8 failed, 788 passed, 50 skipped, 10 errors |
+| `python -m pytest tests -q` | 8 failed, 790 passed, 49 skipped, 10 errors |
+
+At `c5414fb`, the first repair commit, the same suite gave 8 failed, 788 passed,
+50 skipped, 10 errors. `bba80c1` corrects the Job Object fix in that commit: the
+controller now opens its own process handle instead of being handed Popen's,
+because it closes what it holds. One Windows-only test was replaced by two
+fake-based ones, which is the one skip less.
 
 The 18 failures and errors are the same set, test for test and message for
 message, that a clean clone of `a2c5136` produces in this environment: the
