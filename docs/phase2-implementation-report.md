@@ -4,6 +4,10 @@ What was built, on which commit, and why each decision was made. The evidence
 for every claim here is in `phase2-test-evidence.md`; the limits are in
 `phase2-known-limitations.md`.
 
+The commit named below is the last commit that changes code; the commits
+after it add documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
+
 ## Where the work lives
 
 Branch `phase2`, one commit per package on top of `a2c5136`. Nothing is merged

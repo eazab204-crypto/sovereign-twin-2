@@ -4,6 +4,10 @@ This document states what Phase 2 is, what it has proven, and what it has not.
 It is deliberately not a claim of completion: the contract's acceptance bar is
 higher than the evidence this branch holds.
 
+The commit named below is the last commit that changes code; the commits
+after it add documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
+
 ## Verdict
 
 **Phase 2 is acceptable on the evidence this branch holds.** It is green on

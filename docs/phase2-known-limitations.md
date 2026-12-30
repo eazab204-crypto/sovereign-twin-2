@@ -4,6 +4,10 @@ Everything here is a limit of the current branch, stated so that no reader has
 to discover it later. A limitation is not a defect being hidden; it is a fact
 about what the build can and cannot do today.
 
+The commit named below is the last commit that changes code; the commits
+after it add documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
+
 ## Evidence: what the native Windows runs changed
 
 The full suite was run on the owner's machine (Windows 10 Pro 22H2, Python

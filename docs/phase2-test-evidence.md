@@ -3,6 +3,10 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
+The commit named below is the last commit that changes code; the commits
+after it add documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
+
 ## Windows CI, at the last code commit `69fc297`: the E2 evidence
 
 The workflow's runners were assigned for the first time on 30 December. Three

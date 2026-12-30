@@ -5,6 +5,10 @@ named exactly as the suite names it. A row is only as good as the test behind it
 `tests/test_phase2_matrix_is_real.py` parses this file and fails if a test named
 here does not exist, if an id appears twice, or if an id from a set is missing.
 
+The commit named below is the last commit that changes code; the commits
+after it add documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
+
 ## Evidence classes
 
 | Class | Meaning |
