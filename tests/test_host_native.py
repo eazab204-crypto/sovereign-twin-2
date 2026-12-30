@@ -1053,43 +1053,156 @@ def _gone(pid: int, timeout_s: float = 20.0) -> bool:
     return False
 
 
+def _child_with_token(pid: int, token: str) -> bool:
+    """Whether this pid is the child this test started, not a recycled pid."""
+    import psutil
+
+    try:
+        return token in " ".join(psutil.Process(pid).cmdline())
+    except psutil.NoSuchProcess:
+        return False
+
+
+def _wait_for_child_pid(path: Path, token: str, timeout_s: float = 20.0) -> int | None:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            pid = int(path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            time.sleep(0.1)
+            continue
+        if _child_with_token(pid, token):
+            return pid
+        time.sleep(0.1)
+    return None
+
+
+def test_a_pid_without_this_runs_token_is_not_taken_for_the_child(tmp_path):
+    """The mechanism that made the launch-job test order-dependent, pinned.
+
+    The old version accepted "the first pid in the job that is not the parent".
+    In a full run that is not necessarily its own child, and a recycled pid looks
+    alive. Identification is by a token this run generated, so a foreign process
+    can never be mistaken for the child - and this test proves the refusal on
+    every platform, not only where the job test can run.
+    """
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        pid_file = tmp_path / "child.pid"
+        pid_file.write_text(str(other.pid), encoding="utf-8")
+        assert _wait_for_child_pid(pid_file, "st-child-not-this-runs-token",
+                                   timeout_s=0.5) is None
+        assert _child_with_token(other.pid, "time.sleep(60)") is True
+        assert _child_with_token(other.pid, "st-child-not-this-runs-token") is False
+    finally:
+        other.kill()
+        other.wait(timeout=20)
+
+
 @needs_windows
-def test_a_launch_job_still_lists_a_child_whose_parent_exited():
+def test_a_launch_job_still_lists_a_child_whose_parent_exited(tmp_path):
     """The case the parent-chain walk cannot reach, and the job can.
 
     The launched process spawns a child and exits. On Windows the child keeps the
     dead parent's pid as its parent id, so the walk in ``snapshot_tree`` cannot
     reach it from the root, and the root itself is gone. The job still lists it,
     and terminating the job ends it.
+
+    Hermetic on purpose. The child is identified by a token unique to this run,
+    written to a file this test owns, and never by "the first pid in the job that
+    is not the parent": a full-suite run has other processes around, pids get
+    reused, and taking whatever the job listed is how this test failed in a full
+    run while passing alone. Everything it starts is ended here, and a survivor
+    is a failure rather than something the next test inherits.
     """
     from sovereign_twin.host import launch_job
 
     assert launch_job.available(), "a per-launch job needs pywin32 on Windows"
-    job = launch_job.LaunchJob()
+    token = f"st-child-{os.urandom(6).hex()}"
+    pid_file = tmp_path / "child.pid"
     code = (
-        "import subprocess, sys, time; "
-        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']); "
-        "print(child.pid, flush=True); time.sleep(0.3)"
+        "import pathlib, subprocess, sys, time; "
+        f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)  # {token}']); "
+        f"pathlib.Path(r'{pid_file}').write_text(str(child.pid), encoding='utf-8'); "
+        "time.sleep(0.3)"
     )
+    job = launch_job.LaunchJob()
     pid = job.start([sys.executable, "-c", code])
+    child = None
     try:
-        deadline = time.time() + 20
-        child = None
-        while time.time() < deadline and child is None:
-            others = [member for member in job.pids() if member != pid]
-            if others:
-                child = others[0]
-            else:
-                time.sleep(0.2)
-        assert child, "the job must still list the child after its parent exited"
+        child = _wait_for_child_pid(pid_file, token)
+        assert child, (
+            f"the launched process never wrote a child pid to {pid_file}; "
+            f"the job lists {job.pids()}"
+        )
         assert _gone(pid), "the launched process should have exited"
-        assert not _gone(child, timeout_s=0.5), "the child is still running"
+        assert _child_with_token(child, token), (
+            f"the child {child} is gone while its job is still open; the job lists {job.pids()}"
+        )
+        assert child in job.pids(), (
+            f"the job must still list the child {child} after its parent exited; "
+            f"it lists {job.pids()}"
+        )
 
         receipt = job.terminate()
         assert receipt["terminated"] is True, receipt
         assert _gone(child), f"the job did not end its member: {receipt}"
     finally:
         job.close()
+        if child is not None and _child_with_token(child, token):
+            import psutil
+
+            try:
+                psutil.Process(child).kill()
+            except psutil.NoSuchProcess:
+                pass
+
+
+@needs_windows
+def test_a_new_launch_job_never_lists_a_process_it_did_not_start(tmp_path):
+    """Isolation, asserted rather than hoped for.
+
+    A full run has other live processes around. A job that listed one of them
+    would hand the next test state it never created, which is exactly how the
+    test above failed in a full run and passed alone.
+    """
+    from sovereign_twin.host import launch_job
+
+    assert launch_job.available(), "a per-launch job needs pywin32 on Windows"
+    foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    token = f"st-own-{os.urandom(6).hex()}"
+    pid_file = tmp_path / "own.pid"
+    code = (
+        "import pathlib, subprocess, sys, time; "
+        f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)  # {token}']); "
+        f"pathlib.Path(r'{pid_file}').write_text(str(child.pid), encoding='utf-8'); "
+        "time.sleep(0.3)"
+    )
+    job = launch_job.LaunchJob()
+    pid = job.start([sys.executable, "-c", code])
+    child = None
+    try:
+        child = _wait_for_child_pid(pid_file, token)
+        assert child, "the launched process never reported its child"
+        members = job.pids()
+        assert foreign.pid not in members, (
+            f"the job lists {foreign.pid}, a process it did not start: {members}"
+        )
+        assert child in members, f"the job does not list its own child {child}: {members}"
+        assert set(members) <= {pid, child}, (
+            f"the job lists something it did not start: {members} against {(pid, child)}"
+        )
+    finally:
+        job.close()
+        foreign.kill()
+        foreign.wait(timeout=20)
+        if child is not None and _child_with_token(child, token):
+            import psutil
+
+            try:
+                psutil.Process(child).kill()
+            except psutil.NoSuchProcess:
+                pass
 
 
 @needs_windows
