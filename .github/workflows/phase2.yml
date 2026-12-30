@@ -10,7 +10,7 @@ on:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 40
     env:
       # A controlled provider over real HTTP: the gateway's real code path with
