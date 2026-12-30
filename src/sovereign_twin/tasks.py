@@ -13,7 +13,6 @@ from typing import Any
 
 from .clock import iso
 from .errors import SovereignError
-from .software.workspace import WorkspaceError
 from .ids import new_id
 from .ledger import EventLedger
 from .store import Database
@@ -105,6 +104,10 @@ class TaskService:
         if task.terminal:
             raise SovereignError(f"task {task_id} is {task.status}; it cannot be bound to a workspace")
         if self.db.query_one("SELECT 1 FROM workspaces WHERE workspace_id = ?", (workspace_id,)) is None:
+            # Imported here so the task service does not depend on the software
+            # package at import time, which would close a cycle through policy.
+            from .software.workspace import WorkspaceError
+
             raise WorkspaceError(f"unknown workspace: {workspace_id}")
         now = iso()
         with self.db.transaction():

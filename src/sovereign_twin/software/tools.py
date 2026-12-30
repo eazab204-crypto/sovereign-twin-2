@@ -1,0 +1,222 @@
+"""The Phase 2 read tools, registered through the kernel's tool boundary.
+
+Four tools, all read-only, all low risk, none of them approval-gated: listing a
+directory, reading a file, reading a file's metadata, and searching. Each one
+resolves its path through the workspace, refuses the sensitive names, and
+carries the `untrusted_output` tag so the task that used it is tainted and any
+later write or send is escalated.
+
+A tool never resolves a path itself. If one did, the workspace would stop being
+the single place the boundary lives.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ..errors import PolicyDenied, SovereignError
+from ..policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
+from . import files
+
+FILE_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 5000},
+    },
+    "additionalProperties": False,
+}
+
+FILE_READ_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 64 * 1024 * 1024},
+    },
+    "required": ["path"],
+    "additionalProperties": False,
+}
+
+FILE_META_SCHEMA = {
+    "type": "object",
+    "properties": {"path": {"type": "string", "minLength": 1}},
+    "required": ["path"],
+    "additionalProperties": False,
+}
+
+FILE_SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {"type": "string", "minLength": 1, "maxLength": 200},
+        "path": {"type": "string", "minLength": 1},
+        "mode": {"type": "string", "enum": ["content", "path"]},
+        "glob": {"type": "string", "minLength": 1},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+    },
+    "required": ["query"],
+    "additionalProperties": False,
+}
+
+
+def register_software_read_tools(registry: ToolRegistry, *, workspaces, tasks) -> None:
+    """Register the four read tools. Call once, at the composition root."""
+
+    def bound_workspace(ctx, *, tool: str):
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied(
+                "this task is not bound to a workspace; bind one before reading anything",
+                tool=tool,
+            )
+        return workspaces.get(workspace_id)
+
+    def target(ctx, args: dict, *, tool: str):
+        workspace = bound_workspace(ctx, tool=tool)
+        resolved = workspaces.resolve(workspace.workspace_id, args.get("path") or ".")
+        root = Path(workspace.root)
+        relative = resolved.relative_to(root).as_posix() or "."
+        if files.is_sensitive(relative):
+            raise PolicyDenied(
+                f"{relative} is on the sensitive list; reading it needs the owner's approval",
+                tool=tool,
+                detail={"path": relative},
+            )
+        return workspace, resolved, relative
+
+    # -- listing -----------------------------------------------------------
+    def file_list(ctx, args: dict) -> dict:
+        workspace, path, relative = target(ctx, args, tool="software.file_list")
+        listed = files.list_dir(path, Path(workspace.root), limit=int(args.get("limit") or 500))
+        return {
+            "workspace_id": workspace.workspace_id,
+            "absolute": str(path),
+            **listed,
+            "path": relative,
+        }
+
+    def verify_list(_ctx, _args, result: dict) -> dict:
+        root = Path(result["absolute"])
+        checks = [{"check": "directory_exists", "ok": root.is_dir()}]
+        for entry in result.get("entries", [])[:5]:
+            checks.append({"check": f"exists:{entry['path']}", "ok": (root / entry["name"]).exists()})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.file_list",
+        description="List one directory inside the task's workspace, with sizes, modes and whether git ignores each entry.",
+        input_schema=FILE_LIST_SCHEMA,
+        risk=Risk.LOW,
+        side_effect=SideEffect.READ,
+        handler=file_list,
+        verifier=verify_list,
+        tags=["software", "read", "untrusted_output"],
+    ))
+
+    # -- reading -----------------------------------------------------------
+    def file_read(ctx, args: dict) -> dict:
+        _workspace, path, relative = target(ctx, args, tool="software.file_read")
+        limit = int(args.get("limit") or files.MAX_READ_BYTES)
+        data = files.read_text(path, limit=limit)
+        result = {"absolute": str(path), "path": relative, **data}
+        if data["truncated"]:
+            artifact = ctx.write_artifact(f"{path.name}.full", path.read_bytes(), "application/octet-stream")
+            result["artifacts"] = [artifact.to_dict()]
+            result["text"] = data["text"] + (
+                f"\n[truncated at {data['read_bytes']} of {data['bytes']} bytes; "
+                f"the whole file is artifact {artifact.artifact_id}]"
+            )
+        return result
+
+    def verify_read(_ctx, _args, result: dict) -> dict:
+        path = Path(result["absolute"])
+        checks = [{"check": "exists", "ok": path.is_file()}]
+        if path.is_file():
+            checks.append({"check": "digest_matches", "ok": files.digest(path) == result["sha256"]})
+            checks.append({"check": "size_matches", "ok": path.stat().st_size == result["bytes"]})
+        for artifact in result.get("artifacts", []):
+            checks.append({"check": "artifact_verifies",
+                           "ok": bool(_ctx.artifact_store.verify(artifact["artifact_id"]).get("ok"))})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.file_read",
+        description="Read a text file inside the task's workspace: encoding, byte-order mark, line endings and SHA-256, refusing anything not valid UTF-8.",
+        input_schema=FILE_READ_SCHEMA,
+        risk=Risk.LOW,
+        side_effect=SideEffect.READ,
+        handler=file_read,
+        verifier=verify_read,
+        tags=["software", "read", "untrusted_output"],
+    ))
+
+    # -- metadata ----------------------------------------------------------
+    def file_meta(ctx, args: dict) -> dict:
+        _workspace, path, relative = target(ctx, args, tool="software.file_meta")
+        return {"absolute": str(path), "path": relative, **files.meta(path)}
+
+    def verify_meta(_ctx, _args, result: dict) -> dict:
+        path = Path(result["absolute"])
+        checks = [{"check": "exists", "ok": path.exists()}]
+        if path.is_file():
+            checks.append({"check": "digest_matches", "ok": files.digest(path) == result.get("sha256")})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.file_meta",
+        description="Report a path's size, modification time, SHA-256 and link flags inside the task's workspace, without returning its content.",
+        input_schema=FILE_META_SCHEMA,
+        risk=Risk.LOW,
+        side_effect=SideEffect.READ,
+        handler=file_meta,
+        verifier=verify_meta,
+        tags=["software", "read", "untrusted_output"],
+    ))
+
+    # -- searching ---------------------------------------------------------
+    def file_search(ctx, args: dict) -> dict:
+        workspace, path, relative = target(ctx, args, tool="software.file_search")
+        root = Path(workspace.root)
+        found = files.search(
+            path,
+            args["query"],
+            mode=args.get("mode") or "content",
+            glob=args.get("glob"),
+            limit=int(args.get("limit") or 100),
+        )
+        found["hits"] = [
+            {**hit, "path": (Path(relative) / hit["path"]).as_posix() if relative != "." else hit["path"]}
+            for hit in found["hits"]
+        ]
+        return {"workspace_id": workspace.workspace_id, "absolute": str(path),
+                "workspace_root": workspace.root, "query": args["query"], **found}
+
+    def verify_search(_ctx, _args, result: dict) -> dict:
+        root = Path(result["workspace_root"])
+        checks = [{"check": "searched_path_exists", "ok": Path(result["absolute"]).exists()}]
+        for hit in result.get("hits", [])[:5]:
+            relative = hit["path"]
+            if result["mode"] == "path":
+                checks.append({"check": f"exists:{relative}", "ok": (root / relative).exists()})
+                continue
+            candidate = root / relative
+            found = False
+            if candidate.is_file():
+                try:
+                    lines = candidate.read_text(encoding="utf-8").splitlines()
+                except (OSError, UnicodeDecodeError):
+                    lines = []
+                index = hit["line"] - 1
+                found = 0 <= index < len(lines) and result["query"] in lines[index]
+            checks.append({"check": f"hit:{relative}:{hit['line']}", "ok": found})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.file_search",
+        description="Search file contents or file names inside the task's workspace, using ripgrep when it is installed.",
+        input_schema=FILE_SEARCH_SCHEMA,
+        risk=Risk.LOW,
+        side_effect=SideEffect.READ,
+        handler=file_search,
+        verifier=verify_search,
+        tags=["software", "read", "untrusted_output"],
+    ))
