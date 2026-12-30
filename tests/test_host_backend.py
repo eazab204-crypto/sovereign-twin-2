@@ -761,3 +761,30 @@ def test_a_typed_text_that_landed_is_accepted():
     _require_the_text_landed("abc", "abcX", "X")
     _require_the_text_landed(None, "whatever", "X")
     _require_the_text_landed("abc", None, "X")
+
+
+def test_the_read_back_reads_the_value_not_the_label():
+    """A UIA edit's window_text is its Name, which is the label beside it.
+
+    Reading that first made a text that landed look like a text that never
+    arrived, which is how a correct action was reported as a refusal.
+    """
+    from sovereign_twin.host.windows_backend import _control_text
+
+    class UiaEdit:
+        def get_value(self):
+            return "typed"
+
+        def window_text(self):
+            return "Note"
+
+    assert _control_text(UiaEdit()) == "typed"
+
+    class NoValue:
+        def get_value(self):
+            raise RuntimeError("no value pattern")
+
+        def window_text(self):
+            return "abc"
+
+    assert _control_text(NoValue()) == "abc"

@@ -204,7 +204,10 @@ def _control_text(target: Any) -> str | None:
     A control that cannot be read is not a failed action: the read-back exists to
     catch a lost keystroke, not to make every control readable.
     """
-    for reader in ("window_text", "get_value"):
+    # get_value first: on a UIA edit, window_text() is the control's Name, which
+    # is the label beside it, so reading that first made a text that landed look
+    # like a text that never arrived.
+    for reader in ("get_value", "window_text"):
         try:
             value = getattr(target, reader)()
         except Exception:
@@ -753,6 +756,13 @@ class PywinautoBackend:
                 return {"action": action, "performed": True}
             if action == "type_text":
                 text = str(kwargs.get("text", ""))
+                # The keys go to whatever holds the foreground, so the window is
+                # brought forward first. Without this a window that never had the
+                # foreground received nothing while the action reported success.
+                try:
+                    wrapper.set_focus()
+                except Exception:
+                    pass
                 before = _control_text(target)
                 target.type_keys(text, with_spaces=True)
                 _require_the_text_landed(before, _control_text(target), text)
@@ -766,6 +776,10 @@ class PywinautoBackend:
                 sequence = _key_sequence(kwargs.get("keys"))
                 if not sequence:
                     raise HostUnavailable("keypress needs at least one key", action=action)
+                try:
+                    wrapper.set_focus()
+                except Exception:
+                    pass
                 target.type_keys(sequence, with_spaces=True)
                 # A keystroke goes to whatever holds the foreground. If this
                 # window lost it between the focus and the send, the application
@@ -908,19 +922,36 @@ class PywinautoBackend:
         # loop runs and is never narrowed: a parent that exits after starting its
         # window's owner must not take the match away with it.
         known = {int(pid)}
+        exited_at: float | None = None
         while time.monotonic() < deadline:
             known |= _descendants_of(pid, started_at)
+            if job is not None:
+                # The job knows its members after the launched process is gone,
+                # which the parent-chain walk cannot: a launcher that starts the
+                # app and exits leaves the window's owner in the job.
+                try:
+                    known |= {int(member) for member in job.pids()}
+                except Exception:
+                    pass
             for window in self.list_windows():
                 if window.process_id in known:
                     if job is not None:
+                        # Reachable by both pids: the caller looks the job up by
+                        # the window's pid, which is not the launched pid when a
+                        # launcher spawned the app.
                         self._launch_jobs[int(pid)] = job
+                        self._launch_jobs[int(window.process_id)] = job
                     return window
             exit_code = job.poll() if job is not None else process.poll()
             if exit_code is not None:
                 # A launcher is allowed to start the app and exit: the window's
                 # owner may still be alive in the same launch. Only when nothing
-                # the launch started is still running is the exit the answer.
-                if not any(_alive(member) for member in known):
+                # the launch started is still running, and a moment has passed in
+                # which a just-spawned child could appear, is the exit the answer.
+                if exited_at is None:
+                    exited_at = time.monotonic()
+                still_running = any(_alive(member) for member in known if member != int(pid))
+                if not still_running and time.monotonic() - exited_at > 0.25:
                     if job is not None:
                         job.close()
                     raise HostUnavailable(
