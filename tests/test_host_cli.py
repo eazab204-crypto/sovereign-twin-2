@@ -43,6 +43,7 @@ PHASE2_TOOLS = (
     "software.file_read_sensitive",
     "software.file_search",
     "software.file_write",
+    "software.git_apply",
     "software.git_branch",
     "software.git_branch_create",
     "software.git_commit",

@@ -835,3 +835,65 @@ def register_software_test_tool(registry: ToolRegistry, *, workspaces, tasks) ->
         verifier=verify_test,
         tags=["software", "test", "untrusted_output"],
     ))
+
+
+GIT_APPLY_SCHEMA = {
+    "type": "object",
+    "properties": {"patch": {"type": "string", "minLength": 1, "maxLength": 200000}},
+    "required": ["patch"],
+    "additionalProperties": False,
+}
+
+
+def register_software_git_apply_tool(registry: ToolRegistry, *, workspaces, tasks, ledger) -> None:
+    """Register software.git_apply: a patch applied to the index, inside the change set."""
+
+    def git_apply(ctx, args: dict) -> dict:
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied("this task is not bound to a workspace; bind one first",
+                               tool="software.git_apply")
+        workspace = workspaces.get(workspace_id)
+        if workspace.kind != "git":
+            raise git_read.GitError(f"{workspace.root} is not a git repository")
+        root = Path(workspace.root)
+        paths = git_read.patch_paths(args["patch"])
+        if not paths:
+            raise git_read.GitError("the patch names no file")
+        own = set(changes.for_task(ledger, ctx.task_id))
+        dirty = set(git_read.status(root)["unstaged"] and
+                    [entry["path"] for entry in git_read.status(root)["unstaged"]] or [])
+        for path in paths:
+            resolved = workspaces.resolve(workspace_id, path)
+            relative = resolved.relative_to(root).as_posix()
+            if relative.split("/")[0] == ".git":
+                raise PolicyDenied(f"{relative} is inside .git; a patch does not edit git's own files",
+                                   tool="software.git_apply")
+            if files.is_sensitive(relative):
+                raise PolicyDenied(f"{relative} is on the sensitive list", tool="software.git_apply")
+            if relative in dirty and relative not in own:
+                raise PolicyDenied(
+                    f"{relative} has changes this task did not make; a patch would overwrite the owner's work",
+                    tool="software.git_apply",
+                )
+        applied = git_read.apply_to_index(root, args["patch"])
+        for path in applied["paths"]:
+            changes.record(ledger, task_id=ctx.task_id, path=path, operation="git_apply")
+        return {"root": str(root), **applied}
+
+    def verify_apply(_ctx, _args, result: dict) -> dict:
+        root = Path(result["root"])
+        staged = git_read._git(root, "diff", "--cached", "--name-only").split()
+        checks = [{"check": f"staged:{path}", "ok": path in staged} for path in result["paths"]]
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.git_apply",
+        description="Apply a unified diff to the working tree and the index of the task's repository, refusing a conflict, a path outside the workspace, or a file the owner has already changed.",
+        input_schema=GIT_APPLY_SCHEMA,
+        risk=Risk.MEDIUM,
+        side_effect=SideEffect.WRITE,
+        handler=git_apply,
+        verifier=verify_apply,
+        tags=["software", "git", "write"],
+    ))

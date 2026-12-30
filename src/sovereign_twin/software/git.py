@@ -20,11 +20,12 @@ class GitError(SovereignError):
     """git refused, or this directory is not a repository."""
 
 
-def _git(root: Path, *args: str, timeout: float = GIT_TIMEOUT_S) -> str:
+def _git(root: Path, *args: str, timeout: float = GIT_TIMEOUT_S, stdin: str | None = None) -> str:
     try:
         done = subprocess.run(
             ["git", "-C", str(root), "--no-pager", *args],
             capture_output=True, text=True, timeout=timeout,
+            input=stdin if stdin is not None else None,
         )
     except FileNotFoundError as exc:
         raise GitError("git is not installed or not on PATH") from exc
@@ -176,3 +177,33 @@ def commit(root: Path, message: str) -> dict:
     _git(root, "commit", "-m", message)
     return {"sha": _git(root, "rev-parse", "HEAD").strip(), "files": staged,
             "subject": _git(root, "log", "-1", "--pretty=%s").strip()}
+
+
+def patch_paths(patch: str) -> list[str]:
+    """Every path a unified diff names, from its +++ headers."""
+    paths: list[str] = []
+    for line in patch.splitlines():
+        if line.startswith("+++ "):
+            target = line[4:].strip().split("\t")[0]
+            if target in ("/dev/null", ""):
+                continue
+            if target.startswith("b/"):
+                target = target[2:]
+            paths.append(target)
+    return sorted(set(paths))
+
+
+def apply_to_index(root: Path, patch: str) -> dict:
+    """Apply a unified diff to the working tree and the index, strictly."""
+    require_repository(root)
+    if not patch.strip():
+        raise GitError("an empty patch changes nothing")
+    paths = patch_paths(patch)
+    if not paths:
+        raise GitError("the patch names no file")
+    # --check first: a conflicting patch must be refused before anything is
+    # written, not half applied.
+    _git(root, "apply", "--index", "--check", "--whitespace=nowarn", "-", stdin=patch)
+    _git(root, "apply", "--index", "--whitespace=nowarn", "-", stdin=patch)
+    staged = _git(root, "diff", "--cached", "--name-only").split()
+    return {"paths": paths, "staged": staged}
