@@ -53,6 +53,17 @@ Windows-only cases.
 | WP-11 engine bridge | `a2679c8` | `pytest tests/test_software_engine.py -q` | 7 passed |
 | WP-13 acceptance harness | `c99fb30` | `pytest tests/test_phase2_acceptance.py -q` | 4 passed |
 
+## The suite after the termination repair, at `abab740`
+
+| Command | Result |
+|---|---|
+| `python -m pytest tests -q` | 8 failed, 794 passed, 49 skipped, 10 errors |
+
+The failure set is the clean-baseline one, unchanged. Windows at `97b87a4`, on
+the owner's machine, gave 1 failed, 816 passed, 40 skipped, 336s: the Job Object
+was created and the child assigned, and only the deadline path still reported
+`taskkill /T`. `abab740` is that repair and has not been run on Windows.
+
 ## The suite after the Windows repairs, at `bba80c1`
 
 | Command | Result |
