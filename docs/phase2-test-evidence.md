@@ -3,6 +3,14 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
+## What makes a run evidence
+
+A run is evidence for the tree it imported, not for the tree it collected from.
+`tests/test_install_matches_checkout.py` asserts that the imported package is
+the checkout the tests came from, because the second Windows run after the
+repairs reported four failures that were the pre-repair code: the tests were new
+and the installed package was not.
+
 ## The environment
 
 | Field | Value |
