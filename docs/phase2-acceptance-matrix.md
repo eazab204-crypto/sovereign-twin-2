@@ -55,7 +55,7 @@ nowhere else; the mapping is one to one and in the same order as the review.
 | S17 | a receipt verifies, and one that does not is a failed verification | `tests/test_software_verify.py::test_a_receipt_that_does_not_verify_fails`, `tests/test_ledger.py::test_payload_tampering_is_detected` | PASS | E1 + E3 |
 | S18 | the nine checks run after the work and the agent cannot call the verifier | `tests/test_software_verify.py::test_everything_good_is_a_pass`, `tests/test_software_verify.py::test_verification_is_not_a_registered_tool` | PASS | E1 + E3 |
 | S19 | workspace trust is refused when absent, granted per commit, and lapses when the head moves | `tests/test_software_commands.py::test_an_untrusted_workspace_is_refused_before_a_process_exists`, `tests/test_software_workspace.py::test_a_grant_for_the_current_head_allows_code`, `tests/test_software_workspace.py::test_a_grant_lapses_when_the_head_moves` | PASS | E1 + E3 |
-| S20 | there is one containment owner: the job is created, the child assigned, and the deadline ends the tree through it | `tests/test_software_commands.py::test_the_job_object_is_the_containment_owner_on_windows`, `tests/test_software_commands.py::test_a_timeout_is_stopped_by_the_job_object_on_windows`, `tests/test_software_commands.py::test_the_job_wrapper_creates_then_assigns_with_the_pid_it_was_given` | PASS | E1 + E3 |
+| S20 | there is one containment owner: the job is created, the child assigned, and the deadline ends the tree through it; when no job can be created, taskkill sweeps the tree instead and says so | `tests/test_software_commands.py::test_the_job_object_is_the_containment_owner_on_windows`, `tests/test_software_commands.py::test_a_timeout_is_stopped_by_the_job_object_on_windows`, `tests/test_software_commands.py::test_the_job_wrapper_creates_then_assigns_with_the_pid_it_was_given`, `tests/test_software_commands.py::test_the_taskkill_fallback_sweeps_a_real_tree_on_windows` | PASS for the job; the forced fallback is NOT RUN on Windows yet | E1 + E3 for the job; the fallback test is E3 pending |
 
 ## 2. The fifteen security criteria
 
@@ -123,5 +123,7 @@ python -m pytest tests -q --basetemp="$env:TEMP\st-phase2c-tmp"
 - It does not claim E2 for anything: no CI runner was ever assigned.
 - It does not claim the three Windows areas listed in
   `phase2-known-limitations.md`: native UI that needs the owner at the keyboard,
-  the elevated worker path, and the `taskkill /T` fallback a working Job Object
-  never exercises.
+  the integrity boundary against an elevated target, and the `taskkill /T`
+  fallback. The fallback now has a test that forces it (`N21`'s neighbour, row
+  S20); that test skips on Linux and has not been run on Windows yet, so the row
+  says NOT RUN rather than PASS.

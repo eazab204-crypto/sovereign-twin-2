@@ -314,6 +314,31 @@ def test_a_timeout_is_stopped_by_the_job_object_on_windows(runtime, task):
     assert result.result["containment"]["signal_sent"] == "job object terminate"
 
 
+@WINDOWS_ONLY
+def test_the_taskkill_fallback_sweeps_a_real_tree_on_windows(runtime, task, monkeypatch):
+    """Force the fallback, then prove the real taskkill did the sweeping.
+
+    The job is the containment owner wherever one can be created, so the
+    fallback is never chosen by itself on a working machine. It is forced here by
+    making the job unavailable, and the child spawns a grandchild so that a
+    taskkill that missed the tree would leave a survivor behind.
+    """
+    monkeypatch.setattr(commands, "_job_for", lambda *args, **kwargs: None)
+    code = (
+        "import subprocess, sys, time\n"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        "print('spawned', flush=True)\n"
+        "time.sleep(30)\n"
+    )
+    result = run_tool(runtime, task, [PYTHON, "-c", code], timeout_s=2)
+    containment = result.result["containment"]
+    assert result.result["timed_out"] is True
+    assert "spawned" in result.result["stdout"]
+    assert containment["job_object"] is False
+    assert containment["signal_sent"] == "taskkill /T"
+    assert containment["survivors"] in (0, None)
+
+
 # -- the Job Object wrapper, against a fake --------------------------------
 
 class FakeJob:

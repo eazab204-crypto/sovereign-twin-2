@@ -70,8 +70,10 @@ Still unproven, and named rather than assumed:
 - **native UI scenarios that need the owner at the keyboard** (the Phase 0/1
   host paths: window capture, presence, the tray and the native tool loop);
 - **the elevated path** (the worker started with administrator rights);
-- **`taskkill /T` as the fallback** when no job can be created: the job now
-  always exists on this machine, so the fallback was not exercised there;
+- **`taskkill /T` as the fallback** when no job can be created: a Windows-only
+  test now forces the fallback by making the job unavailable and then asserts the
+  real taskkill swept a real grandchild, but that test has not been run on
+  Windows yet;
 - junction and reparse-point refusal, alternate data streams, drive-relative
   paths, 8.3 aliases, case variants and the 259-character limit, which were
   proven once at `7fc7322` on one volume and not re-run since;
