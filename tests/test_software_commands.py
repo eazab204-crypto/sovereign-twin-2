@@ -19,7 +19,7 @@ import pytest
 
 from sovereign_twin.errors import ApprovalRequired, PolicyDenied
 from sovereign_twin.policy.registry import Risk, SideEffect
-from sovereign_twin.host.worker_process import handle_value
+from sovereign_twin.host.windows_jobs import PywinautoJobController
 from sovereign_twin.software import commands, policy
 from sovereign_twin.software.commands import CommandRefused
 
@@ -334,49 +334,108 @@ def test_the_job_wrapper_refuses_a_job_it_could_not_verify():
     assert job.closed is True
 
 
-def test_the_job_wrapper_hands_the_controller_the_process_handle():
-    """Assignment needs the handle CreateProcess returned, and it needs it first.
+def test_the_job_wrapper_creates_then_assigns_with_the_pid_it_was_given():
+    job = FakeJob()
+    got = commands._job_for(4321, platform="nt", controller_factory=lambda: job)
+    assert got is job
+    assert job.calls == ["create", "assign"]
+    assert job.assigned == [4321]
 
-    The controller refuses a pid-only assignment, so a job built without the
-    handle is no job at all: the run fell back to taskkill /T on Windows for
-    exactly this reason.
+
+def test_the_job_wrapper_does_not_hand_the_controller_popens_own_handle():
+    """A borrowed handle would be closed by the controller while Popen uses it.
+
+    The controller opens a handle of its own from the pid, which is why the
+    wrapper passes a pid and nothing else.
     """
     job = FakeJob()
-    got = commands._job_for(4321, handle=9876, platform="nt", controller_factory=lambda: job)
-    assert got is job
-    assert job.handles == [9876]
-    assert job.calls == ["create", "attach", "assign"]
-
-
-def test_the_job_wrapper_works_when_no_handle_is_offered():
-    job = FakeJob()
-    assert commands._job_for(4321, platform="nt", controller_factory=lambda: job) is job
+    commands._job_for(4321, platform="nt", controller_factory=lambda: job)
     assert job.handles == []
-    assert job.assigned == [4321]
 
 
 def test_a_job_whose_assignment_failed_is_closed_rather_than_left_open():
     class Refusing(FakeJob):
         def assign(self, pid: int) -> None:
-            raise RuntimeError("assignment needs the process handle from CreateProcess, not a pid")
+            raise RuntimeError("assignment needs a process handle, not a pid")
 
     job = Refusing()
     assert commands._job_for(4321, platform="nt", controller_factory=lambda: job) is None
     assert job.closed is True
 
 
-@WINDOWS_ONLY
-def test_a_windows_child_exposes_the_handle_the_job_object_needs():
-    process = subprocess.Popen([PYTHON, "--version"],
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        handle = getattr(process, "_handle", None)
-        assert handle is not None
-        assert handle_value(handle) > 0
-    finally:
-        process.wait(timeout=30)
-        process.stdout.close()
-        process.stderr.close()
+def test_the_controller_opens_its_own_handle_when_only_a_pid_is_known():
+    """The Windows defect, against a fake: assign must not depend on a handed-in handle.
+
+    On the owner's machine the controller refused every pid-only assignment, the
+    refusal was swallowed, and every command fell back to taskkill /T while the
+    result still reported containment.
+    """
+    assigned: list[tuple[object, int]] = []
+    opened: list[int] = []
+
+    class FakeWin32Job:
+        JobObjectExtendedLimitInformation = 9
+
+        @staticmethod
+        def AssignProcessToJobObject(job, handle):
+            assigned.append((job, handle))
+
+        @staticmethod
+        def IsProcessInJob(handle, job):
+            return True
+
+        @staticmethod
+        def CreateJobObject(attributes, name):
+            return "job"
+
+        @staticmethod
+        def QueryInformationJobObject(job, kind, info=None):
+            return {"BasicLimitInformation": {"LimitFlags": 0}, "ActiveProcesses": 1}
+
+        @staticmethod
+        def SetInformationJobObject(job, kind, info):
+            return None
+
+    class Controller(PywinautoJobController):
+        def _require(self):
+            return FakeWin32Job
+
+        def open_process_handle(self, pid):
+            opened.append(pid)
+            return 4242
+
+    controller = Controller()
+    controller.create()
+    controller.assign(1234)
+    assert opened == [1234]
+    assert assigned == [("job", 4242)]
+    assert controller.verify_assignment(1234) is True
+
+
+def test_a_handle_handed_in_is_the_one_used():
+    """The suspended-spawn path still supplies its own handle, and it is not replaced."""
+    assigned: list[tuple[object, int]] = []
+    opened: list[int] = []
+
+    class FakeWin32Job:
+        @staticmethod
+        def AssignProcessToJobObject(job, handle):
+            assigned.append((job, handle))
+
+    class Controller(PywinautoJobController):
+        def _require(self):
+            return FakeWin32Job
+
+        def open_process_handle(self, pid):
+            opened.append(pid)
+            return 9999
+
+    controller = Controller()
+    controller._job = "job"
+    controller.attach_process_handle(77)
+    controller.assign(1234)
+    assert opened == []
+    assert assigned == [("job", 77)]
 
 
 def test_the_job_wrapper_is_absent_off_windows():

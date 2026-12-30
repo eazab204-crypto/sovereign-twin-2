@@ -125,17 +125,38 @@ class PywinautoJobController:
         return win32job.CreateJobObject(None, "")
 
     def attach_process_handle(self, process_handle: Any) -> None:
-        """Give the controller the process handle the worker was created with."""
+        """Give the controller the process handle the worker was created with.
+
+        The suspended-spawn path hands over the handle ``CreateProcess``
+        returned, because it already has one and the child cannot run before it
+        is assigned. A caller that only has a pid does not need this: ``assign``
+        opens a handle of its own.
+        """
         self._process_handle = process_handle
+
+    def open_process_handle(self, pid: int) -> Any:
+        """Open a handle on this pid, with the rights the assignment needs.
+
+        ``AssignProcessToJobObject`` takes a handle and never a pid. The handle
+        is opened by the controller so that the controller owns it: a handle
+        borrowed from ``subprocess.Popen`` must not be closed here, because
+        Popen still uses it.
+        """
+        import win32api
+        import win32con
+
+        return win32api.OpenProcess(
+            win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE
+            | win32con.PROCESS_QUERY_INFORMATION,
+            False, int(pid),
+        )
 
     def assign(self, pid: int) -> None:
         win32job = self._require()
         if self._job is None:
             raise HostUnavailable("the job object does not exist")
         if self._process_handle is None:
-            raise HostUnavailable(
-                "assignment needs the process handle from CreateProcess, not a pid"
-            )
+            self._process_handle = self.open_process_handle(pid)
         win32job.AssignProcessToJobObject(self._job, handle_value(self._process_handle))
 
     def verify_assignment(self, pid: int) -> bool:

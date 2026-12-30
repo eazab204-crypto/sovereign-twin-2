@@ -68,7 +68,7 @@ def _survivors(pid: int) -> int | None:
     return count
 
 
-def _job_for(pid: int, *, handle=None, platform: str | None = None, controller_factory=None):
+def _job_for(pid: int, *, platform: str | None = None, controller_factory=None):
     """The runtime's own Job Object, when this machine can give us one.
 
     The Job Object is the single containment owner on Windows: the child is
@@ -89,10 +89,9 @@ def _job_for(pid: int, *, handle=None, platform: str | None = None, controller_f
     try:
         controller = controller_factory()
         controller.create()
-        if handle is not None:
-            # AssignProcessToJobObject needs the handle CreateProcess returned,
-            # not a pid: the controller refuses a pid-only assignment.
-            controller.attach_process_handle(handle)
+        # The controller opens the handle the assignment needs. The handle
+        # Popen holds is not passed in: Popen keeps using it, and a controller
+        # that closed it would leave Popen with a dead handle.
         controller.assign(pid)
         if not controller.verify_assignment(pid):
             controller.close()
@@ -169,7 +168,7 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
         stderr=subprocess.PIPE,
         **creation,
     )
-    job = _job_for(process.pid, handle=getattr(process, "_handle", None))
+    job = _job_for(process.pid)
     timed_out = False
     cancelled = False
     containment: dict = {"pid": process.pid, "signal_sent": None, "escalated": False,

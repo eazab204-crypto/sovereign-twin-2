@@ -11,14 +11,18 @@ The full suite was run on the owner's machine (Windows 10 Pro 22H2, Python
 the 14 is now diagnosed, and each was one of three things:
 
 1. **A real defect: the Job Object was never created.** `_job_for` created the
-   controller and then called `assign(pid)`, but the controller refuses a
-   pid-only assignment because `AssignProcessToJobObject` needs the handle
-   `CreateProcess` returned. The refusal was swallowed by the wrapper's
-   `except Exception`, so `command_run` fell back to `taskkill /T` on every
-   Windows run while reporting containment it did not have. The handle is now
-   attached before the assignment, a controller whose assignment fails is
-   closed rather than left open, and `pywin32` is a base dependency instead of
-   an optional extra.
+   controller and then called `assign(pid)`, but the controller refused a
+   pid-only assignment because `AssignProcessToJobObject` takes a handle and
+   never a pid. The refusal was swallowed by the wrapper's `except Exception`,
+   so `command_run` fell back to `taskkill /T` on every Windows run while
+   reporting containment it did not have. The controller now opens its own
+   handle from the pid (`open_process_handle`, with the set-quota and terminate
+   rights the assignment needs) and the suspended-spawn path keeps handing over
+   the handle `CreateProcess` returned. Popen's own handle is deliberately not
+   passed in: the controller closes what it holds, and closing Popen's handle
+   underneath Popen would leave it with a dead handle. A controller whose
+   assignment fails is now closed rather than left open, and `pywin32` is a base
+   dependency instead of an optional extra.
 
 2. **A real defect: text handed to git was translated on the way in.** Python's
    text mode rewrites `\n` as `\r\n` when it writes to a pipe on Windows. The
