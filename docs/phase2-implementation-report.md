@@ -60,8 +60,8 @@ what Linux could not. Those commits, in order:
 | `c4b981e` | click, invoke and focus refuse what could not have worked |
 | `69fc297` | the foreground check answers only where it can |
 
-`69fc297` is the head this document describes: 42 commits on `phase2`, nothing
-merged to `main`.
+`69fc297` is the last commit that changes code: 42 commits on `phase2` before the
+documents, nothing merged to `main`. The commits after it add documentation only.
 
 ## The shape of it
 

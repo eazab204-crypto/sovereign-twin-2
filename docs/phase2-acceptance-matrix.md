@@ -16,7 +16,8 @@ here does not exist, if an id appears twice, or if an id from a set is missing.
 These runs are the evidence:
 
 - **E1**: `python -m pytest tests -q` on Linux at the commit that carries this
-  file. At the final head `69fc297`: 8 failed, 830 passed, 53 skipped, 10 errors,
+  file. At the last code commit, `69fc297`: 8 failed, 830 passed, 53 skipped, 10
+errors,
   and the 18 failures and errors are the clean-baseline Playwright set.
 - **E2**: the Windows CI run at `69fc297` (run `52860636202`): **858 passed, 43
   skipped, 0 failed** on windows-2022 and on windows-2025, work-package step 260

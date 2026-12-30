@@ -71,7 +71,7 @@ Closed after that run, with the evidence named:
   job unavailable and asserts the real taskkill swept a real grandchild. It ran
   in the full suite on both CI pools (windows-2022 and windows-2025) at
   `9541263`, `2071b6f` and `69fc297`: 841 passed, 42 skipped, 0 failed on the
-  first two and 858 passed, 43 skipped, 0 failed at the final head. E2.
+  first two and 858 passed, 43 skipped, 0 failed at the last code commit. E2.
 - **the integrity boundary against an elevated target**: the native test that
   needs an elevated window passed on the owner's machine at `2071b6f`
   (`1 passed, 37 deselected, 1.71s`), run from a medium-integrity PowerShell with

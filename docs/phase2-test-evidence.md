@@ -3,7 +3,7 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
-## Windows CI, at the final head `69fc297`: the E2 evidence
+## Windows CI, at the last code commit `69fc297`: the E2 evidence
 
 The workflow's runners were assigned for the first time on 30 December. Three
 runs completed green on both pools:
@@ -14,7 +14,8 @@ runs completed green on both pools:
 | 52847425889 | `2071b6f` | 841 passed, 42 skipped, 0 failed | 841 passed, 42 skipped, 0 failed |
 | 52860636202 | `69fc297` | 858 passed, 43 skipped, 0 failed | 858 passed, 43 skipped, 0 failed |
 
-`69fc297` is the head this document describes. Its work-package step
+`69fc297` is the last commit that changes code; the commits that carry these
+documents add nothing but documentation. Its work-package step
 (`pytest tests -q -k software`) reported **260 passed, 1 skipped, 640 deselected**
 on both pools; its full-suite step reported 858 passed, 43 skipped, 0 failed on
 each. The one skip is the POSIX file-mode case, which cannot hold on NTFS.
@@ -58,7 +59,7 @@ binary. They are not caused by Phase 2 and they are not fixed by it.
 The 221 extra passes are the Phase 2 tests. The 13 extra skips are the
 Windows-only cases.
 
-## The suite at the final head, `69fc297`
+## The suite at the last code commit, `69fc297`
 
 | Command | Result |
 |---|---|
