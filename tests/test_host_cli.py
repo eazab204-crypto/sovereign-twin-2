@@ -33,6 +33,7 @@ PHASE0_TOOLS = (
 #: tool disappearing, rather than merely tolerating whatever is registered.
 PHASE2_TOOLS = (
     "software.command_run",
+    "software.command_shell",
     "software.file_delete",
     "software.file_edit",
     "software.file_list",

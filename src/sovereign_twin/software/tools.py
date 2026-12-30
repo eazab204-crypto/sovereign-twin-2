@@ -475,6 +475,7 @@ def register_software_command_tools(registry: ToolRegistry, *, workspaces, tasks
             cwd=cwd,
             timeout_s=float(args.get("timeout_s") or commands.DEFAULT_TIMEOUT_S),
             max_output_bytes=int(args.get("max_output_bytes") or commands.MAX_OUTPUT_BYTES),
+            cancel_token=ctx.extras.get("cancel_event"),
         )
         stdout_artifact = ctx.write_artifact("command-stdout.txt", result["stdout"].encode("utf-8"), "text/plain")
         stderr_artifact = ctx.write_artifact("command-stderr.txt", result["stderr"].encode("utf-8"), "text/plain")
@@ -509,4 +510,56 @@ def register_software_command_tools(registry: ToolRegistry, *, workspaces, tasks
         handler=command_run,
         verifier=verify_command,
         tags=["software", "command", "untrusted_output"],
+    ))
+
+
+COMMAND_SHELL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "command": {"type": "string", "minLength": 1, "maxLength": 2000},
+        "cwd": {"type": "string", "minLength": 1},
+        "timeout_s": {"type": "number", "minimum": 1, "maximum": 600},
+    },
+    "required": ["command"],
+    "additionalProperties": False,
+}
+
+
+def register_software_shell_tool(registry: ToolRegistry, *, workspaces, tasks, enabled: bool = False) -> None:
+    """Register software.command_shell, off unless the owner's settings turn it on.
+
+    A shell is the widest tool there is: one string, any program, any argument.
+    It stays refused by default, and even when it is enabled it is critical and
+    approval-gated, so the owner sees the exact command before it runs.
+    """
+
+    def command_shell(ctx, args: dict) -> dict:
+        if not enabled:
+            raise PolicyDenied(
+                "software.command_shell is off; a shell is enabled only by the owner's configuration",
+                tool="software.command_shell",
+            )
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied("this task is not bound to a workspace", tool="software.command_shell")
+        workspaces.require_code_execution(workspace_id, tool_name="software.command_shell")
+        cwd = workspaces.resolve(workspace_id, args.get("cwd") or ".")
+        shell = os.environ.get("COMSPEC") or "/bin/sh" if os.name == "nt" else "/bin/sh"
+        result = commands.run(
+            [shell, "-c" if os.name != "nt" else "/c", args["command"]],
+            cwd=cwd,
+            timeout_s=float(args.get("timeout_s") or commands.DEFAULT_TIMEOUT_S),
+            cancel_token=ctx.extras.get("cancel_event"),
+        )
+        return {"workspace_id": workspace_id, "shell_enabled": enabled, **result}
+
+    registry.register(ToolSpec(
+        name="software.command_shell",
+        description="Run one shell command string inside the task's workspace. Off by default, critical, and approval-gated when it is on.",
+        input_schema=COMMAND_SHELL_SCHEMA,
+        risk=Risk.CRITICAL,
+        side_effect=SideEffect.IRREVERSIBLE,
+        requires_approval=True,
+        handler=command_shell,
+        tags=["software", "command", "shell", "untrusted_output"],
     ))

@@ -9,6 +9,7 @@ handler directly.
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -69,6 +70,18 @@ class ToolExecutor:
         self.ledger = ledger
         self.tasks = tasks
         self.artifacts = artifacts
+        #: Operations that can still be stopped, by operation id. A tool that
+        #: knows how to stop reads the event from its context.
+        self._active: dict[str, threading.Event] = {}
+
+    def cancel(self, operation_id: str) -> bool:
+        """Ask a running tool to stop. False when nothing with that id is running."""
+        event = self._active.get(operation_id)
+        if event is None:
+            return False
+        event.set()
+        self.ledger.append("tool.cancelled", payload={"operation_id": operation_id})
+        return True
 
     def execute(
         self,
@@ -140,9 +153,12 @@ class ToolExecutor:
             raise SovereignError(f"tool {tool_name} has no handler; registration is incomplete")
 
         attempt_id = self.operations.begin_attempt(operation.operation_id)
+        cancel_event = threading.Event()
+        self._active[operation.operation_id] = cancel_event
         context = ExecutionContext(
             task=task, artifact_store=self.artifacts, approval_id=approval_id,
             operation_id=operation.operation_id, attempt_id=attempt_id,
+            extras={"cancel_event": cancel_event},
         )
         self.ledger.append(
             "tool.called",
@@ -158,6 +174,7 @@ class ToolExecutor:
             if not isinstance(result, dict):
                 raise SovereignError(f"tool {tool_name} returned {type(result).__name__}, expected dict")
         except BaseException as exc:  # noqa: BLE001 - recorded then re-raised
+            self._active.pop(operation.operation_id, None)
             self.operations.fail(operation.operation_id, attempt_id=attempt_id,
                                  error=f"{type(exc).__name__}: {exc}")
             self.ledger.append(
@@ -168,6 +185,7 @@ class ToolExecutor:
             )
             raise
         duration_ms = (time.monotonic() - started) * 1000
+        self._active.pop(operation.operation_id, None)
 
         operation = self.operations.commit(operation.operation_id, attempt_id=attempt_id, result=result)
         if approval_id:

@@ -24,6 +24,8 @@ from sovereign_twin.software.commands import CommandRefused
 
 PYTHON = sys.executable
 
+WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="Windows path rules")
+
 
 def git(root: Path, *args: str) -> str:
     done = subprocess.run(
@@ -64,8 +66,19 @@ def task(runtime, project, trusted):
 
 
 def run_tool(runtime, task, argv, **extra):
-    return runtime.executor.execute(runtime.tasks.get(task.task_id), "software.command_run",
-                                    {"argv": argv, **extra})
+    """Run the tool, approving once when the argument classifier escalates.
+
+    These tests are about the engine: capture, deadline, containment, the
+    environment. The gate itself is tested in test_software_command_policy.py,
+    so an escalation here is approved rather than treated as a failure.
+    """
+    arguments = {"argv": argv, **extra}
+    try:
+        return runtime.executor.execute(runtime.tasks.get(task.task_id), "software.command_run", arguments)
+    except ApprovalRequired as needed:
+        runtime.approvals.decide(needed.approval_id, approved=True, decided_by="owner")
+        return runtime.executor.execute(runtime.tasks.get(task.task_id), "software.command_run",
+                                        arguments, approval_id=needed.approval_id)
 
 
 # -- registration ----------------------------------------------------------
@@ -157,7 +170,8 @@ def test_a_program_not_on_the_allowlist_is_refused(runtime, task):
 
 
 def test_a_denied_program_is_refused_by_name(runtime, task):
-    with pytest.raises(PolicyDenied, match="denied list"):
+    # Refused by the argument policy before the tool's handler is reached.
+    with pytest.raises(PolicyDenied, match="denied"):
         run_tool(runtime, task, ["curl", "https://example.com"])
 
 
@@ -215,4 +229,52 @@ def test_the_controlled_environment_drops_unknown_keys():
 def test_a_tainted_task_needs_an_approval_before_running_a_command(runtime, task, repo):
     runtime.executor.execute(runtime.tasks.get(task.task_id), "software.file_read", {"path": "README.md"})
     with pytest.raises(ApprovalRequired):
-        run_tool(runtime, runtime.tasks.get(task.task_id), [PYTHON, "--version"])
+        runtime.executor.execute(runtime.tasks.get(task.task_id), "software.command_run",
+                                 {"argv": [PYTHON, "--version"]})
+
+
+# -- cancellation ----------------------------------------------------------
+
+def test_a_cancel_stops_a_running_command(tmp_path):
+    import threading
+
+    event = threading.Event()
+    threading.Timer(0.6, event.set).start()
+    result = commands.run([PYTHON, "-c", "import time; time.sleep(30)"], cwd=tmp_path,
+                          timeout_s=20, cancel_token=event)
+    assert result["cancelled"] is True
+    assert result["timed_out"] is False
+    assert result["duration_ms"] < 10000
+    assert result["containment"]["signal_sent"] in {"SIGTERM to group", "taskkill /T", "job object terminate"}
+
+
+def test_the_executor_can_cancel_a_registered_operation(runtime):
+    import threading
+
+    event = threading.Event()
+    runtime.executor._active["op-test"] = event
+    try:
+        assert runtime.executor.cancel("op-test") is True
+        assert event.is_set() is True
+        assert [e.type for e in runtime.ledger.events(types=["tool.cancelled"])]
+    finally:
+        runtime.executor._active.pop("op-test", None)
+
+
+def test_cancelling_something_that_is_not_running_is_false(runtime):
+    assert runtime.executor.cancel("op-does-not-exist") is False
+
+
+# -- containment owner -----------------------------------------------------
+
+@WINDOWS_ONLY
+def test_the_job_object_is_the_containment_owner_on_windows(runtime, task):
+    result = run_tool(runtime, task, [PYTHON, "--version"])
+    assert result.result["containment"]["job_object"] is True
+
+
+@WINDOWS_ONLY
+def test_a_timeout_is_stopped_by_the_job_object_on_windows(runtime, task):
+    result = run_tool(runtime, task, [PYTHON, "-c", "import time; time.sleep(30)"], timeout_s=1)
+    assert result.result["timed_out"] is True
+    assert result.result["containment"]["signal_sent"] == "job object terminate"

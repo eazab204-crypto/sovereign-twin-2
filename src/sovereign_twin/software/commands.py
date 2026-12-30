@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -67,14 +68,48 @@ def _survivors(pid: int) -> int | None:
     return count
 
 
-def _terminate(process: subprocess.Popen) -> dict:
+def _job_for(pid: int):
+    """The runtime's own Job Object, when this machine can give us one.
+
+    The Job Object is the single containment owner on Windows: the child is
+    assigned to it and every process the child creates is inside it by
+    inheritance, so terminating the job ends the tree. taskkill remains only as
+    the fallback for a machine where the job cannot be created, and the result
+    says which one was used rather than leaving it to be guessed.
+    """
+    if os.name != "nt":
+        return None
+    try:
+        from ..host.windows_jobs import PywinautoJobController
+    except Exception:
+        return None
+    try:
+        controller = PywinautoJobController()
+        controller.create()
+        controller.assign(pid)
+        if not controller.verify_assignment(pid):
+            controller.close()
+            return None
+        return controller
+    except Exception:
+        return None
+
+
+def _terminate(process: subprocess.Popen, job=None) -> dict:
     """Stop the whole tree, then say what is still there."""
-    outcome = {"signal_sent": None, "escalated": False, "survivors": None}
-    if os.name == "nt":
+    outcome = {"signal_sent": None, "escalated": False, "survivors": None, "job_object": job is not None}
+    if job is not None:
+        try:
+            job.terminate(1)
+            outcome["signal_sent"] = "job object terminate"
+            job.wait_dead(5)
+        except Exception:
+            job = None
+    if os.name == "nt" and job is None:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
                        capture_output=True, text=True)
         outcome["signal_sent"] = "taskkill /T"
-    else:
+    elif os.name != "nt":
         try:
             os.killpg(os.getpgid(process.pid), signal.SIGTERM)
             outcome["signal_sent"] = "SIGTERM to group"
@@ -97,7 +132,8 @@ def _terminate(process: subprocess.Popen) -> dict:
 
 
 def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
-        max_output_bytes: int = MAX_OUTPUT_BYTES, env: dict[str, str] | None = None) -> dict:
+        max_output_bytes: int = MAX_OUTPUT_BYTES, env: dict[str, str] | None = None,
+        cancel_token: threading.Event | None = None) -> dict:
     """Run argv, capture both streams separately, and never leave the tree behind."""
     if not argv:
         raise CommandRefused("a command needs at least a program")
@@ -118,14 +154,32 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
         stderr=subprocess.PIPE,
         **creation,
     )
+    job = _job_for(process.pid)
     timed_out = False
-    containment: dict = {"pid": process.pid, "signal_sent": None, "escalated": False, "survivors": None}
-    try:
-        stdout, stderr = process.communicate(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        containment = {"pid": process.pid, **_terminate(process)}
-        stdout, stderr = process.communicate() if process.returncode is not None else (b"", b"")
+    cancelled = False
+    containment: dict = {"pid": process.pid, "signal_sent": None, "escalated": False,
+                         "survivors": None, "job_object": job is not None}
+    deadline = started + timeout_s
+    while True:
+        try:
+            stdout, stderr = process.communicate(timeout=0.25)
+            break
+        except subprocess.TimeoutExpired:
+            if cancel_token is not None and cancel_token.is_set():
+                cancelled = True
+                containment = {"pid": process.pid, **_terminate(process, job)}
+                stdout, stderr = process.communicate()
+                break
+            if time.monotonic() >= deadline:
+                timed_out = True
+                containment = {"pid": process.pid, **_terminate(process, job)}
+                stdout, stderr = process.communicate()
+                break
+    if job is not None:
+        try:
+            job.close()
+        except Exception:
+            pass
     duration_ms = (time.monotonic() - started) * 1000
 
     truncated = {"stdout": len(stdout) > max_output_bytes, "stderr": len(stderr) > max_output_bytes}
@@ -136,6 +190,7 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
         "cwd": str(cwd),
         "exit_code": process.returncode,
         "timed_out": timed_out,
+        "cancelled": cancelled,
         "duration_ms": round(duration_ms, 1),
         "stdout": out_bytes.decode("utf-8", "replace"),
         "stderr": err_bytes.decode("utf-8", "replace"),

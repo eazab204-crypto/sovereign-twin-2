@@ -26,6 +26,7 @@ from .clock import iso
 from .native_tools import register_native_tools
 from .policy.approvals import ApprovalService
 from .policy.engine import PolicyEngine
+from .software.policy import SoftwarePolicy
 from .policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
 from .providers.base import ModelProvider
 from .providers.gateway import ModelGateway
@@ -37,6 +38,7 @@ from .providers.openrouter import OpenRouterProvider
 from .software.config import WorkspaceSettings
 from .software.tools import (
     register_software_command_tools,
+    register_software_shell_tool,
     register_software_destructive_tools,
     register_software_read_tools,
     register_software_write_tools,
@@ -168,7 +170,7 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
     workspaces = WorkspaceService(db, ledger, allowed_roots=workspace_settings.roots)
     artifacts = ArtifactStore(db, settings.artifacts_dir)
     registry = ToolRegistry(db)
-    policy = PolicyEngine(registry, approvals_enabled=settings.approvals_enabled)
+    policy = SoftwarePolicy(registry, approvals_enabled=settings.approvals_enabled)
     approvals = ApprovalService(db, ledger)
     operations = OperationService(db, ledger)
     recovery = RecoveryService(db, ledger, operations)
@@ -204,6 +206,8 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
     register_software_write_tools(registry, workspaces=workspaces, tasks=tasks)
     register_software_destructive_tools(registry, workspaces=workspaces, tasks=tasks)
     register_software_command_tools(registry, workspaces=workspaces, tasks=tasks)
+    register_software_shell_tool(registry, workspaces=workspaces, tasks=tasks,
+                                  enabled=workspace_settings.shell_enabled)
 
     mcp: MCPGateway | None = None
     mcp_servers: list[dict] = []

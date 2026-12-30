@@ -18,6 +18,7 @@ from ..errors import ConfigurationError
 
 #: The environment variable that limits which roots a workspace may open on.
 ROOTS_ENV = "ST_WORKSPACE_ROOTS"
+SHELL_ENV = "ST_SOFTWARE_SHELL"
 
 
 def _roots(env: Mapping[str, str], base: Path) -> tuple[Path, ...]:
@@ -45,10 +46,15 @@ class WorkspaceSettings:
     """Resolved workspace configuration for one process."""
 
     roots: tuple[Path, ...] = ()
+    #: A shell is the widest tool there is, so it is off unless the owner says
+    #: otherwise in the environment, and even then it is approval-gated.
+    shell_enabled: bool = False
 
     @classmethod
     def from_env(
         cls, env: Mapping[str, str] | None = None, *, base: Path | None = None
     ) -> "WorkspaceSettings":
         source = env if env is not None else os.environ
-        return cls(roots=_roots(source, Path(base) if base is not None else Path.cwd()))
+        shell = (source.get(SHELL_ENV) or "").strip().lower() in {"1", "true", "yes", "on"}
+        return cls(roots=_roots(source, Path(base) if base is not None else Path.cwd()),
+                   shell_enabled=shell)
