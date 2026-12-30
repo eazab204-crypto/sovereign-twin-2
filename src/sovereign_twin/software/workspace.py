@@ -132,7 +132,8 @@ def _git_facts(root: Path) -> dict:
         try:
             done = subprocess.run(
                 ["git", "-C", str(root), *args],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=10,
             )
         except (OSError, subprocess.SubprocessError):
             return None

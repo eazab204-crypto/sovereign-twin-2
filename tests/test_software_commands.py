@@ -32,7 +32,8 @@ WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="Windows path rules")
 def git(root: Path, *args: str) -> str:
     done = subprocess.run(
         ["git", "-C", str(root), "-c", "user.name=Esmail Azab", "-c", "user.email=eazab204@gmail.com", *args],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8",
+        errors="replace",
     )
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()
@@ -265,6 +266,27 @@ def test_the_executor_can_cancel_a_registered_operation(runtime):
 
 def test_cancelling_something_that_is_not_running_is_false(runtime):
     assert runtime.executor.cancel("op-does-not-exist") is False
+
+
+# -- output decoding -------------------------------------------------------
+
+def test_a_child_printing_non_ascii_output_keeps_it_intact(runtime, task):
+    """The child writes UTF-8 bytes; the runtime must read them back as UTF-8.
+
+    Decoded with the Windows ANSI code page instead, this raised
+    UnicodeDecodeError inside subprocess's reader thread and the output was
+    lost: an Arabic path or a UTF-8 diff would have come back empty.
+    """
+    script = "import sys; sys.stdout.buffer.write('سطر عربي\\n'.encode('utf-8'))"
+    result = run_tool(runtime, task, [PYTHON, "-c", script])
+    assert result.result["stdout"] == "سطر عربي\n"
+
+
+def test_a_child_printing_bytes_that_are_not_utf8_is_replaced_not_raised(runtime, task):
+    script = "import sys; sys.stdout.buffer.write(b'ok \\x81 ok\\n')"
+    result = run_tool(runtime, task, [PYTHON, "-c", script])
+    assert result.result["stdout"].startswith("ok ")
+    assert "\ufffd" in result.result["stdout"]
 
 
 # -- containment owner -----------------------------------------------------

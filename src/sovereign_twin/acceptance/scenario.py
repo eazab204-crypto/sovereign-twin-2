@@ -115,7 +115,8 @@ def _run_child(settings: Settings, *args: str, expect_exit: int | None = 0, time
     env = _child_env(settings)
     command = [sys.executable, "-m", "sovereign_twin", *args]
     started = time.monotonic()
-    completed = subprocess.run(command, capture_output=True, text=True, env=env, timeout=timeout,
+    completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", env=env, timeout=timeout,
                                cwd=str(Path.cwd()))
     duration = time.monotonic() - started
     unexpected = expect_exit is not None and completed.returncode != expect_exit

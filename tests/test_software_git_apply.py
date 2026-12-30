@@ -20,7 +20,8 @@ from sovereign_twin.software.git import GitError
 def git(root: Path, *args: str) -> str:
     done = subprocess.run(
         ["git", "-C", str(root), "-c", "user.name=Esmail Azab", "-c", "user.email=eazab204@gmail.com", *args],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8",
+        errors="replace",
     )
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()
@@ -94,6 +95,23 @@ def test_a_patch_touching_a_sensitive_file_is_refused(runtime, task, repo):
     with pytest.raises(PolicyDenied, match="sensitive list"):
         run(runtime, task, patch)
     assert (repo / ".env").read_text(encoding="utf-8") == "SECRET=1\n"
+
+
+def test_git_output_is_decoded_as_utf8_rather_than_the_locale(monkeypatch):
+    seen: dict = {}
+
+    class Done:
+        returncode = 0
+        stdout = "+سطر عربي\n".encode("utf-8")
+        stderr = b""
+
+    def fake_run(argv, **kwargs):
+        seen.update(kwargs)
+        return Done()
+
+    monkeypatch.setattr(git_module.subprocess, "run", fake_run)
+    assert git_module._git(Path("."), "diff") == "+سطر عربي\n"
+    assert "text" not in seen, "text mode would decode with the platform code page"
 
 
 def test_a_patch_reaches_git_as_bytes_with_no_translated_line_endings(monkeypatch):

@@ -25,7 +25,8 @@ WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="Windows path rules")
 def git(root: Path, *args: str) -> str:
     done = subprocess.run(
         ["git", "-C", str(root), "-c", "user.name=Esmail Azab", "-c", "user.email=eazab204@gmail.com", *args],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8",
+        errors="replace",
     )
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()

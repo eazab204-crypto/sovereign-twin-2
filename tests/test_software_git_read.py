@@ -21,7 +21,8 @@ WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="Windows path rules")
 def git(root: Path, *args: str) -> str:
     done = subprocess.run(
         ["git", "-C", str(root), "-c", "user.name=Esmail Azab", "-c", "user.email=eazab204@gmail.com", *args],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8",
+        errors="replace",
     )
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()
@@ -110,6 +111,13 @@ def test_a_diff_can_be_limited_to_a_path(runtime, task, repo):
     result = run(runtime, task, "software.git_diff", {"paths": ["README.md"]})
     assert "README.md" in result.result["diff"]
     assert "src/app.py" not in result.result["diff"]
+
+
+def test_a_diff_of_a_non_ascii_file_reads_back_intact(runtime, task, repo):
+    """git output is decoded as UTF-8, not with the Windows ANSI code page."""
+    (repo / "README.md").write_bytes(("سطر عربي\n").encode("utf-8"))
+    result = run(runtime, task, "software.git_diff")
+    assert "سطر عربي" in result.result["diff"]
 
 
 def test_the_staged_diff_is_available(runtime, task, repo):

@@ -135,7 +135,7 @@ def _terminate(process: subprocess.Popen, job=None) -> dict:
                 outcome["job_error"] = f"wait after terminate failed: {exc}"
     if os.name == "nt" and job is None:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
         outcome["signal_sent"] = "taskkill /T"
     elif job is None:
         try:

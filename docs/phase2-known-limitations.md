@@ -4,7 +4,7 @@ Everything here is a limit of the current branch, stated so that no reader has
 to discover it later. A limitation is not a defect being hidden; it is a fact
 about what the build can and cannot do today.
 
-## Evidence: what the first native Windows run changed
+## Evidence: what the native Windows runs changed
 
 The full suite was run on the owner's machine (Windows 10 Pro 22H2, Python
 3.12.10) at `d2b08f2`: **14 failed, 793 passed, 39 skipped, 345s**. Every one of
@@ -49,23 +49,34 @@ own line endings - is unchanged and is now asserted directly: read reports them,
 `file_write` and `file_edit` keep them, and `file_patch` applies to a CRLF file
 and leaves it CRLF.
 
-## Evidence gaps that remain
+## What the native run settled, and what it did not
 
-**The fixed Windows behaviours are still unproven natively.** The repairs above
-are proven on Linux, against fakes where a fake is meaningful (the Job Object
-wrapper's order and preference over taskkill, the bytes handed to git), but the
-kernel calls themselves have not been re-run on Windows since `d2b08f2`. The
-next full Windows run is what turns them into evidence.
+At `2caacf1` the owner ran the whole suite on his machine: **821 passed, 40
+skipped, 0 failed, 343s** (Windows 10 Pro 22H2, Python 3.12.10). That run is the
+E3 evidence for WP-2 through WP-14, and it settles the Job Object question: the
+job is created, the child is assigned, the assignment verifies, and a deadline
+expiry terminates the tree through `TerminateJobObject` rather than `taskkill`.
+The containment promise is now measured on the platform it was written for.
 
-Also unproven on Windows, beyond the 14:
+It also surfaced one defect that showed up as a warning rather than a failure:
+child output was being decoded with the Windows ANSI code page, so a UTF-8 hit,
+diff or path outside that code page killed subprocess's reader thread and took
+the output with it. Every place the runtime captures a child's output now asks
+for UTF-8 with replacement, and tests pin that choice rather than trusting the
+platform default.
 
-- `taskkill /T` as the fallback when no job can be created;
+Still unproven, and named rather than assumed:
+
+- **native UI scenarios that need the owner at the keyboard** (the Phase 0/1
+  host paths: window capture, presence, the tray and the native tool loop);
+- **the elevated path** (the worker started with administrator rights);
+- **`taskkill /T` as the fallback** when no job can be created: the job now
+  always exists on this machine, so the fallback was not exercised there;
 - junction and reparse-point refusal, alternate data streams, drive-relative
-  paths, 8.3 aliases, case variants and the 259-character limit (proven once, at
-  `7fc7322`, on one volume);
-- a file locked by another process, and deleting a read-only file;
-- a repository path containing spaces and non-ASCII characters;
-- PowerShell-backed `software.command_shell`.
+  paths, 8.3 aliases, case variants and the 259-character limit, which were
+  proven once at `7fc7322` on one volume and not re-run since;
+- one machine, one Python, one volume: Windows 10 Pro 22H2 with Python 3.12.10.
+  Nothing here speaks for Windows 11 or for another interpreter.
 
 ## Capability gaps
 

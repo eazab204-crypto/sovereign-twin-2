@@ -250,7 +250,11 @@ def _ripgrep_search(root: Path, query: str, *, glob: str | None, limit: int) -> 
     if glob:
         command += ["-g", glob]
     command += ["."]
-    done = subprocess.run(command, cwd=str(root), capture_output=True, text=True, timeout=30)
+    # UTF-8 with replacement, never the locale code page: a path or a match
+    # outside the ANSI code page would otherwise kill the reader thread on
+    # Windows and take the output with it.
+    done = subprocess.run(command, cwd=str(root), capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=30)
     if done.returncode not in (0, 1):
         raise ReadError(f"ripgrep failed: {done.stderr.strip()[:300]}")
     hits = []

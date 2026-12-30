@@ -29,7 +29,8 @@ WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="Windows path rules")
 def git(root: Path, *args: str) -> str:
     done = subprocess.run(
         ["git", "-C", str(root), "-c", "user.name=Esmail Azab", "-c", "user.email=eazab204@gmail.com", *args],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8",
+        errors="replace",
     )
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()
@@ -275,11 +276,55 @@ def test_search_finds_a_symbol_at_its_line(runtime, task):
     assert result.verification["ok"] is True
 
 
+def test_ripgrep_output_is_asked_for_as_utf8(monkeypatch):
+    """The decode is pinned, not left to the platform's code page.
+
+    On Windows the default is cp1252, and a UTF-8 hit killed the reader thread.
+    """
+    seen: dict = {}
+
+    class Done:
+        returncode = 0
+        stdout = "note.txt:1:سطر عربي\n"
+        stderr = ""
+
+    def fake_run(command, **kwargs):
+        seen.update(kwargs)
+        return Done()
+
+    monkeypatch.setattr(files.subprocess, "run", fake_run)
+    hits = files._ripgrep_search(Path("."), "عربي", glob=None, limit=5)
+    assert seen["encoding"] == "utf-8"
+    assert seen["errors"] == "replace"
+    assert hits[0]["text"] == "سطر عربي"
+
+
 def test_search_without_ripgrep_gives_the_same_hit(runtime, task, monkeypatch):
     monkeypatch.setattr(files.shutil, "which", lambda _name: None)
     result = run(runtime, task, "software.file_search", {"query": "greet"})
     assert result.result["engine"] == "python"
     assert any(hit["path"] == "src/app.py" for hit in result.result["hits"])
+
+
+def test_search_finds_a_non_ascii_line_intact(runtime, task, repo):
+    """UTF-8 output, never the locale code page.
+
+    A hit containing Arabic is the ordinary case on the owner's machine. Decoded
+    with the ANSI code page instead of UTF-8, ripgrep's output killed the reader
+    thread on Windows and the search returned nothing.
+    """
+    (repo / "note.txt").write_bytes(("سطر عربي\n").encode("utf-8"))
+    result = run(runtime, task, "software.file_search", {"query": "عربي"})
+    assert result.result["count"] >= 1
+    assert any("سطر عربي" in hit["text"] for hit in result.result["hits"])
+
+
+def test_search_without_ripgrep_finds_the_same_non_ascii_line(runtime, task, repo, monkeypatch):
+    (repo / "note.txt").write_bytes(("سطر عربي\n").encode("utf-8"))
+    monkeypatch.setattr(files.shutil, "which", lambda _name: None)
+    result = run(runtime, task, "software.file_search", {"query": "عربي"})
+    assert result.result["engine"] == "python"
+    assert any("سطر عربي" in hit["text"] for hit in result.result["hits"])
 
 
 def test_search_does_not_return_a_sensitive_file(runtime, task):
