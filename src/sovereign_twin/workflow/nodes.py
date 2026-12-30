@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any, Callable
 
 from langgraph.types import interrupt
@@ -305,6 +306,32 @@ class WorkflowNodes:
         if last.get("verification") is not None:
             checks.append({"check": "tool_verifier", "ok": bool(last["verification"].get("ok")),
                            "detail": last["verification"]})
+        workspace_id = self.tasks.workspace_for_task(task.task_id)
+        if workspace_id is not None:
+            # Independent verification for a software task: it reads the ledger,
+            # the repository and the artifact store rather than the agent's claim.
+            from ..software import changes as change_set
+            from ..software.verify import verify_task
+
+            workspaces = getattr(self, "workspaces", None)
+            root = Path(workspaces.get(workspace_id).root) if workspaces is not None else None
+            if root is not None:
+                claimed = change_set.for_task(self.ledger, task.task_id)
+                independent = verify_task(
+                    root=root,
+                    claimed=claimed,
+                    staged=[],
+                    artifacts=[a for r in results for a in (r.get("result") or {}).get("artifacts", [])],
+                    artifact_store=self.executor.artifacts,
+                    test_verdict=next((r.get("result", {}).get("verdict") for r in reversed(results)
+                                       if isinstance(r.get("result"), dict)
+                                       and r["result"].get("verdict")), None),
+                    containment=[c for r in results
+                                 for c in [(r.get("result") or {}).get("containment")] if c],
+                    receipt_ok=True,
+                )
+                checks.append({"check": "independent_verification", "ok": independent["ok"],
+                               "detail": independent["checks"]})
         last["verified"] = {"ok": all(c["ok"] for c in checks) and bool(checks), "checks": checks}
         results[-1] = last
         self.ledger.append("workflow.step_verified", task_id=task.task_id,

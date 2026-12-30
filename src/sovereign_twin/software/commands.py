@@ -68,7 +68,7 @@ def _survivors(pid: int) -> int | None:
     return count
 
 
-def _job_for(pid: int):
+def _job_for(pid: int, *, platform: str | None = None, controller_factory=None):
     """The runtime's own Job Object, when this machine can give us one.
 
     The Job Object is the single containment owner on Windows: the child is
@@ -77,14 +77,16 @@ def _job_for(pid: int):
     the fallback for a machine where the job cannot be created, and the result
     says which one was used rather than leaving it to be guessed.
     """
-    if os.name != "nt":
+    platform = platform or os.name
+    if platform != "nt":
         return None
+    if controller_factory is None:
+        try:
+            from ..host.windows_jobs import PywinautoJobController as controller_factory
+        except Exception:
+            return None
     try:
-        from ..host.windows_jobs import PywinautoJobController
-    except Exception:
-        return None
-    try:
-        controller = PywinautoJobController()
+        controller = controller_factory()
         controller.create()
         controller.assign(pid)
         if not controller.verify_assignment(pid):
@@ -109,7 +111,7 @@ def _terminate(process: subprocess.Popen, job=None) -> dict:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
                        capture_output=True, text=True)
         outcome["signal_sent"] = "taskkill /T"
-    elif os.name != "nt":
+    elif job is None:
         try:
             os.killpg(os.getpgid(process.pid), signal.SIGTERM)
             outcome["signal_sent"] = "SIGTERM to group"

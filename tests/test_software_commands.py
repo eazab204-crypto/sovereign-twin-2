@@ -278,3 +278,68 @@ def test_a_timeout_is_stopped_by_the_job_object_on_windows(runtime, task):
     result = run_tool(runtime, task, [PYTHON, "-c", "import time; time.sleep(30)"], timeout_s=1)
     assert result.result["timed_out"] is True
     assert result.result["containment"]["signal_sent"] == "job object terminate"
+
+
+# -- the Job Object wrapper, against a fake --------------------------------
+
+class FakeJob:
+    """A stand-in for the runtime's Job Object controller."""
+
+    def __init__(self, *, assign_ok: bool = True):
+        self.assign_ok = assign_ok
+        self.created = False
+        self.assigned: list[int] = []
+        self.terminated = False
+        self.closed = False
+
+    def create(self) -> None:
+        self.created = True
+
+    def assign(self, pid: int) -> None:
+        self.assigned.append(pid)
+
+    def verify_assignment(self, pid: int) -> bool:
+        return self.assign_ok
+
+    def terminate(self, exit_code: int) -> None:
+        self.terminated = True
+
+    def wait_dead(self, timeout_s: float) -> bool:
+        return True
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_the_job_wrapper_assigns_and_verifies_before_trusting_the_job():
+    job = FakeJob()
+    got = commands._job_for(4321, platform="nt", controller_factory=lambda: job)
+    assert got is job
+    assert job.created is True
+    assert job.assigned == [4321]
+
+
+def test_the_job_wrapper_refuses_a_job_it_could_not_verify():
+    job = FakeJob(assign_ok=False)
+    assert commands._job_for(4321, platform="nt", controller_factory=lambda: job) is None
+    assert job.closed is True
+
+
+def test_the_job_wrapper_is_absent_off_windows():
+    assert commands._job_for(4321, platform="posix", controller_factory=FakeJob) is None
+
+
+def test_termination_prefers_the_job_object_over_taskkill():
+    job = FakeJob()
+
+    class Process:
+        pid = 99
+        returncode = None
+
+        def wait(self, timeout=None):
+            return 0
+
+    outcome = commands._terminate(Process(), job)
+    assert job.terminated is True
+    assert outcome["signal_sent"] == "job object terminate"
+    assert outcome["job_object"] is True
