@@ -1063,6 +1063,35 @@ def _child_with_token(pid: int, token: str) -> bool:
         return False
 
 
+def _member_facts(pid: int) -> dict:
+    """What this pid is now: alive, its parent, and its command line."""
+    import psutil
+
+    try:
+        process = psutil.Process(pid)
+        return {"pid": pid, "alive": process.is_running(), "ppid": process.ppid(),
+                "cmdline": " ".join(process.cmdline())[:120]}
+    except psutil.NoSuchProcess:
+        return {"pid": pid, "alive": False, "ppid": None, "cmdline": ""}
+
+
+def _descends_from(candidate: int, root: int) -> bool:
+    """Whether this pid's parent chain reaches root."""
+    import psutil
+
+    seen = 0
+    current = candidate
+    while current and seen < 32:
+        if current == root:
+            return True
+        try:
+            current = psutil.Process(current).ppid()
+        except psutil.NoSuchProcess:
+            return False
+        seen += 1
+    return False
+
+
 def _wait_for_child_pid(path: Path, token: str, timeout_s: float = 20.0) -> int | None:
     deadline = time.time() + timeout_s
     while time.time() < deadline:
@@ -1185,12 +1214,21 @@ def test_a_new_launch_job_never_lists_a_process_it_did_not_start(tmp_path):
         child = _wait_for_child_pid(pid_file, token)
         assert child, "the launched process never reported its child"
         members = job.pids()
+        facts = [_member_facts(member) for member in members]
         assert foreign.pid not in members, (
-            f"the job lists {foreign.pid}, a process it did not start: {members}"
+            f"the job lists {foreign.pid}, a process it did not start: {facts}"
         )
-        assert child in members, f"the job does not list its own child {child}: {members}"
-        assert set(members) <= {pid, child}, (
-            f"the job lists something it did not start: {members} against {(pid, child)}"
+        assert child in members, f"the job does not list its own child {child}: {facts}"
+        # A job lists members, not "processes I started": a descendant the app
+        # spawns is a member, and a process that has exited stays listed until
+        # its object is released. What must never be true is a member that is
+        # alive and does not descend from the process this job launched.
+        strangers = [fact for fact in facts
+                     if fact["alive"] and fact["pid"] != pid
+                     and not _descends_from(fact["pid"], pid)]
+        assert strangers == [], (
+            f"the job holds live processes it did not start: {strangers} "
+            f"(launched {pid}, child {child}, all members {facts})"
         )
     finally:
         job.close()
