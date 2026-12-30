@@ -110,15 +110,29 @@ def _job_for(pid: int, *, platform: str | None = None, controller_factory=None):
 
 
 def _terminate(process: subprocess.Popen, job=None) -> dict:
-    """Stop the whole tree, then say what is still there."""
-    outcome = {"signal_sent": None, "escalated": False, "survivors": None, "job_object": job is not None}
+    """Stop the whole tree, then say what is still there.
+
+    The two steps are kept apart on purpose. Terminating the job is the
+    containment act, and once it has returned the tree is gone; waiting on the
+    child afterwards is a measurement, and a measurement that fails must not
+    send the run down the fallback path as if nothing had happened. The old
+    single try block did exactly that: a wait that raised after a successful
+    TerminateJobObject turned a contained run into a reported taskkill /T.
+    """
+    outcome = {"signal_sent": None, "escalated": False, "survivors": None,
+               "job_object": job is not None, "job_error": None}
     if job is not None:
         try:
             job.terminate(1)
-            outcome["signal_sent"] = "job object terminate"
-            job.wait_dead(5)
-        except Exception:
+        except Exception as exc:
+            outcome["job_error"] = f"terminate failed: {exc}"
             job = None
+        else:
+            outcome["signal_sent"] = "job object terminate"
+            try:
+                job.wait_dead(5)
+            except Exception as exc:
+                outcome["job_error"] = f"wait after terminate failed: {exc}"
     if os.name == "nt" and job is None:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
                        capture_output=True, text=True)

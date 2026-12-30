@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -440,6 +441,72 @@ def test_a_handle_handed_in_is_the_one_used():
 
 def test_the_job_wrapper_is_absent_off_windows():
     assert commands._job_for(4321, platform="posix", controller_factory=FakeJob) is None
+
+
+def test_the_job_handle_asks_for_the_rights_the_wait_needs():
+    """SYNCHRONIZE is what WaitForSingleObject needs on the process handle.
+
+    The handle the controller opens is used for the assignment (set quota,
+    terminate), for IsProcessInJob and the exit code (query), and for the wait
+    after TerminateJobObject (synchronize). Leaving SYNCHRONIZE out made that
+    wait fail on the real kernel, and the run then reported the taskkill
+    fallback although the job had already killed the tree.
+    """
+    from sovereign_twin.host import windows_jobs
+
+    assert windows_jobs.PROCESS_ACCESS & windows_jobs.SYNCHRONIZE
+    assert windows_jobs.PROCESS_ACCESS & windows_jobs.PROCESS_SET_QUOTA
+    assert windows_jobs.PROCESS_ACCESS & windows_jobs.PROCESS_TERMINATE
+    assert windows_jobs.PROCESS_ACCESS & windows_jobs.PROCESS_QUERY_INFORMATION
+
+
+class _Done:
+    returncode = 0
+
+
+class _Process:
+    pid = 99
+    returncode = None
+
+    def wait(self, timeout=None):
+        return 0
+
+
+def test_a_terminated_job_is_not_reported_as_taskkill(monkeypatch):
+    """A failed wait after a successful terminate is a measurement problem."""
+
+    class Flaky(FakeJob):
+        def wait_dead(self, timeout_s: float) -> bool:
+            raise OSError("WaitForSingleObject needs SYNCHRONIZE")
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(commands, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(commands.subprocess, "run",
+                        lambda argv, **kwargs: calls.append(argv) or _Done())
+
+    job = Flaky()
+    outcome = commands._terminate(_Process(), job)
+    assert job.terminated is True
+    assert outcome["signal_sent"] == "job object terminate"
+    assert outcome["job_object"] is True
+    assert "wait after terminate failed" in outcome["job_error"]
+    assert calls == [], "a job that terminated must not be finished with taskkill"
+
+
+def test_a_job_that_cannot_terminate_falls_back_to_taskkill(monkeypatch):
+    class Refusing(FakeJob):
+        def terminate(self, exit_code: int) -> None:
+            raise RuntimeError("TerminateJobObject refused")
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(commands, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(commands.subprocess, "run",
+                        lambda argv, **kwargs: calls.append(argv) or _Done())
+
+    outcome = commands._terminate(_Process(), Refusing())
+    assert outcome["signal_sent"] == "taskkill /T"
+    assert "terminate failed" in outcome["job_error"]
+    assert calls and calls[0][:3] == ["taskkill", "/F", "/T"]
 
 
 def test_termination_prefers_the_job_object_over_taskkill():

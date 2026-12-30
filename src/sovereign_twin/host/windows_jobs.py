@@ -36,6 +36,21 @@ LIMIT_FLAGS = KILL_ON_JOB_CLOSE
 #: The job handle must not be inheritable.
 INHERIT_HANDLES = False
 
+#: Process rights, spelled out here rather than read from win32con so that the
+#: mask is testable on a platform without pywin32.
+PROCESS_TERMINATE = 0x0001
+PROCESS_SET_QUOTA = 0x0100
+PROCESS_QUERY_INFORMATION = 0x0400
+SYNCHRONIZE = 0x00100000
+
+#: What the handle the controller opens has to be able to do: set quota and
+#: terminate for the assignment, query for IsProcessInJob and the exit code, and
+#: synchronize for WaitForSingleObject. Without SYNCHRONIZE the wait after a
+#: successful TerminateJobObject fails with access denied, which is what made a
+#: contained run report the taskkill fallback instead of the job.
+PROCESS_ACCESS = (PROCESS_TERMINATE | PROCESS_SET_QUOTA
+                  | PROCESS_QUERY_INFORMATION | SYNCHRONIZE)
+
 
 class PywinautoJobController:
     """``JobController`` over ``win32job``.
@@ -143,13 +158,8 @@ class PywinautoJobController:
         Popen still uses it.
         """
         import win32api
-        import win32con
 
-        return win32api.OpenProcess(
-            win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE
-            | win32con.PROCESS_QUERY_INFORMATION,
-            False, int(pid),
-        )
+        return win32api.OpenProcess(PROCESS_ACCESS, False, int(pid))
 
     def assign(self, pid: int) -> None:
         win32job = self._require()
