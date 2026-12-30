@@ -15,21 +15,35 @@ short of the evidence the contract requires.
 | The 20 scenarios have recorded outcomes and evidence | the harness runs all 20 and records each outcome; the ones this branch can drive pass, the rest are recorded as they are |
 | SC1-SC20 pass at their required evidence classes | SC1 and SC15 have E1 and (SC1) E3; the rest are E1 only |
 | N1-N22 pass | not yet a named suite; the negative cases exist inside the package tests |
-| The full suite is green | green apart from 18 pre-existing browser-binary failures, identical to the baseline |
-| Native Windows E3 for every Windows-dependent capability | only WP-1 |
+| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`; on Linux, green apart from 18 pre-existing browser-binary failures, identical to the baseline |
+| Native Windows E3 for every Windows-dependent capability | the full suite ran on the owner's machine at `2caacf1`: 821 passed, 40 skipped, 0 failed, 343s. The Job Object, containment, and every Windows-only software case are proven there. Native UI, the elevated path and the `taskkill` fallback are not |
 | Every receipt and the audit ledger verify | yes on E1 |
 | The four closing documents exist | yes: this file, the implementation report, the test evidence, the known limitations |
 | No unauthorized remote mutation | correct: one branch, pushes only, nothing merged, nothing deleted except the superseded `phase2/wp-1-workspace` on the owner's instruction |
 
-## The one thing standing in the way
+## What stands between this and acceptance
 
-Native Windows evidence. The CI job exists, runs on two pools, and has never
-been assigned a runner. Until it runs, or the owner runs one command on his
-machine, the Windows-only behaviours listed in `phase2-known-limitations.md` are
-written and unit-tested against fakes but not proven against the real kernel.
+The Windows gap is closed. The owner ran the full suite on his own machine at
+`2caacf1` - 821 passed, 40 skipped, 0 failed, 343s - after GitHub's Windows
+runners were never assigned, and that run found and settled four rounds of
+defects that Linux could not see: the Job Object was never created, text handed
+to git was translated on the way in, the handle lacked the right to be waited
+on, and child output was decoded with the ANSI code page.
 
-That is the whole of the gap. It is not a design question and it is not a
-missing feature; it is an unassigned runner.
+What remains is not a defect:
+
+- **N1-N22 are not named in the harness.** The negative cases exist inside the
+  package tests; the acceptance matrix's third column is therefore less
+  concrete than the other two.
+- **SC1-SC20 are mostly E1.** SC1 has E3; the rest are E1, and the contract's
+  bar for them is the owner's to read.
+- **Three Windows areas remain unproven** and are named in
+  `phase2-known-limitations.md`: native UI that needs the owner at the keyboard,
+  the elevated worker path, and the `taskkill /T` fallback that a working Job
+  Object never exercises.
+
+Acceptance itself is the owner's decision, not a state this document can
+declare.
 
 ## What is safe to say today
 
@@ -48,8 +62,10 @@ missing feature; it is an unassigned runner.
 
 ## What must happen before acceptance
 
-1. One Windows run, on CI or on the owner's machine, covering the software
-   suites and then the full suite.
-2. Fix whatever it finds, and record the result as E3.
+1. ~~One Windows run, on CI or on the owner's machine, covering the software
+   suites and then the full suite.~~ Done at `2caacf1`.
+2. ~~Fix whatever it finds, and record the result as E3.~~ Done: repairs at
+   `c5414fb`, `bba80c1`, `abab740`, `3efeced`, recorded in
+   `phase2-test-evidence.md`.
 3. Name the negative tests N1-N22 explicitly in the harness, so the acceptance
-   matrix's third column is as concrete as the other two.
+   matrix's third column is as concrete as the other two. Open.
