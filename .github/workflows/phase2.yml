@@ -10,7 +10,13 @@ on:
 
 jobs:
   windows:
-    runs-on: windows-2022
+    # Two Windows pools, because one label can be starved while the other is
+    # not. Both jobs run exactly the same steps, so either result counts.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
       # A controlled provider over real HTTP: the gateway's real code path with
