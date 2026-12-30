@@ -86,6 +86,18 @@ The runs that led there, for the record: `d2b08f2` (14 failed, 793 passed, 39
 skipped, 345s), `97b87a4` (1 failed, 816 passed, 40 skipped, 336s), both
 diagnosed and repaired in `c5414fb`, `bba80c1` and `abab740`.
 
+## The suite after the acceptance matrix, at `45d2ec7`
+
+| Command | Result |
+|---|---|
+| `python -m pytest tests -q` | 8 failed, 812 passed, 49 skipped, 10 errors |
+
+The failure set is the clean-baseline one, unchanged. This tree adds the
+acceptance matrix and the five tests it found missing (a weakened test, a write
+killed mid-flight, an approval that exists only as text, an artifact edited after
+the fact, and `network_used` never `none`), plus the ninth verification check
+that three of them prove.
+
 ## The suite after the UTF-8 repair, at `3efeced`
 
 | Command | Result |
