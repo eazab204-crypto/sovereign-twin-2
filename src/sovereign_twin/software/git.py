@@ -44,7 +44,11 @@ def _git(root: Path, *args: str, timeout: float = GIT_TIMEOUT_S, stdin: str | No
     if done.returncode != 0:
         stderr = done.stderr.decode("utf-8", errors="replace")
         message = (stderr or stdout).strip().splitlines()
-        raise GitError(f"git {args[0]} failed: {message[0] if message else 'no message'}")
+        first = message[0] if message else "no message"
+        if "Author identity unknown" in stderr or "tell me who you are" in stderr:
+            first = (f"{first}; this repository has no git identity, so set user.name "
+                     "and user.email in it (git config user.name / user.email) and commit again")
+        raise GitError(f"git {args[0]} failed: {first}")
     return stdout
 
 

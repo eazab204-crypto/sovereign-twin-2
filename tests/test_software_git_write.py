@@ -7,6 +7,8 @@ task's commit.
 
 from __future__ import annotations
 
+import os
+
 import subprocess
 from pathlib import Path
 
@@ -33,6 +35,11 @@ def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
+    # The product commits with the repository's own git identity, so the fixture
+    # gives the repository one: a fresh CI runner has no global identity and git
+    # refuses to commit without it.
+    git(root, "config", "user.name", "Esmail Azab")
+    git(root, "config", "user.email", "eazab204@gmail.com")
     (root / "README.md").write_text("hello\n", encoding="utf-8")
     (root / "src").mkdir()
     (root / "src" / "app.py").write_text("def greet():\n    return 'hi'\n", encoding="utf-8")
@@ -128,6 +135,24 @@ def test_the_full_cycle_branch_edit_stage_commit(runtime, task, repo):
     assert git(repo, "log", "-1", "--pretty=%s") == "return hello"
     assert git(repo, "show", "--name-only", "--pretty=format:", "HEAD").split() == ["src/app.py"]
     assert git(repo, "status", "--porcelain") == ""
+
+
+def test_a_commit_without_a_git_identity_says_what_to_set(runtime, task, repo, monkeypatch):
+    """A repository with no identity is git's rule, and the refusal names the fix.
+
+    A fresh CI runner has no global git identity, and "Author identity unknown"
+    on its own leaves a runtime user with nothing to do.
+    """
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    git(repo, "config", "--unset", "user.name")
+    git(repo, "config", "--unset", "user.email")
+    run(runtime, task, "software.file_write",
+        {"path": "README.md", "text": "changed\n",
+         "base_sha256": files.digest(repo / "README.md")})
+    run(runtime, task, "software.git_stage", {"paths": ["README.md"]})
+    with pytest.raises(GitError, match="no git identity"):
+        run(runtime, task, "software.git_commit", {"message": "no identity"})
 
 
 def test_a_commit_with_nothing_staged_is_refused(runtime, task, repo):
