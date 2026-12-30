@@ -320,6 +320,77 @@ def _key_sequence(keys: Any) -> str:
     return str(keys)
 
 
+#: The sequences that mean "select everything", in the provider's syntax.
+SELECT_ALL_SEQUENCES = frozenset({"^a", "^{a}"})
+
+
+def _is_select_all(sequence: str) -> bool:
+    return sequence.strip().lower() in SELECT_ALL_SEQUENCES
+
+
+def _selection_text(target: Any) -> str | None:
+    """The control's selected text, or None when it exposes no selection."""
+    reader = getattr(target, "selected_text", None)
+    if not callable(reader):
+        return None
+    try:
+        return str(reader() or "")
+    except Exception:
+        return None
+
+
+def _select_all_with_the_control(target: Any) -> str:
+    """Select everything the way the control itself supports. Returns the method.
+
+    A keystroke only reaches a control that holds the keyboard focus, and the
+    owner's machine showed what that costs: Ctrl+A arrived, selected nothing, and
+    the replacement text was appended to the old value while the action reported
+    success. Where the shortcut cannot be trusted, the selection is made through
+    the control's own interface, which does not depend on focus at all.
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT,
+                                        wintypes.WPARAM, wintypes.LPARAM]
+        handle = int(getattr(target, "handle", 0) or 0)
+        if handle:
+            EM_SETSEL = 0x00B1
+            user32.SendMessageW(wintypes.HWND(handle), EM_SETSEL, 0, -1)
+            return "EM_SETSEL"
+    except Exception:
+        pass
+    try:
+        target.text_range().select()
+        return "the UIA text range"
+    except Exception:
+        return ""
+
+
+def _ensure_selection(target: Any, sequence: str, selection: str | None) -> str | None:
+    """Make a select-all sequence actually select, and say what proved it.
+
+    The keystroke is tried first and its effect is read back. When nothing is
+    selected the control's own interface is used, and a control that offers
+    neither is refused rather than reported as a success.
+    """
+    if not _is_select_all(sequence):
+        return selection
+    if selection:
+        return selection
+    method = _select_all_with_the_control(target)
+    if not method:
+        raise HostUnavailable(
+            "the select-all shortcut selected nothing and the control offers no "
+            "way to select: the key did not reach it",
+            action="key", keys=sequence,
+        )
+    return _selection_text(target) or f"selected through {method}"
+
+
 def _toggle(target: Any) -> None:
     """Toggle a check box or radio button through the pattern it exposes."""
     toggle = getattr(target, "toggle", None)
@@ -791,7 +862,12 @@ class PywinautoBackend:
                         "the window did not hold the foreground while the keys were sent",
                         action=action, keys=sequence,
                     )
-                return {"action": action, "performed": True, "keys": sequence}
+                # Sending a key is not the same as the application acting on it:
+                # on the owner's machine Ctrl+A selected nothing and the
+                # replacement was appended to the old value.
+                selection = _ensure_selection(target, sequence, _selection_text(target))
+                return {"action": action, "performed": True, "keys": sequence,
+                        "selection": selection}
             if action == "invoke":
                 target.invoke()
                 return {"action": action, "performed": True}

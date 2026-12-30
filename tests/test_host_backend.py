@@ -430,6 +430,14 @@ class RecordingControl(FakeControl):
 
     def type_keys(self, keys, **kwargs):
         self.calls.append(("type_keys", keys))
+        if str(keys).strip().lower() in {"^a", "^{a}"}:
+            # Model the effect: a shortcut that reached the control selected what
+            # it held. A control that records the call and changes nothing is the
+            # false receipt these tests exist to catch.
+            self.selected = self.value
+
+    def selected_text(self):
+        return getattr(self, "selected", "")
 
     def select(self, *args):
         self.calls.append(("select",) + args)
@@ -478,10 +486,12 @@ def test_keypress_joins_the_key_list_into_one_sequence():
     # The tool schema sends a list; the provider takes one sequence. Stringifying
     # the list typed the literal text "['^a']" and reported success.
     control = RecordingControl("Note", control_type="Edit")
+    control.value = "abc"
     result = _invoke_with(control, "key", "Edit", keys=["^a"])
     assert control.calls == [("type_keys", "^a")]
     assert result["keys"] == "^a"
     assert result["performed"] is True
+    assert result["selection"] == "abc", "the shortcut's effect is read back, not assumed"
 
 
 def test_keypress_with_no_keys_is_refused_rather_than_sending_nothing():
@@ -788,3 +798,55 @@ def test_the_read_back_reads_the_value_not_the_label():
             return "abc"
 
     assert _control_text(NoValue()) == "abc"
+
+
+# -- a shortcut that changed nothing is not a success ----------------------
+
+def test_a_select_all_that_selected_is_trusted():
+    from sovereign_twin.host.windows_backend import _ensure_selection
+
+    assert _ensure_selection(object(), "^a", "abc") == "abc"
+
+
+def test_a_select_all_that_selected_nothing_is_driven_through_the_control():
+    """The owner's machine: Ctrl+A arrived, selected nothing, and X was appended.
+
+    When the keystroke does not select, the control's own interface does it, so
+    the replacement replaces rather than appends.
+    """
+    from sovereign_twin.host.windows_backend import _ensure_selection
+
+    class Range:
+        def __init__(self):
+            self.selected = False
+
+        def select(self):
+            self.selected = True
+
+    class Control:
+        def __init__(self):
+            self.range = Range()
+
+        def text_range(self):
+            return self.range
+
+        def selected_text(self):
+            return "abc" if self.range.selected else ""
+
+    control = Control()
+    assert _ensure_selection(control, "^a", "") == "abc"
+    assert control.range.selected is True
+
+
+def test_a_select_all_that_cannot_be_driven_is_refused():
+    from sovereign_twin.host.errors import HostUnavailable
+    from sovereign_twin.host.windows_backend import _ensure_selection
+
+    with pytest.raises(HostUnavailable, match="selected nothing"):
+        _ensure_selection(object(), "^a", "")
+
+
+def test_a_plain_key_is_not_held_to_the_select_all_rule():
+    from sovereign_twin.host.windows_backend import _ensure_selection
+
+    assert _ensure_selection(object(), "{ENTER}", None) is None
