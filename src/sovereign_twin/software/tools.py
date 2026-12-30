@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..errors import PolicyDenied, SovereignError
 from ..policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
-from . import files
+from . import commands, files, policy as command_policy
 
 FILE_LIST_SCHEMA = {
     "type": "object",
@@ -435,4 +435,78 @@ def register_software_destructive_tools(registry: ToolRegistry, *, workspaces, t
         handler=file_read_sensitive,
         verifier=verify_sensitive_read,
         tags=["software", "read", "untrusted_output"],
+    ))
+
+
+COMMAND_RUN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "argv": {"type": "array", "items": {"type": "string", "minLength": 1},
+                 "minItems": 1, "maxItems": 64},
+        "cwd": {"type": "string", "minLength": 1},
+        "timeout_s": {"type": "number", "minimum": 1, "maximum": 600},
+        "max_output_bytes": {"type": "integer", "minimum": 1024, "maximum": 4 * 1024 * 1024},
+    },
+    "required": ["argv"],
+    "additionalProperties": False,
+}
+
+
+def register_software_command_tools(registry: ToolRegistry, *, workspaces, tasks) -> None:
+    """Register software.command_run. The first tool that creates a process."""
+
+    def command_run(ctx, args: dict) -> dict:
+        workspace_id = tasks.workspace_for_task(ctx.task_id)
+        if workspace_id is None:
+            raise PolicyDenied("this task is not bound to a workspace; bind one first",
+                               tool="software.command_run")
+        workspace = workspaces.get(workspace_id)
+        # Refused before a process exists, not after: an untrusted repository
+        # cannot run code by being asked to.
+        workspaces.require_code_execution(workspace_id, tool_name="software.command_run")
+        cwd = workspaces.resolve(workspace_id, args.get("cwd") or ".")
+        if not cwd.is_dir():
+            raise commands.CommandRefused(f"{cwd} is not a directory")
+        program = command_policy.resolve(args["argv"][0])
+        argv = [str(program), *[str(part) for part in args["argv"][1:]]]
+        command_class = command_policy.classify(program.name, argv[1:])
+        result = commands.run(
+            argv,
+            cwd=cwd,
+            timeout_s=float(args.get("timeout_s") or commands.DEFAULT_TIMEOUT_S),
+            max_output_bytes=int(args.get("max_output_bytes") or commands.MAX_OUTPUT_BYTES),
+        )
+        stdout_artifact = ctx.write_artifact("command-stdout.txt", result["stdout"].encode("utf-8"), "text/plain")
+        stderr_artifact = ctx.write_artifact("command-stderr.txt", result["stderr"].encode("utf-8"), "text/plain")
+        return {
+            "workspace_id": workspace_id,
+            "program": str(program),
+            "class": command_class,
+            **result,
+            "artifacts": [stdout_artifact.to_dict(), stderr_artifact.to_dict()],
+        }
+
+    def verify_command(ctx, _args, result: dict) -> dict:
+        checks = [
+            {"check": "exit_code_recorded", "ok": result.get("exit_code") is not None or result.get("timed_out")},
+            {"check": "duration_recorded", "ok": float(result.get("duration_ms", 0)) > 0},
+            {"check": "network_reported", "ok": result.get("network_used") in {"none", "possible", "unknown"}},
+        ]
+        if result.get("timed_out"):
+            survivors = result.get("containment", {}).get("survivors")
+            checks.append({"check": "no_survivors_after_timeout", "ok": survivors in (0, None)})
+        for artifact in result.get("artifacts", []):
+            checks.append({"check": "artifact_verifies",
+                           "ok": bool(ctx.artifact_store.verify(artifact["artifact_id"]).get("ok"))})
+        return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.command_run",
+        description="Run one allowlisted program as an argument vector inside the task's workspace, with a deadline, an allowlisted environment, both streams captured and the whole process tree stopped on timeout.",
+        input_schema=COMMAND_RUN_SCHEMA,
+        risk=Risk.MEDIUM,
+        side_effect=SideEffect.IRREVERSIBLE,
+        handler=command_run,
+        verifier=verify_command,
+        tags=["software", "command", "untrusted_output"],
     ))
