@@ -13,7 +13,7 @@ it got there, including the mistakes made on the way.
 | 2 | owner's laptop, full suite | `97b87a4` | 1 failed, 816 passed, 40 skipped, 336s |
 | 3 | owner's laptop, full suite | `2caacf1` | 821 passed, 40 skipped, 0 failed, 343s |
 | 4 | GitHub CI, windows-2022 and windows-2025 | `9541263`, `2071b6f` | 841 passed, 42 skipped, 0 failed on each pool |
-| 4b | GitHub CI, windows-2022 and windows-2025, last code commit | `69fc297` | 858 passed, 43 skipped, 0 failed on each pool; work-package step 260 passed, 1 skipped, 640 deselected |
+| 4b | GitHub CI, windows-2022 and windows-2025 | `69fc297` | 858 passed, 43 skipped, 0 failed on each pool; work-package step 260 passed, 1 skipped, 640 deselected |
 | 4c | GitHub CI, windows-2022 and windows-2025, the head that carries these documents | `4641804`, `5305d54` | 858 passed, 43 skipped, 0 failed on each pool; work-package step 260 passed, 1 skipped, 640 deselected. Both commits change documentation only |
 | 5 | owner's laptop, native UI suite | `1fd0597` | 1 failed, 34 passed, 4 skipped |
 | 6 | owner's laptop, native UI suite | `b39997c` | 35 passed, 4 skipped, 0 failed |
@@ -77,11 +77,27 @@ Before it, the Windows claims rested on unit tests against fakes. After it, the
 Job Object, the deadline path, the `taskkill` fallback, the integrity boundary,
 the native UI suite and the four tests that need a person at the keyboard have all
 run on Windows at E2 or better, and the suite is green on the owner's machine and
-on both CI pools at `69fc297`, the last commit that changes code. The two commits
+on both CI pools at `69fc297`, the last commit of this round. The two commits
 after it (`4641804` and `5305d54`) change documentation only and were green on
 both pools with the same counts. The one thing the phase still does not claim is
 network isolation, which was never claimed and is reported as `unknown`.
 
-This document names `69fc297`, the last commit that changes code. The commits
-after it add documentation only, so this text does not go stale when one lands;
-the rule is in `documentation-conventions.md`.
+## After this round: the engine, the map and the chain
+
+| Commit | What it did |
+|---|---|
+| `feecb97` | WP-11 against a real engine, and the hole it exposed: the engine now reaches the kernel's tools and nothing else |
+| `ec3a333` | the engine's base URL left the Phase 0 settings, after a pinned test caught it |
+| `d1541b8` | the provider chain: Gemini, Groq, OpenRouter, local, six failure classes read from structure |
+| `1cd73ed` | WP-12, the repository map |
+| `d1a758f`, `94d8dd5` | two tool-list pins gained `software.repo_map`, deliberately |
+| `7839afc` | the first real provider calls, recorded |
+| `082baa2` | Groq called for real, and the `prompt_cache_key` defect that stopped the engine there |
+| `17c6660` | the guard that strips `prompt_cache_key` for providers that reject it, so the engine runs on Groq |
+| `3fb41ca` | the engine on OpenRouter, measured |
+
+This document names `69fc297` as the last commit of this round. The last commit
+that changes code on the branch is `3fb41ca`, which carries the work after it: the
+engine wiring, the `prompt_cache_key` guard, the repository map, the provider chain
+and the real provider calls. The rule that keeps these documents from going stale
+is in `documentation-conventions.md`.

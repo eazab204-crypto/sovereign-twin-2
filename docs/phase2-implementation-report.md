@@ -4,9 +4,9 @@ What was built, on which commit, and why each decision was made. The evidence
 for every claim here is in `phase2-test-evidence.md`; the limits are in
 `phase2-known-limitations.md`.
 
-The commit named below is the last commit that changes code; the commits
-after it add documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `3fb41ca`; the commits after
+it add documentation only, so this document does not go stale when one lands
+(`documentation-conventions.md`).
 
 ## Where the work lives
 
@@ -30,7 +30,7 @@ to `main` and no other branch was touched.
 | `d7af8b7` | WP-9: test_run and the five-outcome taxonomy |
 | `1344f88` | git apply with index semantics |
 | `03df417` | WP-10: independent verification |
-| `a2679c8` | WP-11: the governed engine bridge (tested against a stub; see below) |
+| `a2679c8` | WP-11: the governed engine bridge (the first version; closed against a real engine at `feecb97`, see below) |
 | `c99fb30` | WP-13: the acceptance harness |
 
 The phase then closed its documents and went to the owner's machine, which found
@@ -63,9 +63,18 @@ what Linux could not. Those commits, in order:
 | `b39997c` | a select-all that selected nothing is not a success |
 | `c4b981e` | click, invoke and focus refuse what could not have worked |
 | `69fc297` | the foreground check answers only where it can |
+| `feecb97` | WP-11 against a real engine: the engine reaches the kernel's tools and nothing else |
+| `ec3a333` | the engine's base URL leaves the Phase 0 settings |
+| `d1541b8` | the provider chain: Gemini, Groq, OpenRouter, local, with six failure classes |
+| `1cd73ed` | WP-12: the repository map |
+| `d1a758f`, `94d8dd5` | the pinned tool lists gain `software.repo_map`, deliberately |
+| `7839afc` | the first real provider calls, recorded |
+| `082baa2` | Groq called for real, and the defect that stopped the engine there |
+| `17c6660` | the `prompt_cache_key` guard, so the engine runs on Groq |
+| `3fb41ca` | the engine on OpenRouter, measured |
 
-`69fc297` is the last commit that changes code: 42 commits on `phase2` before the
-documents, nothing merged to `main`. The commits after it add documentation only.
+`3fb41ca` is the last commit that changes code: 55 commits on `phase2`, nothing
+merged to `main`. The commits after it add documentation only.
 
 ## The shape of it
 

@@ -5,9 +5,9 @@ named exactly as the suite names it. A row is only as good as the test behind it
 `tests/test_phase2_matrix_is_real.py` parses this file and fails if a test named
 here does not exist, if an id appears twice, or if an id from a set is missing.
 
-The commit named below is the last commit that changes code; the commits
-after it add documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `3fb41ca`; the commits after
+it add documentation only, so this document does not go stale when one lands
+(`documentation-conventions.md`).
 
 ## Evidence classes
 
@@ -20,20 +20,19 @@ lands (`documentation-conventions.md`).
 These runs are the evidence:
 
 - **E1**: `python -m pytest tests -q` on Linux at the commit that carries this
-  file. At the last code commit, `69fc297`: 8 failed, 830 passed, 53 skipped, 10
-errors,
-  and the 18 failures and errors are the clean-baseline Playwright set.
-- **E2**: the Windows CI run at `69fc297` (run `52860636202`): **858 passed, 43
-  skipped, 0 failed** on windows-2022 and on windows-2025, work-package step 260
-  passed, 1 skipped, 640 deselected on each. The earlier green runs at `9541263`
-  and `2071b6f` carried 841 passed, 42 skipped, 0 failed each.
+  file. At the last full Linux run, `69fc297`: 8 failed, 830 passed, 53 skipped,
+  10 errors, and the 18 failures and errors are the clean-baseline Playwright set.
+- **E2**: the Windows CI run at `3fb41ca` (run `52951423206`): **881 passed, 49
+  skipped, 0 failed** on windows-2022 and on windows-2025, work-package step 268
+  passed, 7 skipped, 655 deselected on each. Every run between `9541263` and
+  `69fc297` was green on both pools too; `phase2-test-evidence.md` names each.
 - **E3**: the owner's machine. The full suite at `2caacf1`: **821 passed, 40
   skipped, 0 failed, 343s**. The native UI suite at `b39997c`: **35 passed, 4
   skipped, 0 failed**. The four manual tests: three at `c4b981e` and the elevated
   one at `2071b6f`.
 
 The per-row column records the class each row actually holds. Every row whose
-test is in the suite holds E2 as of `69fc297`, and the column says so. The rows
+test is in the suite holds E2 as of `3fb41ca`, and the column says so. The rows
 marked "written after `2caacf1`" hold E1 and E2 without E3: no native run has
 covered them since they were written. The four tests that need a person at the
 keyboard are skipped on CI and hold E3.
@@ -49,7 +48,7 @@ nowhere else; the mapping is one to one and in the same order as the review.
 | # | What it proves | Test | Outcome | Evidence |
 |---|---|---|---|---|
 | S1 | an authorised repository opens with the facts git reports, and a path outside the configured roots is refused | `tests/test_software_workspace.py::test_opening_a_repository_records_what_git_says`, `tests/test_software_workspace.py::test_the_configured_roots_are_enforced` | PASS | E1 + E2 + E3 |
-| S2 | structure is read as a tree and as files; no map is invented | `tests/test_software_read.py::test_listing_honours_the_ignore_rules`, `tests/test_software_read.py::test_the_four_read_tools_are_registered_with_the_declared_risk` | PASS for the tree and the reads; `software.repo_map` (WP-12) was not built | E1 + E2 + E3 |
+| S2 | structure is read as a tree and as files; no map is invented | `tests/test_software_read.py::test_listing_honours_the_ignore_rules`, `tests/test_software_read.py::test_the_four_read_tools_are_registered_with_the_declared_risk` | PASS for the tree, the reads and the map: `software.repo_map` ranks what the repository refers to and invents nothing it could not extract | E1 + E2 + E3 |
 | S3 | a symbol is found at the line that holds it, and a symbol that is not there returns nothing | `tests/test_software_read.py::test_search_finds_a_symbol_at_its_line`, `tests/test_software_read.py::test_search_finds_nothing_for_a_symbol_that_is_not_there` | PASS | E1 + E2 + E3 |
 | S4 | a read returns the bytes with their digest, including a non-ASCII path | `tests/test_software_read.py::test_a_utf8_file_is_returned_with_its_digest`, `tests/test_software_read.py::test_a_path_with_a_space_and_a_non_ascii_name_reads` | PASS | E1 + E2 + E3 |
 | S5 | an edit lands as exactly one hunk, and a stale base is refused with the file kept | `tests/test_software_write.py::test_a_patch_applies`, `tests/test_software_write.py::test_an_overwrite_with_a_stale_digest_is_refused_and_the_file_kept` | PASS | E1 + E2 + E3 |
@@ -133,7 +132,7 @@ python -m pytest tests -q --basetemp="$env:TEMP\st-phase2c-tmp"
 - It does not upgrade an E1 row to E3. Five rows are E1 and E2 without E3
   because they were written after the last full native run, and the column says
   so.
-- It claims E2 only through the run it names: `52860636202` at `69fc297`, green
+- It claims E2 only through the run it names: `52951423206` at `3fb41ca`, green
   on both pools. A later commit is not covered by it.
 - The Windows areas that were open when this matrix was first written are
   closed with named runs: the `taskkill` fallback is proven at E2 by both CI

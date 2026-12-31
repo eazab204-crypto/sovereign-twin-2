@@ -1,8 +1,8 @@
 # Phase 2, WP-12: the repository map
 
-The commit named below is the last commit that changes code; the commits
-after it add documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `3fb41ca`; the commits after
+it add documentation only, so this document does not go stale when one lands
+(`documentation-conventions.md`).
 
 ## What it is
 

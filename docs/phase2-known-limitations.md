@@ -4,9 +4,9 @@ Everything here is a limit of the current branch, stated so that no reader has
 to discover it later. A limitation is not a defect being hidden; it is a fact
 about what the build can and cannot do today.
 
-The commit named below is the last commit that changes code; the commits
-after it add documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `3fb41ca`; the commits after
+it add documentation only, so this document does not go stale when one lands
+(`documentation-conventions.md`).
 
 ## Evidence: what the native Windows runs changed
 
@@ -74,8 +74,8 @@ Closed after that run, with the evidence named:
 - **`taskkill /T` as the fallback**: a Windows-only test forces it by making the
   job unavailable and asserts the real taskkill swept a real grandchild. It ran
   in the full suite on both CI pools (windows-2022 and windows-2025) at
-  `9541263`, `2071b6f` and `69fc297`: 841 passed, 42 skipped, 0 failed on the
-  first two and 858 passed, 43 skipped, 0 failed at the last code commit. E2.
+  `9541263`, `2071b6f`, `69fc297` and `3fb41ca`: 841, 841, 858 and 881 passes
+  with no failures, on both pools. E2.
 - **the integrity boundary against an elevated target**: the native test that
   needs an elevated window passed on the owner's machine at `2071b6f`
   (`1 passed, 37 deselected, 1.71s`), run from a medium-integrity PowerShell with
@@ -107,7 +107,22 @@ Still unproven, and named rather than assumed:
 - one machine, one Python, one volume: Windows 10 Pro 22H2 with Python 3.12.10.
   Nothing here speaks for Windows 11 or for another interpreter;
 - a desktop that is provably idle. The native UI suite is green on his machine
-  as it stands, and no run has been made with the desktop deliberately loaded.
+  as it stands, and no run has been made with the desktop deliberately loaded;
+- **a long engine run.** Every engine conversation measured here is seconds long
+  (7.9 s on Gemini, 10.5 s on Groq, 11.8 s on OpenRouter). Nothing says how a run
+  behaves over an hour, as context grows and compaction rewrites the messages;
+- **a provider switch in the middle of a live engine conversation.** The chain
+  switches per request, and an engine run that loses its provider stops and is
+  restarted on the next one. Restarting a *conversation* on another vendor
+  mid-flight is not implemented (`phase2-provider-chain.md` says why: the
+  tool-call state is vendor-specific);
+- **a language the map has no extractor for.** Python uses `ast` and
+  JavaScript/TypeScript a regex tagger; anything else gets a tree, not a map. No
+  tree-sitter grammar was added, so this is a deviation from the plan's reuse of
+  grep-ast, recorded in `phase2-wp-12-repomap.md`;
+- **OpenRouter's configured default under the engine.** `nvidia/nemotron-3.5-super-vl:free`
+  did not finish inside the probe's window; a smaller free model was measured
+  instead, and the default is untested with the engine.
 
 ## Capability gaps
 
@@ -122,10 +137,11 @@ Still unproven, and named rather than assumed:
   against a real engine now: `openhands-sdk` 1.73.1 installed from the extra, a
   real conversation loop, the engine's actions landing on kernel tools, an
   ungranted tool refused by name, an approval pause returned as an observation
-  and a budget stop. See `phase2-wp-11-engine-evidence.md`. What is still not
-  proven: anything about a model (the replies were scripted), anything about a
-  paid provider (nothing was spent), and remote mode against an agent-server
-  container.
+  and a budget stop. A real model then drove it too: Gemini, Groq and OpenRouter
+  each completed a conversation that called a kernel tool and answered with the
+  file's content. See `phase2-wp-11-engine-evidence.md` and
+  `phase2-provider-chain.md`. What is still not proven: a long run, a mid-run
+  switch, and remote mode against an agent-server container.
 - **`network_used` is always `unknown`.** Nothing in this branch can observe the
   connection table, and the honest answer is the one reported. No network
   isolation is claimed anywhere.

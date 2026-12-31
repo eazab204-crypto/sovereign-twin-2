@@ -3,11 +3,11 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
-The commit named below is the last commit that changes code; the commits
-after it add documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `3fb41ca`; the commits after
+it add documentation only, so this document does not go stale when one lands
+(`documentation-conventions.md`).
 
-## Windows CI, at the last code commit `69fc297`: the E2 evidence
+## Windows CI: the E2 evidence
 
 The workflow's runners were assigned for the first time on 30 December. Three
 runs completed green on both pools:
@@ -17,9 +17,20 @@ runs completed green on both pools:
 | 52842739523 | `9541263` | 841 passed, 42 skipped, 0 failed | 841 passed, 42 skipped, 0 failed |
 | 52847425889 | `2071b6f` | 841 passed, 42 skipped, 0 failed | 841 passed, 42 skipped, 0 failed |
 | 52860636202 | `69fc297` | 858 passed, 43 skipped, 0 failed | 858 passed, 43 skipped, 0 failed |
+| 52863389290 | `4641804` | 858 passed, 43 skipped, 0 failed | 858 passed, 43 skipped, 0 failed |
+| 52864180156 | `5305d54` | 858 passed, 43 skipped, 0 failed | 858 passed, 43 skipped, 0 failed |
+| 52941812272 | `ec3a333` | 859 passed, 47 skipped, 0 failed | 859 passed, 47 skipped, 0 failed |
+| 52942162100 | `d1541b8` | 859 passed, 47 skipped, 0 failed | 859 passed, 47 skipped, 0 failed |
+| 52945370554 | `94d8dd5` | 880 passed, 47 skipped, 0 failed | 880 passed, 47 skipped, 0 failed |
+| 52948553768 | `082baa2` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
+| 52950076247 | `17c6660` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
+| 52951423206 | `3fb41ca` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
 
-`69fc297` is the last commit that changes code; the commits that carry these
-documents add nothing but documentation. Its work-package step
+`3fb41ca` is the last commit that changes code; the commits after it add
+documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
+the same both times - a test that pins a tool list so a new tool has to be added
+deliberately - and both are repaired at `d1a758f` and `94d8dd5`. The work-package
+step
 (`pytest tests -q -k software`) reported **260 passed, 1 skipped, 640 deselected**
 on both pools; its full-suite step reported 858 passed, 43 skipped, 0 failed on
 each. The one skip is the POSIX file-mode case, which cannot hold on NTFS.
@@ -63,7 +74,12 @@ binary. They are not caused by Phase 2 and they are not fixed by it.
 The 221 extra passes are the Phase 2 tests. The 13 extra skips are the
 Windows-only cases.
 
-## The suite at the last code commit, `69fc297`
+## The suite at `69fc297`, the last full Linux run recorded
+
+The full Linux suite has not been re-run since `69fc297`: the Linux runs after it
+were the work-package selection (`pytest tests -q -k software`), 261 to 268
+passed. The Windows CI runs in the table above cover the whole suite at every head
+since, ending at `3fb41ca`.
 
 | Command | Result |
 |---|---|
@@ -121,7 +137,7 @@ One defect surfaced in that run as a warning rather than a failure: child output
 was decoded with the Windows ANSI code page, so a UTF-8 hit, diff or path killed
 subprocess's reader thread and took the output with it. It is repaired at
 `3efeced`, and it is proven on Linux at E1 and on both Windows CI pools at
-`69fc297` at E2.
+`3fb41ca` at E2.
 
 The runs that led there, for the record: `d2b08f2` (14 failed, 793 passed, 39
 skipped, 345s), `97b87a4` (1 failed, 816 passed, 40 skipped, 336s), both
@@ -203,6 +219,26 @@ skipped, 0 failed, 39.33s**. The six cases that skip on Linux (junction,
 alternate data stream, long path, case variant, drive-relative, 8.3 alias) ran
 and passed there.
 
+## The real provider calls
+
+Made with the owner's keys from the vault, on the free tiers, nothing spent:
+
+| Call | Provider | Model | Result |
+|---|---|---|---|
+| gateway completion | Gemini | `gemini-flash-lite-latest` | answered, route `['gemini:ok']`, no fallback |
+| engine conversation | Gemini | `gemini/gemini-flash-lite-latest` | two kernel calls (`software.file_list`, `software.file_read`), the file's exact first line returned |
+| model probe | Gemini | `gemini-2.5-flash` | 404, class `model_unavailable` |
+| model probe | Gemini | `gemini-3.5-flash` | 503, class `transient` |
+| gateway completion | Groq | `openai/gpt-oss-120b` | answered in 0.2 s |
+| tool-calling request | Groq | `openai/gpt-oss-120b` | a real tool call, `software_file_read`, in 2.4 s |
+| engine conversation | Groq | `groq/openai/gpt-oss-20b` | one kernel call, the file's content returned; one 429 retried and succeeded |
+| model probe | Groq | `llama-3.3-70b-versatile` | 404, class `model_unavailable` - not on this key |
+| engine conversation | OpenRouter | `openrouter/liquid/lfm-3-1.7b:free` | one kernel call, the file's content returned; one 429 retried and succeeded |
+| model probe | OpenRouter | `z-ai/glm-5.3:free` | 429, class `rate_limited` |
+
+`phase2-provider-chain.md` carries the full record, including which models each key
+reaches and what is still not proven.
+
 ## WP-12, the repository map, and the provider chain
 
 | Suite | Result |
@@ -263,7 +299,7 @@ instruction before it waits. All four passed on the owner's machine:
 The per-package Windows runs exist through the CI work-package step rather than
 one command per package: `pytest tests -q -k software` runs every software
 package suite on windows-2022 and windows-2025 in each green run above, and at
-`69fc297` it reported 260 passed, 1 skipped, 640 deselected on both pools.
+`3fb41ca` it reported 268 passed, 7 skipped, 655 deselected on both pools.
 Per-package counts from the owner's own machine exist for WP-1 only.
 
 ## What this evidence does not cover

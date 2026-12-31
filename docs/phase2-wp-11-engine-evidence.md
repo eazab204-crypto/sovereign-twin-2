@@ -3,9 +3,9 @@
 This record covers one work package: what was run against a real OpenHands
 conversation, what it proved, and what it did not.
 
-The commit named below is the last commit that changes code; the commits
-after it add documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `3fb41ca`; the commits after
+it add documentation only, so this document does not go stale when one lands
+(`documentation-conventions.md`).
 
 ## What was broken before this
 

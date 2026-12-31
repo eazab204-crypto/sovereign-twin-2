@@ -4,15 +4,15 @@ This document states what Phase 2 is, what it has proven, and what it has not.
 It is deliberately not a claim of completion: the contract's acceptance bar is
 higher than the evidence this branch holds.
 
-The commit named below is the last commit that changes code; the commits
-after it add documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `3fb41ca`; the commits after
+it add documentation only, so this document does not go stale when one lands
+(`documentation-conventions.md`).
 
 ## Verdict
 
 **Phase 2 is acceptable on the evidence this branch holds.** It is green on
 Linux (E1), on the owner's Windows machine (E3) and on both Windows CI pools
-(E2), at the last code commit, `69fc297`. The four gaps that stood open during
+(E2), at the last code commit, `3fb41ca`. The four gaps that stood open during
 the night - the `taskkill` fallback, the elevated-integrity boundary, the native
 UI suite and the four tests that need a person at the keyboard - are closed with
 named runs. What remains is stated in the table below and in
@@ -21,13 +21,15 @@ itself is the owner's decision.
 
 | Acceptance condition | State |
 |---|---|
-| All mandatory work packages implemented | WP-1 to WP-11 and WP-13 yes; WP-12 optional and dropped |
+| All mandatory work packages implemented | WP-1 to WP-13 yes. WP-12, optional in the plan, was built as well: `software.repo_map`, with its own tests and evidence record |
 | The 20 scenarios, 15 security criteria and 22 negative tests are named with their outcomes and classes | yes: `phase2-acceptance-matrix.md`, checked by a test |
 | The 20 scenarios have recorded outcomes and evidence | the harness runs all 20 and records each outcome; the ones this branch can drive pass, the rest are recorded as they are |
-| SC1-SC20 pass at their required evidence classes | every scenario is E1 and E2 at `69fc297`; all but the five written after the last full native run also hold E3 at `2caacf1`, and the column says which |
+| SC1-SC20 pass at their required evidence classes | every scenario is E1 and E2 at `3fb41ca`; all but the five written after the last full native run also hold E3 at `2caacf1`, and the column says which |
 | N1-N22 pass | yes: named one row each in `phase2-acceptance-matrix.md`, each with the test that proves it, its outcome and its class, and `tests/test_phase2_matrix_is_real.py` fails if a named test does not exist |
-| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at `9541263`, `2071b6f` and `69fc297` (858 passed, 43 skipped, 0 failed at the last code commit); on Linux at `69fc297`, 8 failed and 10 errors, the clean-baseline Playwright set, identical to `a2c5136` |
+| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at every green run from `9541263` to `3fb41ca` (881 passed, 49 skipped, 0 failed at the last code commit); on Linux at `69fc297`, the last full Linux run, 8 failed and 10 errors, the clean-baseline Playwright set, identical to `a2c5136` |
 | Native Windows E3 for every Windows-dependent capability | the full suite ran on the owner's machine at `2caacf1`: 821 passed, 40 skipped, 0 failed, 343s. The native UI suite is green at `b39997c`: 35 passed, 4 skipped. The four tests that need a person at the keyboard all passed: three at `c4b981e`, the elevated one at `2071b6f`. The Job Object, containment, the `taskkill` fallback, the elevated boundary and native UI are all measured on the platform they were written for |
+| The engine reaches the kernel and nothing else | yes: the engine is offered the kernel's tools, `include_default_tools=[]`, and a run without a governed bridge is refused (`phase2-wp-11-engine-evidence.md`) |
+| The engine runs on every configured provider | yes, measured: Gemini, Groq and OpenRouter each completed a real conversation that called a kernel tool and answered with the file's content (`phase2-provider-chain.md`) |
 | Every receipt and the audit ledger verify | yes on E1 |
 | The four closing documents exist | yes: this file, the implementation report, the test evidence, the known limitations |
 | No unauthorized remote mutation | correct: one branch, pushes only, nothing merged, nothing deleted except the superseded `phase2/wp-1-workspace` on the owner's instruction |
@@ -91,5 +93,7 @@ declare.
 4. ~~Run the native UI suite and the tests that need a person at the keyboard on
    the owner's machine.~~ Done: 35 passed, 4 skipped at `b39997c`, and all four
    manual tests passed, three at `c4b981e` and the elevated one at `2071b6f`.
-5. ~~Make CI green at the last code commit.~~ Done: run `52860636202` at `69fc297`,
+5. ~~Make CI green at the last code commit.~~ Done at every head; the last run,
+   `52951423206` at `3fb41ca`, reports 881 passed, 49 skipped, 0 failed on both
+   pools. The earlier run, `52860636202` at `69fc297`,
    858 passed, 43 skipped, 0 failed on windows-2022 and on windows-2025.

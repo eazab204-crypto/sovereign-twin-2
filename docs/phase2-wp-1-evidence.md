@@ -4,9 +4,9 @@ This record covers one work package only. It names what was run, where, and
 what each result is evidence for. Nothing here is a claim about Windows
 behaviour that was not observed on Windows.
 
-The commit named below is the last commit that changes code; the commits
-after it add documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `3fb41ca`; the commits after
+it add documentation only, so this document does not go stale when one lands
+(`documentation-conventions.md`).
 
 ## Content under test
 
