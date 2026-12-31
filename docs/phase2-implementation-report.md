@@ -73,8 +73,11 @@ what Linux could not. Those commits, in order:
 | `17c6660` | the `prompt_cache_key` guard, so the engine runs on Groq |
 | `3fb41ca` | the engine on OpenRouter, measured |
 
-`3fb41ca` is the last commit that changes code: 55 commits on `phase2`, nothing
-merged to `main`. The commits after it add documentation only.
+`3fb41ca` is the last commit that changes code; every commit after it adds
+documentation only. The branch is built on `a2c5136` and nothing is merged to
+`main`. The number of commits is not stated here on purpose: it moves with every
+documentation commit, while the base, the last code-changing commit and the
+code-versus-documentation line do not.
 
 ## The shape of it
 

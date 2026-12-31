@@ -3,6 +3,20 @@
 This record covers one work package: what was run against a real OpenHands
 conversation, what it proved, and what it did not.
 
+It holds **two separate evidence records**, and they must not be read as one:
+
+1. **The scripted probe.** A real SDK conversation loop with a local scripted
+   model endpoint on loopback standing in for the model. No external provider was
+   contacted, no API key was used, and no quota was spent. What it proves is the
+   plumbing between the engine and the kernel.
+2. **The real Gemini run.** A real governed engine conversation driven by a real
+   model, through the owner's free-tier Gemini credential. No paid usage was
+   reported and nothing was spent. What it proves is that a real model drives
+   this bridge.
+
+Everything here about how a model behaves comes from record 2 alone. The scripted
+probe says nothing about model behaviour, because its replies were scripted.
+
 The last commit that changes code on this branch is `3fb41ca`; the commits after
 it add documentation only, so this document does not go stale when one lands
 (`documentation-conventions.md`).
@@ -34,11 +48,15 @@ visible; no amount of stub testing would have.
 4. `software/scripted_model.py` is a deterministic OpenAI-compatible endpoint on
    loopback, so an engine run does not need a paid provider or a key.
 
-## The run
+## The scripted probe
 
 `python tools/openhands_engine_probe.py` on the owner's Linux container, Python
 3.12.16, `openhands-sdk` 1.73.1 and `openhands-tools` 1.73.1 installed from the
-`openhands` extra. Three conversations, all real SDK runs, model replies scripted:
+`openhands` extra. Three conversations, all real SDK runs. The model end is
+`software/scripted_model.py`, a deterministic OpenAI-compatible endpoint on
+loopback: no external provider was called, no API key was used, and nothing was
+spent. The scripted endpoint is what the runs below share, and it is why they
+say nothing about model behaviour.
 
 | Run | Granted tools | What the engine did | What the kernel did |
 |---|---|---|---|
@@ -91,10 +109,11 @@ executed, `operation.replayed` for the repeated identical read, and no
 
 ## A real-model run, 31 December
 
-The scripted run above proves the plumbing. A second run, later the same day,
+The scripted runs above prove the plumbing. A second run, later the same day,
 replaced the script with a real model: Gemini `gemini-flash-lite-latest` through
 the same governed bridge, with `software.file_list` and `software.file_read`
-granted.
+granted. This is the only record in this document that used a provider and a
+credential.
 
 The model listed the directory, read `README.md` and answered
 `sovereign twin says hello` - the file's exact first line. Two kernel calls, both
@@ -111,10 +130,10 @@ this key); `gemini-3.5-flash` returned 503 (`transient`). Both are recorded in
   call the tools it is given; it says nothing about how a model plans, recovers
   from a refusal, or reacts to a pause, because that run did not exercise any of
   those paths.
-- **Nothing about a paid provider.** No key was used, nothing was spent, and no
-  provider was contacted. Running against a real model needs either a free-tier
-  key the owner already holds (Gemini or Groq are both in his vault, and using
-  one needs his word) or a local model.
+- **Nothing about a paid provider.** Both records stayed on free or local
+  ground: the scripted probe contacted no provider at all and used no key, and the
+  Gemini run used the owner's free-tier credential with no paid usage reported. No
+  paid tier, no card and no credit was exercised anywhere in this record.
 - **Nothing about remote mode.** `RemoteWorkspace` against an agent-server
   container was not exercised; no container runtime is present here.
 - **Nothing about a long run.** The probe's runs take seconds. Iteration limits,

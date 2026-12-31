@@ -8,6 +8,13 @@ The last commit that changes code on this branch is `3fb41ca`; the commits after
 it add documentation only, so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
+Three of those four entries have been run for real, end to end, through the
+engine: Gemini, Groq and OpenRouter. The fourth, the local model, is configured
+and has not been: no local server was present in this environment, so nothing
+here speaks for local inference under the engine. That distinction is kept
+explicitly in "What is proven, provider by provider" below, and nothing in this
+document should be read as a claim that the local entry passed the same test.
+
 ## The order, and why
 
 The order is by strength for this workload - tool calling, multi-step agentic
@@ -167,6 +174,24 @@ rather than having to guess.
 | Gemini | **yes** - answered, `gemini-flash-lite-latest` | **yes** - real tool call in a real conversation | **yes** - two kernel tools, file's exact content returned |
 | Groq | **yes** - answered in 0.2 s | **yes** - `software_file_read` returned as a tool call in 2.4 s | **yes** - after the `prompt_cache_key` guard, one kernel tool call and the file's content |
 | OpenRouter | **yes** - one model answered, one was rate-limited | **yes** - real tool call in a real conversation | **yes** - one kernel tool call, the file's exact content returned |
+| Local (Ollama) | configured, **not verified** - no local server was present | **not verified** | **not verified** - no engine conversation was run on it |
+
+Read that table as two groups, because the difference matters:
+
+- **Demonstrated real end-to-end engine conversations: Gemini, Groq, OpenRouter.**
+  Each was a real conversation, on the owner's free-tier key, in which the model
+  called a kernel tool and answered with the file's content.
+- **Configured, and unverified end to end: the local model (Ollama).** It is the
+  fourth and last entry in the order and `gateway.describe()` lists it, and that
+  is the whole of its status here. No gateway completion, no tool-calling request
+  and no engine conversation was run against it in this record, because no local
+  server was present (`model-providers.md` records the same gap). Configured is
+  not the same as proven, and the local entry is the one place in this chain
+  where only the first is true.
+
+The configured order and the fallback design are unchanged by that: the chain
+still ends with the local model, and a run that reaches it is recorded as having
+switched, exactly like any other switch.
 
 ## The engine on OpenRouter, measured
 
@@ -185,16 +210,18 @@ provider failure, and it is recorded rather than smoothed over.
 
 ## What is not proven
 
-- **Nothing about a long run.** Every engine run here is seconds long.
-- **A long run on any provider.** Every run here is seconds. Nothing says how the
-  chain behaves after an hour, or across a switch in the middle of a real
+- **A long run, on any provider.** Every engine conversation and every real call
+  here is seconds long and one or two requests. Nothing here says how the chain
+  behaves after an hour of work, or across a mid-run switch on a real engine
   conversation.
-- **No long run.** Every real call here is one or two requests. Nothing here says
-  how the chain behaves after an hour of work, or across a mid-run switch on a
-  real engine conversation.
+- **The local provider under the engine.** The fourth entry in the order has no
+  gateway completion, no tool-calling request and no engine conversation measured
+  here, because no local server was present. It is configured and unverified, not
+  proven.
 - **Groq's free-plan numbers** are not published; the console shows them.
 - **Gemini's per-model free RPM/RPD** are not published on the pages read here.
-- **OpenRouter's key state** is unconfirmed: the earlier key was deleted by
-  mistake and what was sent afterwards was never verified. The chain treats a
-  rejected key as `auth_failed` and moves on, so a dead key costs one attempt, not
-  the run.
+- **OpenRouter's key state** was verified on 31 December: the key reports
+  `is_free_tier: true`, `usage: 0` and 50 free requests a day, and the engine run
+  recorded above was made with it. The allowance is small and that run used a
+  handful of it; how far it stretches is unmeasured. The chain treats a rejected
+  key as `auth_failed` and moves on, so a dead key costs one attempt, not the run.
