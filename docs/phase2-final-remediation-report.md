@@ -4,10 +4,11 @@ Three findings from the external review, closed where the code was wrong, with
 the regression tests that hold them closed. This report says what was measured,
 on which commit, on which platform, and what is still unverified.
 
-The last commit that changes code on this branch is `cda8fa2`: `4321ea9` carries
-the three corrections and their tests, and `cda8fa2` fixes two defects in those
-new tests that the Windows pools found (a missing repository identity, and a tab
-in a file name, which Windows cannot create). No product code changed after
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only. `4321ea9` carries the three corrections, and
+`cda8fa2` fixes two defects in the tests those corrections added that the Windows
+pools found (a missing repository identity, and a tab in a file name, which
+Windows cannot create). No product code changed after
 `4321ea9`. The commit that carries this report adds documentation only, so this
 document does not go stale when a later one lands (`documentation-conventions.md`).
 

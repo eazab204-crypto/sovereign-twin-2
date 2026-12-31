@@ -4,9 +4,9 @@ Everything here is a limit of the current branch, stated so that no reader has
 to discover it later. A limitation is not a defect being hidden; it is a fact
 about what the build can and cannot do today.
 
-The last commit that changes code on this branch is `cda8fa2`; the commits after
-it add documentation only, so this document does not go stale when one lands
-(`documentation-conventions.md`).
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
 
 ## Evidence: what the native Windows runs changed
 
@@ -98,7 +98,7 @@ Closed after that, with the evidence named:
   machine - `test_win32_reports_real_input`, `test_win32_detects_lock_and_unlock`
   and `test_win32_does_not_treat_video_or_reading_as_input` at `c4b981e`, and
   `test_an_elevated_target_is_refused_natively` at `2071b6f` - and all four passed
-  again at `cda8fa2`, the last code commit, one target at a time with
+  again at `cda8fa2`, the last commit that changed tests, one target at a time with
   `--run-native-manual`. E3.
 
 Still unproven, and named rather than assumed:

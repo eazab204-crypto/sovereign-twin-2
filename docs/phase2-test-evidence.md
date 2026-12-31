@@ -3,9 +3,9 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
-The last commit that changes code on this branch is `cda8fa2`; the commits after
-it add documentation only, so this document does not go stale when one lands
-(`documentation-conventions.md`).
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
 
 ## Windows CI: the E2 evidence
 
@@ -32,8 +32,8 @@ runs completed green on both pools:
 | 52963926242 | `cb7da38` | 946 passed, 52 skipped, 0 failed | 946 passed, 52 skipped, 0 failed |
 | 52976866374 | `48fde10` | 946 passed, 52 skipped, 0 failed | 946 passed, 52 skipped, 0 failed |
 
-`cda8fa2` is the last commit that changes code; the commits after it add
-documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
 the same both times - a test that pins a tool list so a new tool has to be added
 deliberately - and both are repaired at `d1a758f` and `94d8dd5`. The run at
 `5d1f572` failed on two tests in the new path file, both defects in the test
@@ -323,7 +323,7 @@ The per-package Windows runs exist through the CI work-package step rather than
 one command per package: `pytest tests -q -k software` runs every software
 package suite on windows-2022 and windows-2025 in each green run above, and at
 `3fb41ca` it reported 268 passed, 7 skipped, 655 deselected on both pools, and at
-the last code commit, `cda8fa2`, 277 passed, 8 skipped, 713 deselected on each.
+`cda8fa2`, the last commit that changed tests, 277 passed, 8 skipped, 713 deselected on each.
 Per-package counts from the owner's own machine exist for WP-1 only.
 
 ## What this evidence does not cover

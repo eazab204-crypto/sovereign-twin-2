@@ -5,9 +5,9 @@ named exactly as the suite names it. A row is only as good as the test behind it
 `tests/test_phase2_matrix_is_real.py` parses this file and fails if a test named
 here does not exist, if an id appears twice, or if an id from a set is missing.
 
-The last commit that changes code on this branch is `cda8fa2`; the commits after
-it add documentation only, so this document does not go stale when one lands
-(`documentation-conventions.md`).
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
 
 ## Evidence classes
 
@@ -22,8 +22,8 @@ These runs are the evidence:
 - **E1**: `python -m pytest tests -q` on Linux at the commit that carries this
   file. At the last full Linux run, `69fc297`: 8 failed, 830 passed, 53 skipped,
   10 errors, and the 18 failures and errors are the clean-baseline Playwright set.
-- **E2**: the Windows CI runs. At the last code commit, `cda8fa2` (run
-  `52963926242`, the same code as `cb7da38`): **946 passed, 52 skipped, 0 failed**
+- **E2**: the Windows CI runs. At `cda8fa2`, the last commit that changed tests
+  (run `52963926242`, at the documentation-only `cb7da38`): **946 passed, 52 skipped, 0 failed**
   on windows-2022 and on windows-2025, work-package step 277 passed, 8 skipped,
   713 deselected on each. At `3fb41ca` (run `52951423206`): 881 passed, 49
   skipped, 0 failed. Every run between `9541263` and `69fc297` was green on both
@@ -32,7 +32,7 @@ These runs are the evidence:
 - **E3**: the owner's machine. The full suite at `2caacf1`: **821 passed, 40
   skipped, 0 failed, 343s**. The native UI suite at `b39997c`: **35 passed, 4
   skipped, 0 failed**. The four manual tests: three at `c4b981e` and the elevated
-  one at `2071b6f`, and all four again at `cda8fa2`, the last code commit, one
+  one at `2071b6f`, and all four again at `cda8fa2`, the last commit that changed tests, one
   target at a time.
 
 The per-row column records the class each row actually holds. Every row whose

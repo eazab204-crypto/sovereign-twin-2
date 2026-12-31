@@ -4,9 +4,9 @@ This record covers one work package only. It names what was run, where, and
 what each result is evidence for. Nothing here is a claim about Windows
 behaviour that was not observed on Windows.
 
-The last commit that changes code on this branch is `cda8fa2`; the commits after
-it add documentation only, so this document does not go stale when one lands
-(`documentation-conventions.md`).
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
 
 ## Content under test
 

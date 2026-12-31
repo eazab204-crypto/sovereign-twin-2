@@ -4,9 +4,9 @@ What was built, on which commit, and why each decision was made. The evidence
 for every claim here is in `phase2-test-evidence.md`; the limits are in
 `phase2-known-limitations.md`.
 
-The last commit that changes code on this branch is `cda8fa2`; the commits after
-it add documentation only, so this document does not go stale when one lands
-(`documentation-conventions.md`).
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
 
 ## Where the work lives
 
@@ -75,12 +75,11 @@ what Linux could not. Those commits, in order:
 | `4321ea9` | the three external review findings: git parsed rather than read at `argv[1]`, git paths read NUL-separated, and a survivor sweep whose unknown is no longer a pass |
 | `cda8fa2` | two defects in the new path tests that the Windows pools found, no product change |
 
-`cda8fa2` is the last commit that changes code; every commit after it adds
-documentation only, `3fb41ca` among them, which records the OpenRouter engine
-measurement. The branch is built on `a2c5136` and nothing is
-merged to `main`. The number of commits is not stated here on purpose: it moves
-with every documentation commit, while the base, the last code-changing commit
-and the code-versus-documentation line do not.
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only, `3fb41ca` among them, which records the
+OpenRouter engine measurement. The branch is built on `a2c5136`. The number of
+commits is not stated here on purpose: it moves with every documentation commit,
+while the base and those two commits do not.
 
 ## The shape of it
 

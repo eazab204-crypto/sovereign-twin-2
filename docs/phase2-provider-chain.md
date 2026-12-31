@@ -4,9 +4,9 @@ Gemini, then Groq, then OpenRouter, then the local model. This document records
 the order, why it is that order, what makes the chain move on, and what the chain
 does not do.
 
-The last commit that changes code on this branch is `cda8fa2`; the commits after
-it add documentation only, so this document does not go stale when one lands
-(`documentation-conventions.md`).
+Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
+`cda8fa2` changes documentation only, so this document does not go stale when one
+lands (`documentation-conventions.md`).
 
 Three of those four entries have been run for real, end to end, through the
 engine: Gemini, Groq and OpenRouter. The fourth, the local model, is configured
