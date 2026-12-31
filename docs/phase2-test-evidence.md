@@ -39,7 +39,15 @@ deliberately - and both are repaired at `d1a758f` and `94d8dd5`. The run at
 `5d1f572` failed on two tests in the new path file, both defects in the test
 itself rather than in the product: a fixture that gave the repository no git
 identity, and a tab in a file name, which Windows cannot create. Both are
-repaired at `cda8fa2`, which is why the runs after it carry 946 passes. The work-package
+repaired at `cda8fa2`, which is why the runs after it carry 946 passes.
+
+The run at `dc18ad7` needed a second attempt, and both attempts are on the record.
+The first failed one test, `test_a_non_zero_exit_code_is_a_result_not_an_exception`,
+on windows-2025 only - the same attempt passed it on windows-2022 - and the failed
+job re-ran green on both pools at the same commit. That test is untouched by this
+work, and it passed on the same code in every other run, including the eight
+consecutive local runs made while investigating it. It is written down because a
+run that failed once and passed once is not the same thing as a run that passed. The work-package
 step
 (`pytest tests -q -k software`) reported **260 passed, 1 skipped, 640 deselected**
 on both pools; its full-suite step reported 858 passed, 43 skipped, 0 failed on
