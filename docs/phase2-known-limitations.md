@@ -4,9 +4,8 @@ Everything here is a limit of the current branch, stated so that no reader has
 to discover it later. A limitation is not a defect being hidden; it is a fact
 about what the build can and cannot do today.
 
-The last commit that changes code on this branch is `17c6660`; the commits after
-it add documentation only - `3fb41ca` among them, which records the OpenRouter
-measurement - so this document does not go stale when one lands
+The last commit that changes code on this branch is `cda8fa2`; the commits after
+it add documentation only, so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
 ## Evidence: what the native Windows runs changed
@@ -124,6 +123,18 @@ Still unproven, and named rather than assumed:
 - **OpenRouter's configured default under the engine.** `nvidia/nemotron-3.5-super-vl:free`
   did not finish inside the probe's window; a smaller free model was measured
   instead, and the default is untested with the engine.
+
+## From the final remediation
+
+The three findings of the external review were closed at `cda8fa2`
+(`phase2-final-remediation-report.md`). Four limits that remediation left in place
+belong on this list, and they are stated there in full: git `-C` remains allowed
+for read-only subcommands; `git log --name-only` is still line-split, for display
+only; `software.command_shell`, when the owner enables it, is outside the argv
+classifier and keeps its existing gate; and `python -c` remains an
+approval-gated route to arbitrary code. A descendant that leaves its process
+group is outside the survivor sweep on POSIX, and long-run behaviour of that
+sweep is unmeasured.
 
 ## Capability gaps
 

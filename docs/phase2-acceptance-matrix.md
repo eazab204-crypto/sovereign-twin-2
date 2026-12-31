@@ -5,9 +5,8 @@ named exactly as the suite names it. A row is only as good as the test behind it
 `tests/test_phase2_matrix_is_real.py` parses this file and fails if a test named
 here does not exist, if an id appears twice, or if an id from a set is missing.
 
-The last commit that changes code on this branch is `17c6660`; the commits after
-it add documentation only - `3fb41ca` among them, which records the OpenRouter
-measurement - so this document does not go stale when one lands
+The last commit that changes code on this branch is `cda8fa2`; the commits after
+it add documentation only, so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
 ## Evidence classes
@@ -23,17 +22,20 @@ These runs are the evidence:
 - **E1**: `python -m pytest tests -q` on Linux at the commit that carries this
   file. At the last full Linux run, `69fc297`: 8 failed, 830 passed, 53 skipped,
   10 errors, and the 18 failures and errors are the clean-baseline Playwright set.
-- **E2**: the Windows CI run at `3fb41ca` (run `52951423206`): **881 passed, 49
-  skipped, 0 failed** on windows-2022 and on windows-2025, work-package step 268
-  passed, 7 skipped, 655 deselected on each. Every run between `9541263` and
-  `69fc297` was green on both pools too; `phase2-test-evidence.md` names each.
+- **E2**: the Windows CI runs. At the last code commit, `cda8fa2` (run
+  `52963926242`, the same code as `cb7da38`): **946 passed, 52 skipped, 0 failed**
+  on windows-2022 and on windows-2025, work-package step 277 passed, 8 skipped,
+  713 deselected on each. At `3fb41ca` (run `52951423206`): 881 passed, 49
+  skipped, 0 failed. Every run between `9541263` and `69fc297` was green on both
+  pools too; `phase2-test-evidence.md` names each, including the two that failed
+  and why.
 - **E3**: the owner's machine. The full suite at `2caacf1`: **821 passed, 40
   skipped, 0 failed, 343s**. The native UI suite at `b39997c`: **35 passed, 4
   skipped, 0 failed**. The four manual tests: three at `c4b981e` and the elevated
   one at `2071b6f`.
 
 The per-row column records the class each row actually holds. Every row whose
-test is in the suite holds E2 as of `3fb41ca`, and the column says so. The rows
+test is in the suite holds E2 as of `cda8fa2`, and the column says so. The rows
 marked "written after `2caacf1`" hold E1 and E2 without E3: no native run has
 covered them since they were written. The four tests that need a person at the
 keyboard are skipped on CI and hold E3.
@@ -133,8 +135,9 @@ python -m pytest tests -q --basetemp="$env:TEMP\st-phase2c-tmp"
 - It does not upgrade an E1 row to E3. Five rows are E1 and E2 without E3
   because they were written after the last full native run, and the column says
   so.
-- It claims E2 only through the run it names: `52951423206` at `3fb41ca`, green
-  on both pools. A later commit is not covered by it.
+- It claims E2 only through the runs it names: `52963926242` at the last code
+  commit and `52951423206` before it, both green on both pools. A later commit is
+  not covered by them.
 - The Windows areas that were open when this matrix was first written are
   closed with named runs: the `taskkill` fallback is proven at E2 by both CI
   pools and by the native run at `2caacf1`; the integrity boundary against an

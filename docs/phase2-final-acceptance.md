@@ -4,16 +4,17 @@ This document states what Phase 2 is, what it has proven, and what it has not.
 It is deliberately not a claim of completion: the contract's acceptance bar is
 higher than the evidence this branch holds.
 
-The last commit that changes code on this branch is `17c6660`; the commits after
-it add documentation only - `3fb41ca` among them, which records the OpenRouter
-measurement - so this document does not go stale when one lands
+The last commit that changes code on this branch is `cda8fa2`; the commits after
+it add documentation only, so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
 ## Verdict
 
-**Phase 2 is acceptable on the evidence this branch holds.** It is green on
-Linux (E1), on the owner's Windows machine (E3) and on both Windows CI pools
-(E2), at the last code commit, `17c6660`. The four gaps that stood open during
+**Phase 2 is acceptable on the evidence this branch holds.** It is green on both
+Windows CI pools (E2) at the last code commit, `cda8fa2` - 946 passed, 52
+skipped, 0 failed - on Linux (E1) at the same commit apart from the documented
+browser baseline, and on the owner's Windows machine (E3): the full suite at
+`2caacf1`, and every native target the remediation touched at `cda8fa2`. The four gaps that stood open during
 the night - the `taskkill` fallback, the elevated-integrity boundary, the native
 UI suite and the four tests that need a person at the keyboard - are closed with
 named runs. What remains is stated in the table below and in
@@ -27,12 +28,13 @@ itself is the owner's decision.
 | The 20 scenarios have recorded outcomes and evidence | the harness runs all 20 and records each outcome; the ones this branch can drive pass, the rest are recorded as they are |
 | SC1-SC15 pass at their required evidence classes | yes: every security criterion is E1 and E2 at `3fb41ca`, and all but SC10 also hold E3 at `2caacf1`; the matrix's class column says which for every row, and SC10's second test was written after that native run |
 | N1-N22 pass | yes: named one row each in `phase2-acceptance-matrix.md`, each with the test that proves it, its outcome and its class, and `tests/test_phase2_matrix_is_real.py` fails if a named test does not exist |
-| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at every green run from `9541263` to `3fb41ca` (881 passed, 49 skipped, 0 failed at the last code commit, `17c6660`); on Linux at `69fc297`, the last full Linux run, 8 failed and 10 errors, the clean-baseline Playwright set, identical to `a2c5136` |
+| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at every green run from `9541263` to `cda8fa2` (946 passed, 52 skipped, 0 failed at the last code commit); on Linux at `69fc297`, the last full Linux CI run, 8 failed and 10 errors, the clean-baseline Playwright set, identical to `a2c5136`, and the same baseline at `cda8fa2` in the remediation container: 920 passed, 60 skipped, 8 failed, 10 errors |
 | Native Windows E3 for every Windows-dependent capability | the full suite ran on the owner's machine at `2caacf1`: 821 passed, 40 skipped, 0 failed, 343s. The native UI suite is green at `b39997c`: 35 passed, 4 skipped. The four tests that need a person at the keyboard all passed: three at `c4b981e`, the elevated one at `2071b6f`. The Job Object, containment, the `taskkill` fallback, the elevated boundary and native UI are all measured on the platform they were written for |
 | The engine reaches the kernel and nothing else | yes: the engine is offered the kernel's tools, `include_default_tools=[]`, and a run without a governed bridge is refused (`phase2-wp-11-engine-evidence.md`) |
 | The engine runs on the cloud providers, measured | yes: Gemini, Groq and OpenRouter each completed a real engine conversation that called a kernel tool and answered with the file's content (`phase2-provider-chain.md`). The fourth entry in the chain, the local model, is configured but has no engine run: its end-to-end execution is unverified, and this document does not claim otherwise |
+| The three external review findings are closed | yes: `phase2-final-remediation-report.md` - the git policy bypass, the whitespace-split paths and the survivor verification that accepted an unknown, each with its regression tests and its evidence on Linux, both Windows pools and the owner's machine. The report's decision is PASS - READY FOR OWNER ACCEPTANCE |
 | Every receipt and the audit ledger verify | yes on E1 |
-| The four closing documents exist | yes: this file, the implementation report, the test evidence, the known limitations |
+| The closing documents exist | yes: this file, the implementation report, the test evidence, the known limitations, and the remediation report |
 | No unauthorized remote mutation | correct: one branch, pushes only, nothing merged, nothing deleted except the superseded `phase2/wp-1-workspace` on the owner's instruction |
 
 ## What stands between this and acceptance
@@ -94,7 +96,8 @@ declare.
 4. ~~Run the native UI suite and the tests that need a person at the keyboard on
    the owner's machine.~~ Done: 35 passed, 4 skipped at `b39997c`, and all four
    manual tests passed, three at `c4b981e` and the elevated one at `2071b6f`.
-5. ~~Make CI green at the last code commit.~~ Done at every head; the last run,
-   `52951423206` at `3fb41ca`, reports 881 passed, 49 skipped, 0 failed on both
-   pools. The earlier run, `52860636202` at `69fc297`,
-   858 passed, 43 skipped, 0 failed on windows-2022 and on windows-2025.
+5. ~~Make CI green at the last code commit.~~ Done at every head. The last run at
+   the last code commit, `52963926242` at `cb7da38` (the same code as `cda8fa2`),
+   reports 946 passed, 52 skipped, 0 failed on both pools. The run at `3fb41ca`,
+   `52951423206`, reported 881 passed, 49 skipped, 0 failed, and the earlier
+   `52860636202` at `69fc297` reported 858 passed, 43 skipped, 0 failed.

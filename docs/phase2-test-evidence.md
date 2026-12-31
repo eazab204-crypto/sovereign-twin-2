@@ -3,9 +3,8 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
-The last commit that changes code on this branch is `17c6660`; the commits after
-it add documentation only - `3fb41ca` among them, which records the OpenRouter
-measurement - so this document does not go stale when one lands
+The last commit that changes code on this branch is `cda8fa2`; the commits after
+it add documentation only, so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
 ## Windows CI: the E2 evidence
@@ -26,11 +25,21 @@ runs completed green on both pools:
 | 52948553768 | `082baa2` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
 | 52950076247 | `17c6660` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
 | 52951423206 | `3fb41ca` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
+| 52957071039 | `f2c798d` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
+| 52958137161 | `4e91f73` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
+| 52962130100 | `5d1f572` | **2 failed**, 276 passed, 7 skipped | **2 failed**, 276 passed, 7 skipped |
+| 52962807486 | `0ae8612` | 946 passed, 52 skipped, 0 failed | 946 passed, 52 skipped, 0 failed |
+| 52963926242 | `cb7da38` | 946 passed, 52 skipped, 0 failed | 946 passed, 52 skipped, 0 failed |
+| 52976866374 | `48fde10` | 946 passed, 52 skipped, 0 failed | 946 passed, 52 skipped, 0 failed |
 
-`17c6660` is the last commit that changes code; the commits after it add
-documentation only, `3fb41ca` included. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
+`cda8fa2` is the last commit that changes code; the commits after it add
+documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
 the same both times - a test that pins a tool list so a new tool has to be added
-deliberately - and both are repaired at `d1a758f` and `94d8dd5`. The work-package
+deliberately - and both are repaired at `d1a758f` and `94d8dd5`. The run at
+`5d1f572` failed on two tests in the new path file, both defects in the test
+itself rather than in the product: a fixture that gave the repository no git
+identity, and a tab in a file name, which Windows cannot create. Both are
+repaired at `cda8fa2`, which is why the runs after it carry 946 passes. The work-package
 step
 (`pytest tests -q -k software`) reported **260 passed, 1 skipped, 640 deselected**
 on both pools; its full-suite step reported 858 passed, 43 skipped, 0 failed on
@@ -294,13 +303,15 @@ instruction before it waits. All four passed on the owner's machine:
 | `test_win32_reports_real_input` | `c4b981e` | passed |
 | `test_win32_detects_lock_and_unlock` | `c4b981e` | passed |
 | `test_win32_does_not_treat_video_or_reading_as_input` | `c4b981e` | passed |
+| all four of the above, re-run by hand with `--run-native-manual` | `cda8fa2` | passed, one target at a time, on Windows 10 Pro 22H2 |
 
 ## Native Windows, WP-2 onwards, per package
 
 The per-package Windows runs exist through the CI work-package step rather than
 one command per package: `pytest tests -q -k software` runs every software
 package suite on windows-2022 and windows-2025 in each green run above, and at
-`3fb41ca` it reported 268 passed, 7 skipped, 655 deselected on both pools.
+`3fb41ca` it reported 268 passed, 7 skipped, 655 deselected on both pools, and at
+the last code commit, `cda8fa2`, 277 passed, 8 skipped, 713 deselected on each.
 Per-package counts from the owner's own machine exist for WP-1 only.
 
 ## What this evidence does not cover
