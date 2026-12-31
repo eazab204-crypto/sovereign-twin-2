@@ -203,6 +203,24 @@ skipped, 0 failed, 39.33s**. The six cases that skip on Linux (junction,
 alternate data stream, long path, case variant, drive-relative, 8.3 alias) ran
 and passed there.
 
+## WP-11, the engine bridge against a real engine
+
+The `openhands` extra was installed (sdk 1.73.1, tools 1.73.1) on Python 3.12.16,
+and three real SDK conversations were run through the bridge with a scripted
+model endpoint on loopback:
+
+| Run | Result |
+|---|---|
+| `tools/openhands_engine_probe.py` | 11 expectations, 11 passed |
+| `tests/test_software_engine_real.py` | 5 passed in 41s |
+
+The engine's granted action ran as a kernel tool call and came back as an
+observation; the ungranted tool was refused by name before any of our code ran;
+the approval pause returned as an observation naming the approval; the budget
+stopped the second action and named itself. No key was used and nothing was
+spent. `phase2-wp-11-engine-evidence.md` is the record, including what it does
+not prove.
+
 ## Native Windows, the UI suite, at `1fd0597` and `b39997c`
 
 The native UI suite drives a real window on the owner's machine. It ran twice on
@@ -238,7 +256,9 @@ Per-package counts from the owner's own machine exist for WP-1 only.
 
 ## What this evidence does not cover
 
-- No real OpenHands SDK run: the bridge is tested against a stub.
+- No run against a real model: the engine runs are real conversations with a
+  scripted endpoint, and `phase2-wp-11-engine-evidence.md` says exactly what that
+  does and does not prove.
 - No network observation: `network_used` is `unknown` by design.
 - One machine, one interpreter, one volume: Windows 10 Pro 22H2 with Python
   3.12.10 on the owner's side, Python 3.12 on the runners. Nothing here speaks

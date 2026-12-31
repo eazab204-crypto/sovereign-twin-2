@@ -113,11 +113,14 @@ Still unproven, and named rather than assumed:
 
 - **WP-12, the repository map, is not implemented.** It is optional in the plan;
   the fallback (file tree plus search) is what Phase 2 ships.
-- **WP-11 is proven at the boundary, not against the engine.** The bridge that
-  turns an engine action into a kernel tool call, the run's own allowlist, the
-  budget and the approval pause are all tested against a stub. The OpenHands SDK
-  is an optional extra (`pip install -e ".[openhands]"`) that is not installed
-  in this environment, so no real engine run has been made.
+- ~~WP-11 is proven at the boundary, not against the engine.~~ It is proven
+  against a real engine now: `openhands-sdk` 1.73.1 installed from the extra, a
+  real conversation loop, the engine's actions landing on kernel tools, an
+  ungranted tool refused by name, an approval pause returned as an observation
+  and a budget stop. See `phase2-wp-11-engine-evidence.md`. What is still not
+  proven: anything about a model (the replies were scripted), anything about a
+  paid provider (nothing was spent), and remote mode against an agent-server
+  container.
 - **`network_used` is always `unknown`.** Nothing in this branch can observe the
   connection table, and the honest answer is the one reported. No network
   isolation is claimed anywhere.

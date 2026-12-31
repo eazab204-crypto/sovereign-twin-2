@@ -15,9 +15,11 @@ from .artifacts import ArtifactStore
 from .browser.playwright_engine import extract_page
 from .context import ExecutionContext
 from .errors import SovereignError
+from .execution.executor import ToolExecutor
 from .policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
 from .providers.base import ChatRequest, Message
 from .providers.gateway import ModelGateway
+from .software.bridge import GovernedToolExecutor
 from .software.openhands_backend import OpenHandsBackend
 
 WRITE_TEXT_SCHEMA = {
@@ -70,9 +72,28 @@ RECORD_EFFECT_SCHEMA = {
 }
 
 
+#: What an engine run may reach. The engine proposes; every one of these is a
+#: kernel tool with its own risk, approval rule, receipt and verifier. The list is
+#: deliberately the read/edit/git/test surface and not the whole registry: an
+#: engine does not need to delete files, run commands or write artifacts.
+ENGINE_TOOLS = frozenset({
+    "software.file_list",
+    "software.file_read",
+    "software.file_meta",
+    "software.file_search",
+    "software.file_write",
+    "software.file_edit",
+    "software.file_patch",
+    "software.git_status",
+    "software.git_diff",
+    "software.test_run",
+})
+
+
 def register_native_tools(
     registry: ToolRegistry,
     *,
+    executor: ToolExecutor,
     artifacts: ArtifactStore,
     gateway: ModelGateway | None,
     openhands: OpenHandsBackend | None,
@@ -163,12 +184,21 @@ def register_native_tools(
             root = Path(allowed_software_root).resolve()
             if root not in resolved.parents and resolved != root:
                 raise SovereignError(f"software scope {resolved} is outside the allowed root {root}")
-        result = openhands.run_bounded_task(args["instruction"], scope_dir=scope)
-        return result
+        # The engine's actions land on the kernel through this bridge and nowhere
+        # else: it is handed the kernel's own tools, and the upstream default
+        # tool set is never offered.
+        bridge = GovernedToolExecutor(executor=executor, allowed_tools=set(ENGINE_TOOLS))
+        return openhands.run_bounded_task(
+            args["instruction"], scope_dir=scope, bridge=bridge, task=ctx.task, registry=registry
+        )
 
     def verify_openhands(_ctx: ExecutionContext, _args: dict, result: dict) -> dict:
         scope = Path(result["scope"])
-        checks = [{"check": "scope_exists", "ok": scope.exists()}]
+        checks = [
+            {"check": "scope_exists", "ok": scope.exists()},
+            {"check": "run_was_governed", "ok": bool(result.get("governed"))},
+            {"check": "no_unoffered_tool", "ok": set(result.get("tools_offered", [])) <= set(ENGINE_TOOLS)},
+        ]
         for name in result.get("created_files", [])[:5]:
             path = scope / name
             checks.append({"check": f"created:{name}", "ok": path.exists()})

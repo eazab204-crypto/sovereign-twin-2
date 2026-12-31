@@ -64,6 +64,7 @@ class Settings:
     openhands_workspace: Path
     openhands_host: str | None
     openhands_api_key: str | None
+    openhands_base_url: str | None
     openhands_max_iterations: int
     extra: dict[str, str] = field(default_factory=dict)
 
@@ -121,6 +122,7 @@ class Settings:
             openhands_workspace=path("ST_OPENHANDS_WORKSPACE", str(data_dir / "software")),
             openhands_host=_env(env, "ST_OPENHANDS_HOST"),
             openhands_api_key=_env(env, "ST_OPENHANDS_API_KEY"),
+            openhands_base_url=_env(env, "ST_OPENHANDS_BASE_URL"),
             openhands_max_iterations=int(_env(env, "ST_OPENHANDS_MAX_ITERATIONS", "30") or 30),
         )
 

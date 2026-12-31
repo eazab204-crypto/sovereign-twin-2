@@ -30,7 +30,7 @@ to `main` and no other branch was touched.
 | `d7af8b7` | WP-9: test_run and the five-outcome taxonomy |
 | `1344f88` | git apply with index semantics |
 | `03df417` | WP-10: independent verification |
-| `a2679c8` | WP-11: the governed engine bridge |
+| `a2679c8` | WP-11: the governed engine bridge (tested against a stub; see below) |
 | `c99fb30` | WP-13: the acceptance harness |
 
 The phase then closed its documents and went to the owner's machine, which found
@@ -129,6 +129,22 @@ never ask for. Nothing from Aider, mini-SWE-agent or SWE-ReX was introduced.
    Job Object and cancellation work, because they touch the same files and the
    suite only passes with both.
 5. `git apply` was delivered as its own commit after WP-9, as instructed.
+
+## WP-11, closed against a real engine
+
+The bridge existed from `a2679c8`, and the backend did not use it: it started an
+OpenHands conversation with the SDK's default tool set, a real terminal and a real
+file editor, working directly on the directory. The governed path was tested
+against a stub and the ungoverned path was what the registered tool called.
+
+That is closed. `software/openhands_tools.py` offers the kernel's own tools to the
+engine, `run_bounded_task` requires the bridge and starts the conversation with
+`include_default_tools=[]`, and a run without a bridge is refused. The engine's
+actions land on kernel tools or nowhere. `native_tools.ENGINE_TOOLS` names the
+surface an engine run may reach: read, edit, git-read and test.
+
+A real SDK conversation was run to prove it, with a scripted model endpoint so no
+provider is paid. `phase2-wp-11-engine-evidence.md` is the record.
 
 ## What is not done
 

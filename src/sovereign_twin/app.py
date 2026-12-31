@@ -196,11 +196,12 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
         api_key=settings.gemini_api_key,
         remote_host=settings.openhands_host,
         remote_api_key=settings.openhands_api_key,
+        base_url=settings.openhands_base_url,
         max_iterations=settings.openhands_max_iterations,
     )
 
     register_native_tools(
-        registry, artifacts=artifacts, gateway=gateway, openhands=openhands,
+        registry, executor=executor, artifacts=artifacts, gateway=gateway, openhands=openhands,
         data_dir=settings.data_dir, browser_headless=settings.browser_headless,
         browser_timeout_ms=settings.browser_timeout_ms,
         allowed_software_root=settings.openhands_workspace,

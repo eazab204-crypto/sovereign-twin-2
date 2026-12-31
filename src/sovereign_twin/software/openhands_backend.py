@@ -100,6 +100,7 @@ class OpenHandsBackend:
         api_key: str | None,
         remote_host: str | None = None,
         remote_api_key: str | None = None,
+        base_url: str | None = None,
         max_iterations: int = 30,
         timeout_s: float = 600.0,
     ):
@@ -111,6 +112,10 @@ class OpenHandsBackend:
         self.api_key = api_key
         self.remote_host = remote_host
         self.remote_api_key = remote_api_key
+        # A base URL lets the engine talk to any OpenAI-compatible endpoint,
+        # including a loopback one, so an engine run never requires a paid
+        # provider to prove what the kernel does with the engine's actions.
+        self.base_url = base_url
         self.max_iterations = max_iterations
         self.timeout_s = timeout_s
 
@@ -135,30 +140,80 @@ class OpenHandsBackend:
             return False
 
     # -- execution ---------------------------------------------------------
-    def run_bounded_task(self, instruction: str, *, scope_dir: str | Path | None = None) -> dict:
+    def run_bounded_task(
+        self,
+        instruction: str,
+        *,
+        scope_dir: str | Path | None = None,
+        bridge=None,
+        task=None,
+        registry=None,
+        allowed_tools: set[str] | None = None,
+    ) -> dict:
+        """Run one instruction on the engine, with every action going through the kernel.
+
+        The engine gets exactly the kernel tools this run was granted, and
+        nothing else: no upstream terminal, no upstream editor, no ungoverned
+        path. A run without a governed bridge is refused rather than run
+        unsupervised.
+        """
         probe = probe_environment()
         if not probe.available:
             raise AdapterUnavailable(probe.detail)
-        if not self.api_key:
-            raise AdapterUnavailable("OpenHands needs a model credential; set ST_GEMINI_API_KEY")
+        if bridge is None or task is None or registry is None:
+            raise AdapterUnavailable(
+                "the engine runs only through the governed bridge: pass the run's "
+                "GovernedToolExecutor, its task and the kernel registry"
+            )
+        if not self.api_key and not self.base_url:
+            raise AdapterUnavailable(
+                "OpenHands needs a model credential or a base URL; set ST_OPENHANDS_API_KEY "
+                "or ST_OPENHANDS_BASE_URL"
+            )
 
         scope = Path(scope_dir or self.workspace_dir).resolve()
         scope.mkdir(parents=True, exist_ok=True)
         before = _snapshot(scope)
 
         from pydantic import SecretStr
+
         from openhands.sdk import Agent, Conversation, LLM
 
-        llm = LLM(model=f"gemini/{self.model}", api_key=SecretStr(self.api_key),
-                  usage_id="sovereign-twin", num_retries=2)
-        tools = _default_tools()
-        agent = Agent(llm=llm, tools=tools)
+        from .openhands_tools import kernel_tool_definitions, register_with_sdk
+
+        granted = set(allowed_tools if allowed_tools is not None else bridge.allowed_tools)
+        definitions = kernel_tool_definitions(
+            registry=registry, bridge=bridge, task=task, allowed_tools=granted
+        )
+        if not definitions:
+            raise AdapterUnavailable(
+                "this run was granted no kernel tool the registry knows, so the engine "
+                "would have nothing governed to call"
+            )
+        specs = register_with_sdk(definitions)
+
+        # A bare model name is a Gemini model, which is what the settings hold;
+        # an explicit provider prefix (openai/..., ollama/...) is left alone.
+        model_name = self.model if "/" in self.model else f"gemini/{self.model}"
+        llm = LLM(
+            model=model_name,
+            api_key=SecretStr(self.api_key or "sk-no-key-required"),
+            base_url=self.base_url,
+            usage_id="sovereign-twin",
+            num_retries=2,
+        )
+        # include_default_tools=[] is load-bearing: the upstream default set is a
+        # second, ungoverned path to the same machine.
+        agent = Agent(llm=llm, tools=specs, include_default_tools=[])
         workspace = self._workspace(scope)
 
         started = time.monotonic()
-        conversation = Conversation(agent=agent, workspace=workspace,
-                                    max_iteration_per_run=self.max_iterations,
-                                    delete_on_close=False)
+        conversation = Conversation(
+            agent=agent,
+            workspace=workspace,
+            max_iteration_per_run=self.max_iterations,
+            delete_on_close=False,
+        )
         try:
             conversation.send_message(instruction)
             conversation.run()
@@ -168,15 +223,24 @@ class OpenHandsBackend:
         after = _snapshot(scope)
         created = sorted(set(after) - set(before))
         modified = sorted(k for k in before if k in after and before[k] != after[k])
-        final = _final_response(conversation)
+        calls: list[dict] = []
+        for definition in definitions:
+            calls.extend(getattr(definition.executor, "calls", []))
         return {
             "mode": self.mode,
             "scope": str(scope),
+            "governed": True,
+            "model": model_name,
+            "model_endpoint": self.base_url or "provider default",
+            "tools_granted": sorted(granted),
+            "tools_offered": sorted(definition.name for definition in definitions),
+            "kernel_calls": calls,
+            "engine_events": _engine_events(conversation),
             "duration_ms": round(duration, 1),
             "created_files": created,
             "modified_files": modified,
             "files": {name: after[name] for name in created[:20]},
-            "final_message": final[:2000],
+            "final_message": _final_response(conversation)[:2000],
             "conversation_id": str(getattr(conversation, "conversation_id", "")),
             "events": _event_count(conversation),
         }
@@ -193,22 +257,46 @@ class OpenHandsBackend:
         return RemoteWorkspace(host=self.remote_host, api_key=self.remote_api_key, working_dir=str(scope))
 
 
-def _default_tools() -> list[Any]:
-    """Resolve the standard tool set through upstream, not by hand."""
-    try:
-        from openhands.tools.preset.default import get_default_tools
-        return get_default_tools()
-    except Exception:  # noqa: BLE001 - openhands-tools may not be installed
-        from openhands.sdk import Tool
-        return [Tool(name="terminal"), Tool(name="file_editor")]
-
-
 def _snapshot(root: Path) -> dict[str, str]:
     import hashlib
     out: dict[str, str] = {}
     for path in sorted(root.rglob("*")):
         if path.is_file():
             out[str(path.relative_to(root))] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return out
+
+
+def _engine_events(conversation: Any) -> list[dict]:
+    """What the engine did, in order, in the shape a record can hold."""
+    out: list[dict] = []
+    try:
+        events = list(conversation.state.events)
+    except Exception:  # noqa: BLE001
+        return out
+    for event in events:
+        kind = type(event).__name__
+        entry: dict[str, Any] = {"event": kind}
+        if kind == "ActionEvent":
+            entry["tool"] = getattr(event, "tool_name", "")
+            action = getattr(event, "action", None)
+            if action is not None and hasattr(action, "model_dump"):
+                entry["arguments"] = {
+                    key: value for key, value in action.model_dump(exclude_none=True).items()
+                    if key not in {"kind", "security_risk", "summary", "structured_output"}
+                }
+        elif kind == "ObservationEvent":
+            entry["tool"] = getattr(event, "tool_name", "")
+            observation = getattr(event, "observation", None)
+            entry["ok"] = not bool(getattr(observation, "is_error", False))
+            if observation is not None and getattr(observation, "refusal", None):
+                entry["refusal"] = observation.refusal
+            if observation is not None and getattr(observation, "paused_for_approval", None):
+                entry["paused_for_approval"] = observation.paused_for_approval
+        elif kind == "AgentErrorEvent":
+            entry["error"] = str(getattr(event, "error", ""))[:400]
+        elif kind == "MessageEvent":
+            entry["final"] = True
+        out.append(entry)
     return out
 
 
