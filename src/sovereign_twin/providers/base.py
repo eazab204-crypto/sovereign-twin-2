@@ -81,4 +81,7 @@ class ModelProvider(ABC):
     def stream(self, request: ChatRequest) -> Iterator[str]: ...
 
     def describe(self) -> dict:
-        return {"name": self.name, "kind": self.kind}
+        # The model is part of the description on purpose: a chain that names its
+        # providers but not the model each will use leaves the reader guessing
+        # about the one thing that decides whether the key can answer at all.
+        return {"name": self.name, "kind": self.kind, "model": getattr(self, "model", None)}

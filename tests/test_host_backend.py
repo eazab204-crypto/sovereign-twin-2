@@ -430,6 +430,14 @@ class RecordingControl(FakeControl):
 
     def type_keys(self, keys, **kwargs):
         self.calls.append(("type_keys", keys))
+        if str(keys).strip().lower() in {"^a", "^{a}"}:
+            # Model the effect: a shortcut that reached the control selected what
+            # it held. A control that records the call and changes nothing is the
+            # false receipt these tests exist to catch.
+            self.selected = self.value
+
+    def selected_text(self):
+        return getattr(self, "selected", "")
 
     def select(self, *args):
         self.calls.append(("select",) + args)
@@ -478,10 +486,12 @@ def test_keypress_joins_the_key_list_into_one_sequence():
     # The tool schema sends a list; the provider takes one sequence. Stringifying
     # the list typed the literal text "['^a']" and reported success.
     control = RecordingControl("Note", control_type="Edit")
+    control.value = "abc"
     result = _invoke_with(control, "key", "Edit", keys=["^a"])
     assert control.calls == [("type_keys", "^a")]
     assert result["keys"] == "^a"
     assert result["performed"] is True
+    assert result["selection"] == "abc", "the shortcut's effect is read back, not assumed"
 
 
 def test_keypress_with_no_keys_is_refused_rather_than_sending_nothing():
@@ -675,3 +685,235 @@ def test_the_backend_never_passes_keywords_to_the_provider():
     source = Path("src/sovereign_twin/host/windows_backend.py").read_text(encoding="utf-8")
     assert "descendants(**" not in source, "the provider is not asked to filter"
     assert "_selector" not in source
+
+
+# -- the launch loop's two mechanisms --------------------------------------
+
+def test_a_descendant_that_started_after_the_launch_is_in_the_set():
+    """The mechanism the launch loop needs: a child that owns the window.
+
+    On the owner's machine the launched process was pid 1184 and the window
+    belonged to pid 13400, a process 1184 had spawned; matching only the launched
+    pid timed out on a window that was already on screen.
+    """
+    import subprocess
+    import sys
+    import time
+
+    from sovereign_twin.host.windows_backend import _descendants_of
+
+    parent = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time; "
+         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+         "print(child.pid, flush=True); time.sleep(30)"],
+        stdout=subprocess.PIPE,
+    )
+    try:
+        import psutil
+
+        # The bound is the launched process's own create_time, the same clock
+        # source psutil reports for its children, not a wall clock read here.
+        started_at = psutil.Process(parent.pid).create_time()
+        child = int(parent.stdout.readline().decode().strip())
+        assert child in _descendants_of(parent.pid, started_at)
+    finally:
+        parent.kill()
+        parent.wait(timeout=20)
+
+
+def test_a_process_that_existed_before_the_launch_is_never_a_descendant():
+    """The bound against a recycled pid: an older process cannot be a descendant."""
+    import subprocess
+    import sys
+    import time
+
+    from sovereign_twin.host.windows_backend import _descendants_of
+
+    older = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    parent = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time; "
+         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+         "print(child.pid, flush=True); time.sleep(30)"],
+        stdout=subprocess.PIPE,
+    )
+    try:
+        import psutil
+
+        started_at = psutil.Process(parent.pid).create_time()
+        child = int(parent.stdout.readline().decode().strip())
+        found = _descendants_of(parent.pid, started_at)
+        assert child in found, (child, found)
+        assert older.pid not in found
+    finally:
+        for process in (parent, older):
+            process.kill()
+            process.wait(timeout=20)
+
+
+def test_a_typed_text_that_did_not_land_is_refused():
+    """A lost keystroke used to be reported as success; now it is a refusal."""
+    from sovereign_twin.host.errors import HostUnavailable
+    from sovereign_twin.host.windows_backend import _require_the_text_landed
+
+    with pytest.raises(HostUnavailable, match="did not land"):
+        _require_the_text_landed("abc", "abc", "X")
+    with pytest.raises(HostUnavailable, match="did not land"):
+        _require_the_text_landed("abc", "abcX", "Z")
+
+
+def test_a_typed_text_that_landed_is_accepted():
+    from sovereign_twin.host.windows_backend import _require_the_text_landed
+
+    _require_the_text_landed("", "X", "X")
+    _require_the_text_landed("abc", "X", "X")
+    _require_the_text_landed("abc", "abcX", "X")
+    _require_the_text_landed(None, "whatever", "X")
+    _require_the_text_landed("abc", None, "X")
+
+
+def test_the_read_back_reads_the_value_not_the_label():
+    """A UIA edit's window_text is its Name, which is the label beside it.
+
+    Reading that first made a text that landed look like a text that never
+    arrived, which is how a correct action was reported as a refusal.
+    """
+    from sovereign_twin.host.windows_backend import _control_text
+
+    class UiaEdit:
+        def get_value(self):
+            return "typed"
+
+        def window_text(self):
+            return "Note"
+
+    assert _control_text(UiaEdit()) == "typed"
+
+    class NoValue:
+        def get_value(self):
+            raise RuntimeError("no value pattern")
+
+        def window_text(self):
+            return "abc"
+
+    assert _control_text(NoValue()) == "abc"
+
+
+# -- a shortcut that changed nothing is not a success ----------------------
+
+def test_a_select_all_that_selected_is_trusted():
+    from sovereign_twin.host.windows_backend import _ensure_selection
+
+    assert _ensure_selection(object(), "^a", "abc") == "abc"
+
+
+def test_a_select_all_that_selected_nothing_is_driven_through_the_control():
+    """The owner's machine: Ctrl+A arrived, selected nothing, and X was appended.
+
+    When the keystroke does not select, the control's own interface does it, so
+    the replacement replaces rather than appends.
+    """
+    from sovereign_twin.host.windows_backend import _ensure_selection
+
+    class Range:
+        def __init__(self):
+            self.selected = False
+
+        def select(self):
+            self.selected = True
+
+    class Control:
+        def __init__(self):
+            self.range = Range()
+
+        def text_range(self):
+            return self.range
+
+        def selected_text(self):
+            return "abc" if self.range.selected else ""
+
+    control = Control()
+    assert _ensure_selection(control, "^a", "") == "abc"
+    assert control.range.selected is True
+
+
+def test_a_select_all_that_cannot_be_driven_is_refused():
+    from sovereign_twin.host.errors import HostUnavailable
+    from sovereign_twin.host.windows_backend import _ensure_selection
+
+    with pytest.raises(HostUnavailable, match="selected nothing"):
+        _ensure_selection(object(), "^a", "")
+
+
+def test_a_plain_key_is_not_held_to_the_select_all_rule():
+    from sovereign_twin.host.windows_backend import _ensure_selection
+
+    assert _ensure_selection(object(), "{ENTER}", None) is None
+
+
+# -- a dispatch that could not have worked is refused ----------------------
+
+def _clickable(**flags):
+    """A control whose readers report what the test says, not the default."""
+    control = RecordingControl("OK", control_type="Button")
+    for name, value in flags.items():
+        setattr(control, name, value if callable(value) else (lambda value=value: value))
+    return control
+
+
+def test_a_click_on_a_disabled_control_is_refused_before_it_is_sent():
+    control = _clickable(is_enabled=False)
+    with pytest.raises(HostUnavailable, match="not enabled"):
+        _invoke_with(control, "click")
+    assert control.calls == [], "a refused click must not be dispatched"
+
+
+def test_a_click_on_an_invisible_control_is_refused():
+    control = _clickable(is_visible=False)
+    with pytest.raises(HostUnavailable, match="not visible"):
+        _invoke_with(control, "click")
+    assert control.calls == []
+
+
+def test_an_invoke_on_a_disabled_control_is_refused():
+    control = _clickable(is_enabled=False)
+    with pytest.raises(HostUnavailable, match="not enabled"):
+        _invoke_with(control, "invoke")
+    assert control.calls == []
+
+
+def test_a_click_on_a_control_that_reports_nothing_still_works():
+    control = _clickable()
+    result = _invoke_with(control, "click")
+    assert control.calls == [("click_input",)]
+    assert result["performed"] is True
+    assert "preconditions" in result["verified"] or result["verified"]
+
+
+def test_focus_is_refused_when_the_control_did_not_take_it():
+    control = _clickable(has_keyboard_focus=lambda: False)
+    with pytest.raises(HostUnavailable, match="did not take the keyboard focus"):
+        _invoke_with(control, "focus")
+
+
+def test_focus_is_accepted_and_recorded_when_the_control_took_it():
+    control = _clickable(has_keyboard_focus=lambda: True)
+    result = _invoke_with(control, "focus")
+    assert result["focus_verified"] is True
+    assert control.calls == [("set_focus",)]
+
+
+def test_focus_without_a_reader_claims_nothing():
+    control = _clickable()
+    result = _invoke_with(control, "focus")
+    assert result["focus_verified"] is None
+
+
+def test_the_foreground_check_does_not_refuse_a_window_it_cannot_see():
+    """A CI runner has no foreground window; a refusal there would be the check failing."""
+    from sovereign_twin.host.windows_backend import is_foreground
+
+    # Not a real window handle: the question cannot be answered, so nothing is
+    # claimed and nothing is refused.
+    assert is_foreground(101) is True

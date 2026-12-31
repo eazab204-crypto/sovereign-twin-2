@@ -70,7 +70,7 @@ def run_worker(directory: Path, handle_id: str, *, ttl: int = 300, hold: float =
                wait: bool = True) -> subprocess.Popen:
     return subprocess.Popen(
         [sys.executable, "-c", CLAIM_WORKER, SRC, str(directory), str(ttl), handle_id, str(hold)],
-        stdout=subprocess.PIPE, text=True,
+        stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
     )
 
 

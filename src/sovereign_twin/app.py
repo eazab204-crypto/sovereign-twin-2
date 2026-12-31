@@ -8,6 +8,7 @@ enforcement boundary" true rather than aspirational.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,7 @@ from .clock import iso
 from .native_tools import register_native_tools
 from .policy.approvals import ApprovalService
 from .policy.engine import PolicyEngine
+from .software.policy import SoftwarePolicy
 from .policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
 from .providers.base import ModelProvider
 from .providers.gateway import ModelGateway
@@ -34,7 +36,20 @@ from .providers.groq import GroqProvider
 from .providers.localtest import LocalTestProvider
 from .providers.ollama import OllamaProvider
 from .providers.openrouter import OpenRouterProvider
+from .software.config import WorkspaceSettings
+from .software.tools import (
+    register_software_command_tools,
+    register_software_shell_tool,
+    register_software_destructive_tools,
+    register_software_git_read_tools,
+    register_software_read_tools,
+    register_software_git_apply_tool,
+    register_software_git_write_tools,
+    register_software_test_tool,
+    register_software_write_tools,
+)
 from .software.openhands_backend import OpenHandsBackend
+from .software.workspace import WorkspaceService
 from .store import Database
 from .tasks import TaskService
 from .workflow.graph import SovereignWorkflow
@@ -49,6 +64,7 @@ class Runtime:
     db: Database
     ledger: EventLedger
     tasks: TaskService
+    workspaces: WorkspaceService
     artifacts: ArtifactStore
     registry: ToolRegistry
     policy: PolicyEngine
@@ -155,9 +171,11 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
 
     ledger = EventLedger(db)
     tasks = TaskService(db, ledger)
+    workspace_settings = WorkspaceSettings.from_env(base=settings.data_dir)
+    workspaces = WorkspaceService(db, ledger, allowed_roots=workspace_settings.roots)
     artifacts = ArtifactStore(db, settings.artifacts_dir)
     registry = ToolRegistry(db)
-    policy = PolicyEngine(registry, approvals_enabled=settings.approvals_enabled)
+    policy = SoftwarePolicy(registry, approvals_enabled=settings.approvals_enabled)
     approvals = ApprovalService(db, ledger)
     operations = OperationService(db, ledger)
     recovery = RecoveryService(db, ledger, operations)
@@ -179,15 +197,29 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
         api_key=settings.gemini_api_key,
         remote_host=settings.openhands_host,
         remote_api_key=settings.openhands_api_key,
+        # Read straight from the environment: the Phase 0 settings field list is
+        # pinned by a test on purpose, so a new knob does not go in there.
+        base_url=os.environ.get("ST_OPENHANDS_BASE_URL") or None,
         max_iterations=settings.openhands_max_iterations,
     )
 
     register_native_tools(
-        registry, artifacts=artifacts, gateway=gateway, openhands=openhands,
+        registry, executor=executor, artifacts=artifacts, gateway=gateway, openhands=openhands,
         data_dir=settings.data_dir, browser_headless=settings.browser_headless,
         browser_timeout_ms=settings.browser_timeout_ms,
         allowed_software_root=settings.openhands_workspace,
     )
+
+    register_software_read_tools(registry, workspaces=workspaces, tasks=tasks)
+    register_software_write_tools(registry, workspaces=workspaces, tasks=tasks, ledger=ledger)
+    register_software_destructive_tools(registry, workspaces=workspaces, tasks=tasks, ledger=ledger)
+    register_software_git_read_tools(registry, workspaces=workspaces, tasks=tasks)
+    register_software_test_tool(registry, workspaces=workspaces, tasks=tasks)
+    register_software_git_write_tools(registry, workspaces=workspaces, tasks=tasks, ledger=ledger)
+    register_software_git_apply_tool(registry, workspaces=workspaces, tasks=tasks, ledger=ledger)
+    register_software_command_tools(registry, workspaces=workspaces, tasks=tasks)
+    register_software_shell_tool(registry, workspaces=workspaces, tasks=tasks,
+                                  enabled=workspace_settings.shell_enabled)
 
     mcp: MCPGateway | None = None
     mcp_servers: list[dict] = []
@@ -213,8 +245,10 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
                           operations=operations, approvals=approvals, ledger=ledger, gateway=gateway)
     workflow = SovereignWorkflow(nodes=nodes, tasks=tasks, checkpoint_path=settings.checkpoint_path)
 
+    nodes.workspaces = workspaces
+
     return Runtime(
-        settings=settings, db=db, ledger=ledger, tasks=tasks, artifacts=artifacts, registry=registry,
+        settings=settings, db=db, ledger=ledger, tasks=tasks, workspaces=workspaces, artifacts=artifacts, registry=registry,
         policy=policy, approvals=approvals, operations=operations, recovery=recovery, receipts=receipts,
         executor=executor, gateway=gateway, mcp=mcp, openhands=openhands, nodes=nodes, workflow=workflow,
         mcp_servers=mcp_servers,

@@ -67,7 +67,8 @@ def test_quota_error_falls_back_to_the_next_provider():
         response = gateway.complete(request())
         assert response.provider == "healthy"
         assert response.fallback_used is True
-        assert any(kind == "provider.unavailable" for kind, _ in events)
+        assert any(kind == "provider.failed" for kind, _ in events)
+        assert any(kind == "provider.switched" for kind, _ in events)
     finally:
         exhausted.close()
         healthy.close()

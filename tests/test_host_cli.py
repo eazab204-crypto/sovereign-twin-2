@@ -28,6 +28,36 @@ PHASE0_TOOLS = (
     "software.openhands_task",
 )
 
+#: Phase 2 adds the read tools to the same registry. They are named here so
+#: these tests still catch a host tool leaking into the base registry, or a base
+#: tool disappearing, rather than merely tolerating whatever is registered.
+PHASE2_TOOLS = (
+    "software.command_run",
+    "software.command_shell",
+    "software.file_delete",
+    "software.file_edit",
+    "software.file_list",
+    "software.file_meta",
+    "software.file_patch",
+    "software.file_read",
+    "software.file_read_sensitive",
+    "software.file_search",
+    "software.file_write",
+    "software.git_apply",
+    "software.git_branch",
+    "software.git_branch_create",
+    "software.git_commit",
+    "software.git_diff",
+    "software.git_log",
+    "software.git_stage",
+    "software.git_status",
+    "software.git_switch",
+    "software.repo_map",
+    "software.test_run",
+)
+
+BASE_TOOLS = tuple(sorted(PHASE0_TOOLS + PHASE2_TOOLS))
+
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
@@ -61,7 +91,7 @@ def test_the_host_entry_lists_nothing_when_disabled(env, capsys):
     assert payload["host_enabled"] is False
     assert payload["registered"] == []
     assert payload["tools"] == []
-    assert payload["phase0_tools"] == list(PHASE0_TOOLS)
+    assert payload["phase0_tools"] == list(BASE_TOOLS)
 
 
 def test_the_disabled_host_entry_builds_no_provider(env, capsys, monkeypatch):
@@ -93,7 +123,7 @@ def test_the_host_entry_lists_the_six_tools_when_enabled(env, capsys, monkeypatc
         bt.TABS: "low",
         bt.DOWNLOAD: "medium",
     }
-    assert payload["phase0_tools"] == list(PHASE0_TOOLS)
+    assert payload["phase0_tools"] == list(BASE_TOOLS)
 
 
 # -- the Phase 0 registry is untouched ------------------------------------
@@ -101,7 +131,7 @@ def test_the_host_entry_lists_the_six_tools_when_enabled(env, capsys, monkeypatc
 def test_the_phase0_entry_point_lists_exactly_its_own_tools(env, capsys):
     code, payload = run(capsys, phase0_cli.main, ["tools"])
     assert code == 0
-    assert [tool["name"] for tool in payload] == list(PHASE0_TOOLS)
+    assert [tool["name"] for tool in payload] == list(BASE_TOOLS)
 
 
 def test_the_host_registry_is_the_phase0_registry_plus_six(env):
@@ -113,7 +143,7 @@ def test_the_host_registry_is_the_phase0_registry_plus_six(env):
         registered = wt.register_windows_tools(runtime.registry, HostSettings(enabled=True),
                                                runtime.artifacts)
         after = runtime.registry.names()
-    assert before == list(PHASE0_TOOLS)
+    assert before == list(BASE_TOOLS)
     assert registered == list(wt.TOOL_NAMES)
     assert after == sorted(before + list(wt.TOOL_NAMES))
 

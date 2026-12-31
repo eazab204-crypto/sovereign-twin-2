@@ -36,7 +36,7 @@ def test_migrations_apply_once_and_detect_edits(tmp_path):
     db = Database(tmp_path / "m.db")
     try:
         applied = migrate(db, now="2026-01-01T00:00:00.000000Z")
-        assert applied == ["0001_initial"]
+        assert applied == ["0001_initial", "0002_workspaces"]
         assert migrate(db, now="2026-01-01T00:00:00.000000Z") == []
         rows = status(db)
         assert rows[0]["applied"] is True

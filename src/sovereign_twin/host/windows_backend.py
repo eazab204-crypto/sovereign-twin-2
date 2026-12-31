@@ -170,6 +170,115 @@ class NullBackend:
         self._refuse()
 
 
+def _alive(pid: int) -> bool:
+    try:
+        import psutil
+
+        return psutil.Process(int(pid)).is_running()
+    except Exception:
+        return False
+
+
+def is_foreground(window_handle: int) -> bool:
+    """Whether this window is the one the keyboard reaches.
+
+    True when the question cannot be answered on this platform: a check that
+    cannot run must never turn a working action into a refusal.
+    """
+    if not sys.platform.startswith("win"):
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        GA_ROOT = 2
+        handle = int(window_handle)
+        # The question is only answerable about a real window in a session that
+        # has a foreground window. A CI runner has neither, and a refusal there
+        # would be the check failing rather than the action.
+        if not user32.IsWindow(wintypes.HWND(handle)):
+            return True
+        foreground = user32.GetForegroundWindow()
+        if not foreground:
+            return True
+        root = user32.GetAncestor(wintypes.HWND(handle), GA_ROOT) or handle
+        return int(foreground) == int(root)
+    except Exception:  # pragma: no cover - defensive
+        return True
+
+
+def _control_text(target: Any) -> str | None:
+    """What a control holds now, or None when it cannot be read.
+
+    A control that cannot be read is not a failed action: the read-back exists to
+    catch a lost keystroke, not to make every control readable.
+    """
+    # get_value first: on a UIA edit, window_text() is the control's Name, which
+    # is the label beside it, so reading that first made a text that landed look
+    # like a text that never arrived.
+    for reader in ("get_value", "window_text"):
+        try:
+            value = getattr(target, reader)()
+        except Exception:
+            continue
+        if value is not None:
+            return str(value)
+    return None
+
+
+def _require_the_text_landed(before: str | None, after: str | None, text: str) -> None:
+    """Raise unless the typed text is now at the end of the control.
+
+    ``type_keys`` sets the focus and then sends keys to whatever has it. When a
+    window refuses the focus, or loses it in between, nothing arrives and the
+    call still returns - so the control is read back and a typed text that is not
+    there is a refusal, not a success.
+    """
+    if before is None or after is None or not text:
+        return
+    if after != before and after.endswith(text):
+        return
+    raise HostUnavailable(
+        "the typed text did not land in the control",
+        action="type_text", expected_tail=text[-40:], before=before[-80:], after=after[-80:],
+    )
+
+
+def _descendants_of(pid: int, since: float) -> set[int]:
+    """Live processes that descend from this pid and started at or after `since`.
+
+    A launched app is not always the process that owns its window: on the owner's
+    machine ``python -m sovereign_twin.host.test_app`` started pid 1184 and the
+    window belonged to pid 13400, a process 1184 had spawned. Matching only the
+    launched pid timed out on a window that was already on screen.
+
+    Two bounds keep a recycled pid from passing as a descendant. The candidate
+    must descend from the launched pid by the live parent chain, and it must have
+    been created at or after the launch, so a process that already existed when
+    the launch happened can never be taken for one the launch created.
+    """
+    try:
+        import psutil
+    except Exception:  # pragma: no cover - psutil is a dependency
+        return set()
+    found: set[int] = set()
+    try:
+        root = psutil.Process(pid)
+    except Exception:
+        return found
+    try:
+        for child in root.children(recursive=True):
+            try:
+                if child.create_time() >= since:
+                    found.add(int(child.pid))
+            except Exception:
+                continue
+    except Exception:
+        return found
+    return found
+
+
 def send_message_timeout(window_handle: int, timeout_ms: int) -> tuple[bool | None, str]:
     """Ask a window whether it is answering. Returns (answered, detail).
 
@@ -219,6 +328,102 @@ def _key_sequence(keys: Any) -> str:
     if isinstance(keys, (list, tuple)):
         return "".join(str(part) for part in keys)
     return str(keys)
+
+
+#: The sequences that mean "select everything", in the provider's syntax.
+SELECT_ALL_SEQUENCES = frozenset({"^a", "^{a}"})
+
+
+def _is_select_all(sequence: str) -> bool:
+    return sequence.strip().lower() in SELECT_ALL_SEQUENCES
+
+
+def _selection_text(target: Any) -> str | None:
+    """The control's selected text, or None when it exposes no selection."""
+    reader = getattr(target, "selected_text", None)
+    if not callable(reader):
+        return None
+    try:
+        return str(reader() or "")
+    except Exception:
+        return None
+
+
+def _select_all_with_the_control(target: Any) -> str:
+    """Select everything the way the control itself supports. Returns the method.
+
+    A keystroke only reaches a control that holds the keyboard focus, and the
+    owner's machine showed what that costs: Ctrl+A arrived, selected nothing, and
+    the replacement text was appended to the old value while the action reported
+    success. Where the shortcut cannot be trusted, the selection is made through
+    the control's own interface, which does not depend on focus at all.
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT,
+                                        wintypes.WPARAM, wintypes.LPARAM]
+        handle = int(getattr(target, "handle", 0) or 0)
+        if handle:
+            EM_SETSEL = 0x00B1
+            user32.SendMessageW(wintypes.HWND(handle), EM_SETSEL, 0, -1)
+            return "EM_SETSEL"
+    except Exception:
+        pass
+    try:
+        target.text_range().select()
+        return "the UIA text range"
+    except Exception:
+        return ""
+
+
+def _ensure_selection(target: Any, sequence: str, selection: str | None) -> str | None:
+    """Make a select-all sequence actually select, and say what proved it.
+
+    The keystroke is tried first and its effect is read back. When nothing is
+    selected the control's own interface is used, and a control that offers
+    neither is refused rather than reported as a success.
+    """
+    if not _is_select_all(sequence):
+        return selection
+    if selection:
+        return selection
+    method = _select_all_with_the_control(target)
+    if not method:
+        raise HostUnavailable(
+            "the select-all shortcut selected nothing and the control offers no "
+            "way to select: the key did not reach it",
+            action="key", keys=sequence,
+        )
+    return _selection_text(target) or f"selected through {method}"
+
+
+def _require_actionable(target: Any) -> str:
+    """Refuse a control that cannot receive this action, before sending it.
+
+    A disabled or invisible control swallows an invoke or a click and returns
+    without a word, which is a false receipt. Both are readable before the fact,
+    so they are refused rather than reported as performed. What a click or an
+    invoke actually did is not readable in general: the receipt says the
+    preconditions held, and never more than that.
+    """
+    for reader, label in (("is_enabled", "enabled"), ("is_visible", "visible")):
+        check = getattr(target, reader, None)
+        if not callable(check):
+            continue
+        try:
+            state = check()
+        except Exception:
+            continue
+        if state is False:
+            raise HostUnavailable(
+                f"the control is not {label}, so the action would do nothing",
+                action="act", control=label,
+            )
+    return "enabled and visible where the control reports them"
 
 
 def _toggle(target: Any) -> None:
@@ -653,11 +858,23 @@ class PywinautoBackend:
             chosen = select_match(candidates, identity, window_handle)
             target = wrappers[candidates.index(chosen)]
             if action == "click":
+                preconditions = _require_actionable(target)
                 target.click_input()
-                return {"action": action, "performed": True}
+                return {"action": action, "performed": True,
+                        "verified": preconditions}
             if action == "type_text":
-                target.type_keys(str(kwargs.get("text", "")), with_spaces=True)
-                return {"action": action, "performed": True}
+                text = str(kwargs.get("text", ""))
+                # The keys go to whatever holds the foreground, so the window is
+                # brought forward first. Without this a window that never had the
+                # foreground received nothing while the action reported success.
+                try:
+                    wrapper.set_focus()
+                except Exception:
+                    pass
+                before = _control_text(target)
+                target.type_keys(text, with_spaces=True)
+                _require_the_text_landed(before, _control_text(target), text)
+                return {"action": action, "performed": True, "value_after": _control_text(target)}
             if action == "key":
                 # ``keys`` arrives as a list from the tool schema and as one
                 # sequence at the provider. Stringifying the list sent the literal
@@ -667,11 +884,32 @@ class PywinautoBackend:
                 sequence = _key_sequence(kwargs.get("keys"))
                 if not sequence:
                     raise HostUnavailable("keypress needs at least one key", action=action)
+                try:
+                    wrapper.set_focus()
+                except Exception:
+                    pass
                 target.type_keys(sequence, with_spaces=True)
-                return {"action": action, "performed": True, "keys": sequence}
+                # A keystroke goes to whatever holds the foreground. If this
+                # window lost it between the focus and the send, the application
+                # never saw the key and reporting success would be a false
+                # receipt, which is the class this project has already paid for
+                # once with select.
+                if not self._is_foreground(window_handle):
+                    raise HostUnavailable(
+                        "the window did not hold the foreground while the keys were sent",
+                        action=action, keys=sequence,
+                    )
+                # Sending a key is not the same as the application acting on it:
+                # on the owner's machine Ctrl+A selected nothing and the
+                # replacement was appended to the old value.
+                selection = _ensure_selection(target, sequence, _selection_text(target))
+                return {"action": action, "performed": True, "keys": sequence,
+                        "selection": selection}
             if action == "invoke":
+                preconditions = _require_actionable(target)
                 target.invoke()
-                return {"action": action, "performed": True}
+                return {"action": action, "performed": True,
+                        "verified": preconditions}
             if action == "set_value":
                 value = str(kwargs.get("text", ""))
                 try:
@@ -705,7 +943,21 @@ class PywinautoBackend:
                         "verified": after}
             if action == "focus":
                 target.set_focus()
-                return {"action": action, "performed": True}
+                # Whether the control took the focus is readable, so it is read.
+                # A control that reports nothing leaves the receipt saying so
+                # rather than claiming a focus it cannot show.
+                probe = getattr(target, "has_keyboard_focus", None)
+                if callable(probe):
+                    try:
+                        focused = probe()
+                    except Exception:
+                        focused = None
+                    if focused is False:
+                        raise HostUnavailable(
+                            "the control did not take the keyboard focus", action=action
+                        )
+                    return {"action": action, "performed": True, "focus_verified": bool(focused)}
+                return {"action": action, "performed": True, "focus_verified": None}
             if action == "read_text":
                 # The same order the select verification uses: a combo box has no
                 # get_value() on a dropdown list and its window_text() is the label
@@ -747,6 +999,9 @@ class PywinautoBackend:
         except Exception as exc:
             raise self._normalize(exc, action="screenshot") from exc
 
+    def _is_foreground(self, window_handle: int) -> bool:
+        return is_foreground(window_handle)
+
     def launch(self, executable: str, args: Sequence[str] = (),
                timeout_s: float = 20.0) -> WindowInfo:
         """Start a process and return the window it opens.
@@ -784,20 +1039,54 @@ class PywinautoBackend:
             pid = process.pid
 
         deadline = time.monotonic() + max(0.1, float(timeout_s))
+        started_at = time.time()
+        try:
+            import psutil
+
+            started_at = psutil.Process(pid).create_time()
+        except Exception:
+            pass
+        # The window may belong to the launched process or to a process it
+        # spawned, so the set of pids that count as "the launch" grows while the
+        # loop runs and is never narrowed: a parent that exits after starting its
+        # window's owner must not take the match away with it.
+        known = {int(pid)}
+        exited_at: float | None = None
         while time.monotonic() < deadline:
+            known |= _descendants_of(pid, started_at)
+            if job is not None:
+                # The job knows its members after the launched process is gone,
+                # which the parent-chain walk cannot: a launcher that starts the
+                # app and exits leaves the window's owner in the job.
+                try:
+                    known |= {int(member) for member in job.pids()}
+                except Exception:
+                    pass
             for window in self.list_windows():
-                if window.process_id == pid:
+                if window.process_id in known:
                     if job is not None:
+                        # Reachable by both pids: the caller looks the job up by
+                        # the window's pid, which is not the launched pid when a
+                        # launcher spawned the app.
                         self._launch_jobs[int(pid)] = job
+                        self._launch_jobs[int(window.process_id)] = job
                     return window
             exit_code = job.poll() if job is not None else process.poll()
             if exit_code is not None:
-                if job is not None:
-                    job.close()
-                raise HostUnavailable(
-                    "the process exited before opening a window",
-                    executable=str(executable), exit_code=exit_code,
-                )
+                # A launcher is allowed to start the app and exit: the window's
+                # owner may still be alive in the same launch. Only when nothing
+                # the launch started is still running, and a moment has passed in
+                # which a just-spawned child could appear, is the exit the answer.
+                if exited_at is None:
+                    exited_at = time.monotonic()
+                still_running = any(_alive(member) for member in known if member != int(pid))
+                if not still_running and time.monotonic() - exited_at > 0.25:
+                    if job is not None:
+                        job.close()
+                    raise HostUnavailable(
+                        "the process exited before opening a window",
+                        executable=str(executable), exit_code=exit_code,
+                    )
             time.sleep(0.2)
         if job is not None:
             self._launch_jobs[int(pid)] = job

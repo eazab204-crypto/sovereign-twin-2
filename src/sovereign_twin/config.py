@@ -78,7 +78,7 @@ class Settings:
             return p if p.is_absolute() else (base / p)
 
         data_dir = path("ST_DATA_DIR", "./data")
-        order_raw = _env(env, "ST_PROVIDER_ORDER", "groq,openrouter,gemini,ollama") or "groq,openrouter,gemini,ollama"
+        order_raw = _env(env, "ST_PROVIDER_ORDER", "gemini,groq,openrouter,ollama") or "gemini,groq,openrouter,ollama"
         order = tuple(part.strip() for part in order_raw.split(",") if part.strip())
         if not order:
             raise ConfigurationError("ST_PROVIDER_ORDER is empty; at least one provider must be configured")

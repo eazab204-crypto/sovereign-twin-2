@@ -36,6 +36,21 @@ LIMIT_FLAGS = KILL_ON_JOB_CLOSE
 #: The job handle must not be inheritable.
 INHERIT_HANDLES = False
 
+#: Process rights, spelled out here rather than read from win32con so that the
+#: mask is testable on a platform without pywin32.
+PROCESS_TERMINATE = 0x0001
+PROCESS_SET_QUOTA = 0x0100
+PROCESS_QUERY_INFORMATION = 0x0400
+SYNCHRONIZE = 0x00100000
+
+#: What the handle the controller opens has to be able to do: set quota and
+#: terminate for the assignment, query for IsProcessInJob and the exit code, and
+#: synchronize for WaitForSingleObject. Without SYNCHRONIZE the wait after a
+#: successful TerminateJobObject fails with access denied, which is what made a
+#: contained run report the taskkill fallback instead of the job.
+PROCESS_ACCESS = (PROCESS_TERMINATE | PROCESS_SET_QUOTA
+                  | PROCESS_QUERY_INFORMATION | SYNCHRONIZE)
+
 
 class PywinautoJobController:
     """``JobController`` over ``win32job``.
@@ -125,17 +140,33 @@ class PywinautoJobController:
         return win32job.CreateJobObject(None, "")
 
     def attach_process_handle(self, process_handle: Any) -> None:
-        """Give the controller the process handle the worker was created with."""
+        """Give the controller the process handle the worker was created with.
+
+        The suspended-spawn path hands over the handle ``CreateProcess``
+        returned, because it already has one and the child cannot run before it
+        is assigned. A caller that only has a pid does not need this: ``assign``
+        opens a handle of its own.
+        """
         self._process_handle = process_handle
+
+    def open_process_handle(self, pid: int) -> Any:
+        """Open a handle on this pid, with the rights the assignment needs.
+
+        ``AssignProcessToJobObject`` takes a handle and never a pid. The handle
+        is opened by the controller so that the controller owns it: a handle
+        borrowed from ``subprocess.Popen`` must not be closed here, because
+        Popen still uses it.
+        """
+        import win32api
+
+        return win32api.OpenProcess(PROCESS_ACCESS, False, int(pid))
 
     def assign(self, pid: int) -> None:
         win32job = self._require()
         if self._job is None:
             raise HostUnavailable("the job object does not exist")
         if self._process_handle is None:
-            raise HostUnavailable(
-                "assignment needs the process handle from CreateProcess, not a pid"
-            )
+            self._process_handle = self.open_process_handle(pid)
         win32job.AssignProcessToJobObject(self._job, handle_value(self._process_handle))
 
     def verify_assignment(self, pid: int) -> bool:
@@ -163,13 +194,36 @@ class PywinautoJobController:
         return int(info["ActiveProcesses"])
 
     def wait_dead(self, timeout_s: float) -> bool:
+        """True only when the whole job is verified gone.
+
+        The original process handle being signalled says the process we started
+        has exited. It says nothing about the processes that process started,
+        which is what the containment claim is about. The job's accounting count
+        is the tree, so both are required: signalled *and* ``ActiveProcesses``
+        zero. A count that cannot be read is False, not True - an unreadable
+        measurement is not an empty job.
+        """
+        import time
+
         import win32event
 
         if self._process_handle is None:
             return False
-        result = win32event.WaitForSingleObject(handle_value(self._process_handle),
-                                                int(timeout_s * 1000))
-        return result == win32event.WAIT_OBJECT_0
+        deadline = time.monotonic() + float(timeout_s)
+        signalled = False
+        while True:
+            if not signalled:
+                result = win32event.WaitForSingleObject(handle_value(self._process_handle), 0)
+                signalled = result == win32event.WAIT_OBJECT_0
+            try:
+                active = self.active_count()
+            except Exception:
+                return False
+            if signalled and active == 0:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
 
     def exit_code(self) -> int | None:
         """Recorded as evidence, never used as the liveness test."""

@@ -28,7 +28,7 @@ ECHO = (
 
 def start(script: str = ECHO) -> WorkerProcess:
     process = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, text=True, bufsize=1)
+                               stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", bufsize=1)
     return WorkerProcess.attach(process, timeout_s=5.0)
 
 

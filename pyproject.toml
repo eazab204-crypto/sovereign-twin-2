@@ -21,6 +21,10 @@ dependencies = [
   "langgraph-checkpoint-sqlite==3.1.3",
   "mcp==2.3.0",
   "playwright==1.66.1",
+  # The Job Object is the containment owner on Windows, and it needs win32job.
+  # It is a base dependency, not an optional extra, because command_run promises
+  # containment on every platform it runs on.
+  "pywin32==312; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
