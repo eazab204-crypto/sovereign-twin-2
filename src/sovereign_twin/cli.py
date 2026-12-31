@@ -207,32 +207,58 @@ def cmd_crash_child(args) -> int:
 
 
 def cmd_openhands_task(args) -> int:
-    """Run one bounded software task directly through the adapter.
+    """Run one bounded software task through the engine, on the governed path.
 
     Used by CI and by the owner to check the backend on a real machine without
     going through a full workflow.
+
+    The engine's actions reach the kernel and nowhere else. This builds the same
+    runtime the workflow uses - the same executor, the same registry, the same
+    policy - opens the scope as a workspace, binds a task to it, and hands
+    ``run_bounded_task`` the governed bridge, that task and the kernel registry.
+    The adapter still refuses a caller that passes none of them; that refusal is
+    the fix, and nothing here loosens it. There is deliberately no flag that
+    turns the bridge off.
     """
+    from .native_tools import ENGINE_TOOLS
+    from .software.bridge import GovernedToolExecutor
     from .software.openhands_backend import OpenHandsBackend, probe_environment
 
     settings = _settings(args)
-    backend = OpenHandsBackend(mode=settings.openhands_mode, workspace_dir=settings.openhands_workspace,
-                               model=settings.gemini_model, api_key=settings.gemini_api_key,
-                               remote_host=settings.openhands_host, remote_api_key=settings.openhands_api_key,
-                               max_iterations=args.max_iterations)
     probe = probe_environment().to_dict()
+    scope = Path(args.scope or (Path(settings.openhands_workspace) / "cli")).expanduser().resolve()
+    scope.mkdir(parents=True, exist_ok=True)
+
     status = "FAIL"
     detail = ""
     try:
-        result = backend.run_bounded_task(args.instruction, scope_dir=args.scope)
+        with build_runtime(settings, start_mcp=False) as runtime:
+            backend = OpenHandsBackend(
+                mode=settings.openhands_mode, workspace_dir=settings.openhands_workspace,
+                model=settings.gemini_model, api_key=settings.gemini_api_key,
+                remote_host=settings.openhands_host, remote_api_key=settings.openhands_api_key,
+                max_iterations=args.max_iterations)
+            workspace = runtime.workspaces.by_root(scope) or runtime.workspaces.open(
+                f"openhands-cli-{scope.name}", scope)
+            project = runtime.tasks.create_project("openhands-cli")
+            created_task = runtime.tasks.create(project_id=project["project_id"],
+                                                goal=args.instruction)
+            runtime.tasks.bind_workspace(created_task.task_id, workspace.workspace_id)
+            task = runtime.tasks.get(created_task.task_id)
+            # The kernel's own tools, and only those: the bridge is what makes the
+            # engine's actions land on the executor instead of on the machine.
+            bridge = GovernedToolExecutor(executor=runtime.executor,
+                                          allowed_tools=set(ENGINE_TOOLS))
+            result = backend.run_bounded_task(args.instruction, scope_dir=scope,
+                                              bridge=bridge, task=task, registry=runtime.registry)
     except SovereignError as exc:
-        result = {}
-        detail = f"{type(exc).__name__}: {exc}"
         _print({"probe": probe, "ok": False, "error": type(exc).__name__, "message": str(exc)})
     else:
         created = result.get("created_files") or []
         status = "PASS" if created else "FAIL"
-        detail = (f"executed in mode {result.get('mode')}, created {created}, "
-                  f"{result.get('events')} events, {result.get('duration_ms')} ms")
+        detail = (f"executed in mode {result.get('mode')} through the governed bridge, "
+                  f"created {created}, {result.get('events')} events, "
+                  f"{result.get('duration_ms')} ms")
         _print({"probe": probe, "ok": bool(created), "result": result})
 
     if args.report_out:
