@@ -144,8 +144,11 @@ Windows Host (`53011201569`) success with 37 native passed and 4 skipped;
 OpenHands (`53011201584`), Phase 0 on Windows (`53011201707`), Phase 0 acceptance
 (`53011201492`) and the release gate (`53011201430`) all success. The fixes are
 `fb1b67b` (command-duration clock) and `bb559d3` (host responsiveness probe);
-what each failed on is `phase2-final-remediation-report.md` section E. Neither has
-run on the owner's Windows machine.
+what each failed on is `phase2-final-remediation-report.md` section E. E3 for both
+is established on the owner's Windows 10 machine at `bb545e7` (section E.4 there):
+the three probe targets 3 passed with `--run-native`, and the two clock targets 2
+passed after git was put on that shell's PATH, the first attempt having errored in
+its own setup rather than in the product.
 
 ## 4. How these were run
 

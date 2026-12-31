@@ -366,10 +366,33 @@ The probe fix was also run three times on its own commit before the merge
 (`53005354141`, `53005357016`, `53005359996`), all success, so the claim is not
 "it passed once".
 
-**Not claimed.** Neither fix has run on the owner's Windows 10 machine; E3 for
-them is not established, and only his machine produces it. The probe still has a
-time boundary: a window busy for longer than the budget plus the follow-up is
-refused as unresponsive, deliberately.
+### E.4 E3 on the owner's machine
+
+Both fixes were run on the owner's Windows 10 machine on 2026-12-31, at main
+`bb545e7`, in a non-elevated PowerShell, with the repository's own `.venv` and
+Python 3.12.10. What he ran is the minimum set for each fix, not the full suite.
+
+**The host responsiveness probe fix**, `tests/test_host_native.py` with
+`--run-native`, three targets -
+`test_a_genuinely_hung_window_is_refused_with_hung_wording`,
+`test_a_live_window_is_not_called_hung` and
+`test_unresponsive_app_is_reported_not_retried`: **3 passed, 0 skipped, 13.58 s**.
+The hung-window test did not skip, so Windows' own verdict arrived and the refusal
+fired.
+
+**The clock fix**, `tests/test_software_commands.py`, two targets -
+`test_a_fast_command_records_a_real_duration` and
+`test_the_duration_comes_from_a_clock_that_resolves_a_short_interval`. The first
+attempt gave 1 passed and 1 error: the error was in the test's own setup, which
+prepares a repository and could not spawn `git`, because git was not on that
+shell's PATH. Adding `C:\Program Files\Git\cmd` to PATH and re-running the same
+two targets gave **2 passed, 0 failed, 1.33 s**. Nothing in the product changed
+between the two attempts; the first was an environment failure and is recorded
+here rather than presented as a pass or dropped.
+
+**Still not claimed.** This is E3 for these two fixes only. The probe keeps its
+deliberate time boundary: a window busy for longer than the 2 s budget plus the
+5 s follow-up is still refused as unresponsive.
 
 ## F. Final acceptance decision
 

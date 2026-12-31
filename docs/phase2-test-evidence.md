@@ -80,8 +80,10 @@ The two fixes are `fb1b67b` (the command-duration clock, `time.perf_counter`
 instead of the 15.6 ms Windows tick) and `bb559d3` (the host responsiveness probe,
 `IsHungAppWindow` instead of treating a missed budget as hung). What each one
 failed on, why, and what holds it closed is `phase2-final-remediation-report.md`
-section E. Neither has run on the owner's Windows machine, so E3 for them is not
-established.
+section E. E3 for both is established on the owner's Windows 10 machine at
+`bb545e7` (section E.4): the three probe targets 3 passed with `--run-native`, and
+the two clock targets 2 passed after git was put on that shell's PATH - the first
+attempt errored in its own setup, not in the product.
 
 ## What makes a run evidence
 
