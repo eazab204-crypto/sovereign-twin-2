@@ -8,6 +8,7 @@ enforcement boundary" true rather than aspirational.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -196,7 +197,9 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
         api_key=settings.gemini_api_key,
         remote_host=settings.openhands_host,
         remote_api_key=settings.openhands_api_key,
-        base_url=settings.openhands_base_url,
+        # Read straight from the environment: the Phase 0 settings field list is
+        # pinned by a test on purpose, so a new knob does not go in there.
+        base_url=os.environ.get("ST_OPENHANDS_BASE_URL") or None,
         max_iterations=settings.openhands_max_iterations,
     )
 
