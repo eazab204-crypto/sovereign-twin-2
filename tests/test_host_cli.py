@@ -52,6 +52,7 @@ PHASE2_TOOLS = (
     "software.git_stage",
     "software.git_status",
     "software.git_switch",
+    "software.repo_map",
     "software.test_run",
 )
 
