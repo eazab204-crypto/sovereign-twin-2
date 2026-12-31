@@ -5,8 +5,9 @@ named exactly as the suite names it. A row is only as good as the test behind it
 `tests/test_phase2_matrix_is_real.py` parses this file and fails if a test named
 here does not exist, if an id appears twice, or if an id from a set is missing.
 
-Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
-`cda8fa2` changes documentation only, so this document does not go stale when one
+Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
+clock and the host responsiveness probe, merged into main at `1cdb9c0` and
+`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
 lands (`documentation-conventions.md`).
 
 ## Evidence classes
@@ -24,7 +25,7 @@ These runs are the evidence:
   830 passed, 53 skipped, 8 failed, 10 errors; `cda8fa2` (current): 920 passed, 60
   skipped, 8 failed, 10 errors. The 18 failures and errors are the clean-baseline
   Playwright set in both.
-- **E2**: the Windows CI runs. At `cda8fa2`, the last commit that changed tests
+- **E2**: the Windows CI runs. At `cda8fa2`, the last commit of that round
   (run `52963926242`, at the documentation-only `cb7da38`): **946 passed, 52 skipped, 0 failed**
   on windows-2022 and on windows-2025, work-package step 277 passed, 8 skipped,
   713 deselected on each. At `3fb41ca` (run `52951423206`): 881 passed, 49
@@ -45,7 +46,9 @@ because the suite grew between them: the Windows pools measure 88 more passes an
 9 more skips over the same range (858 to 946). They agree on the part that
 matters: the same 8 failures and 10 errors in both are the Playwright set, and
 the identical 18 results are the evidence that neither environment had a working
-browser. `69fc297` is the older run; `cda8fa2` is the current one.
+browser. `69fc297` is the older run; `cda8fa2` is the later one as of
+that round. Two remediations landed after it (`fb1b67b`, `bb559d3`), so `cda8fa2`
+is the last commit of that round, not the current head.
 
 The native UI suite is green at `b39997c`: **35 passed, 4 skipped, 0 failed**.
 
@@ -132,6 +135,18 @@ nowhere else; the mapping is one to one and in the same order as the review.
 | N20 | a grant that does not name the current head, and a grant that lapses | `tests/test_software_workspace.py::test_a_grant_must_name_the_current_head`, `tests/test_software_workspace.py::test_a_grant_lapses_when_the_head_moves` | PASS | E1 + E2 + E3 |
 | N21 | containment claimed without an owner | `tests/test_software_commands.py::test_the_job_wrapper_creates_then_assigns_with_the_pid_it_was_given`, `tests/test_software_commands.py::test_the_controller_opens_its_own_handle_when_only_a_pid_is_known` | PASS | E1 + E2 + E3 |
 | N22 | `network_used` reported as `none` when nothing observed the connection table | `tests/test_software_commands.py::test_network_is_never_reported_as_none` | PASS | E1 + E2 (written after `2caacf1`, so no E3) |
+
+## After the two remediations of 2026-12-31
+
+Two fixes landed after the evidence above, so the current state is stated with the
+commit that produced it. On `ef95e5e`, the head that carries both: Phase 2
+(`53011204321`) success with 959 passed and 54 skipped on both Windows pools;
+Windows Host (`53011201569`) success with 37 native passed and 4 skipped;
+OpenHands (`53011201584`), Phase 0 on Windows (`53011201707`), Phase 0 acceptance
+(`53011201492`) and the release gate (`53011201430`) all success. The fixes are
+`fb1b67b` (command-duration clock) and `bb559d3` (host responsiveness probe);
+what each failed on is `phase2-final-remediation-report.md` section E. Neither has
+run on the owner's Windows machine.
 
 ## 4. How these were run
 

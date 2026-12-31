@@ -1,7 +1,8 @@
 # Phase 2, WP-12: the repository map
 
-Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
-`cda8fa2` changes documentation only, so this document does not go stale when one
+Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
+clock and the host responsiveness probe, merged into main at `1cdb9c0` and
+`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
 lands (`documentation-conventions.md`).
 
 ## What it is

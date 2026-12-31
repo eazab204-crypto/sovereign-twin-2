@@ -4,8 +4,9 @@ What was built, on which commit, and why each decision was made. The evidence
 for every claim here is in `phase2-test-evidence.md`; the limits are in
 `phase2-known-limitations.md`.
 
-Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
-`cda8fa2` changes documentation only, so this document does not go stale when one
+Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
+clock and the host responsiveness probe, merged into main at `1cdb9c0` and
+`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
 lands (`documentation-conventions.md`).
 
 ## Where the work lives
@@ -75,9 +76,10 @@ what Linux could not. Those commits, in order:
 | `4321ea9` | the three external review findings: git parsed rather than read at `argv[1]`, git paths read NUL-separated, and a survivor sweep whose unknown is no longer a pass |
 | `cda8fa2` | two defects in the new path tests that the Windows pools found, no product change |
 
-Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
-`cda8fa2` changes documentation only, `3fb41ca` among them, which records the
-OpenRouter engine measurement. The branch is built on `a2c5136`. The number of
+Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
+clock and the host responsiveness probe, merged into main at `1cdb9c0` and
+`ef95e5e`; every commit after `ef95e5e` changes documentation only. `3fb41ca`
+records the OpenRouter engine measurement and is older than both remediations. The branch is built on `a2c5136`. The number of
 commits is not stated here on purpose: it moves with every documentation commit,
 while the base and those two commits do not.
 

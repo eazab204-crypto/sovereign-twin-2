@@ -4,13 +4,19 @@ Three findings from the external review, closed where the code was wrong, with
 the regression tests that hold them closed. This report says what was measured,
 on which commit, on which platform, and what is still unverified.
 
-Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
-`cda8fa2` changes documentation only. `4321ea9` carries the three corrections, and
-`cda8fa2` fixes two defects in the tests those corrections added that the Windows
-pools found (a missing repository identity, and a tab in a file name, which
-Windows cannot create). No product code changed after
-`4321ea9`. The commit that carries this report adds documentation only, so this
-document does not go stale when a later one lands (`documentation-conventions.md`).
+Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
+clock and the host responsiveness probe, merged into main at `1cdb9c0` and
+`ef95e5e`; every commit after `ef95e5e` changes documentation only.
+
+Two earlier commits are the subject of this report and are history, not the
+current state: `4321ea9` carried the three corrections the external review asked
+for, and `cda8fa2` fixed two defects in the tests those corrections added that
+the Windows pools found (a missing repository identity, and a tab in a file name,
+which Windows cannot create). Two further remediations landed after them, and
+they are section E below: `fb1b67b`, the command-duration clock, and `bb559d3`,
+the host responsiveness probe. The commit that carries this text adds
+documentation only, so this document does not go stale when a later one lands
+(`documentation-conventions.md`).
 
 ## A. Executive summary
 
@@ -278,7 +284,94 @@ change is confined to the job controller and its callers.
   change claims otherwise.
 - Long-run behaviour of the survivor sweep under load is unmeasured.
 
-## E. Final acceptance decision
+## E. Two remediations after this report
+
+Both were found by this repository's own CI, after the three findings above were
+closed. They are recorded here so that a reader of this report knows what changed
+after `cda8fa2`, and so that neither reads as an unrecorded change to the code
+this report describes.
+
+### E.1 `fb1b67b` - the command duration was measured on a clock that could not resolve it
+
+**What failed.** `software.command_run`'s verification requires a recorded
+duration above zero. On windows-2022 it reported `"duration_recorded": false`
+twice, on a different test each time - `test_output_is_truncated_with_the_full_stream_in_an_artifact`
+and `test_a_non_zero_exit_code_is_a_result_not_an_exception`. The tests were not
+flaky; the measurement was.
+
+**Why.** `software.commands` timed a run with `time.monotonic()`, which on
+Windows is the 15.6 ms system tick, and rounded the result to a tenth of a
+millisecond. A command that finishes inside one tick recorded 0.0 ms, and a real
+run was reported as having no duration at all. The same clock timed the engine
+path in `software.openhands_backend`.
+
+**What changed.** Both now use `time.perf_counter`, which resolves a
+sub-microsecond interval on every platform the project runs on, and the deadline
+arithmetic moved with it. The check is unchanged: a duration above zero is still
+required.
+
+**What holds it closed.** Two tests: a fast command records a real duration and
+passes its verification, and the measurement comes from the high-resolution clock
+- proved with a fake whose coarse clock refuses to be read, so restoring the old
+clock fails on Linux as well as on a Windows runner.
+
+### E.2 `bb559d3` - a busy window was refused as a hung one
+
+**What failed.** `tests/test_host_native.py::test_act_opens_and_confirms_the_dialog`
+failed three times on the windows-2022 runner - pressing "Yes" on the Confirm
+dialog - with `ApplicationUnresponsive: the window did not answer the
+responsiveness probe`, after passing on the same code an hour earlier.
+
+**Why.** The probe treated a missed two-second budget as proof that the window was
+hung. The Confirm dialog is created by the same thread that answers the
+accessibility query, so the window is at its busiest exactly when the probe fires;
+on a loaded runner it answered late, and a live window was refused.
+
+**What changed.** After a missed budget the probe asks Windows, through
+`IsHungAppWindow` - the judgement Task Manager shows - and gives the window 5 s to
+answer after all, because Windows forms that verdict on a timer of its own.
+Windows says hung: refused as hung. The window answers inside the follow-up: the
+act proceeds, and the finding is returned so the act record says the window was
+busy rather than hung. Neither verdict nor answer: refused as unresponsive.
+Platform cannot answer: refused. The 2 s budget, the refusals and every existing
+test are unchanged.
+
+**What the first attempt got wrong.** The first version of this fix (`d127296`)
+asked Windows once, immediately after the missed budget. Windows had not yet
+formed its verdict, so a window whose thread had genuinely stopped pumping was
+allowed through, and the refusal became a bare COM provider error. The existing
+native test `test_unresponsive_app_is_reported_not_retried` caught it on two CI
+runs; the follow-up window in `bb559d3` is the correction.
+
+**What holds it closed.** The existing native tests, plus two new ones: a window
+whose thread never pumps its message queue is still refused with hung wording
+(the test waits for the operating system's own verdict), and a live window is not
+called hung.
+
+### E.3 Evidence for the head that carries both
+
+Both fixes reached main by regular merge: `1cdb9c0` merged the clock fix, and
+`ef95e5e` merged the probe fix. On `ef95e5e`:
+
+| Workflow | Run | Result |
+|---|---|---|
+| Phase 2 branch | `53011204321` | success; 959 passed, 54 skipped on both windows-2022 and windows-2025 |
+| Phase 1 Windows Host Agent | `53011201569` | success; native 37 passed, 4 skipped |
+| OpenHands bounded task | `53011201584` | success |
+| Phase 0 on Windows | `53011201707` | success |
+| Phase 0 acceptance (Linux, with Ollama) | `53011201492` | success |
+| Phase 0 release gate | `53011201430` | success |
+
+The probe fix was also run three times on its own commit before the merge
+(`53005354141`, `53005357016`, `53005359996`), all success, so the claim is not
+"it passed once".
+
+**Not claimed.** Neither fix has run on the owner's Windows 10 machine; E3 for
+them is not established, and only his machine produces it. The probe still has a
+time boundary: a window busy for longer than the budget plus the follow-up is
+refused as unresponsive, deliberately.
+
+## F. Final acceptance decision
 
 **PASS - READY FOR OWNER ACCEPTANCE.**
 

@@ -3,8 +3,9 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
-Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
-`cda8fa2` changes documentation only, so this document does not go stale when one
+Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
+clock and the host responsiveness probe, merged into main at `1cdb9c0` and
+`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
 lands (`documentation-conventions.md`).
 
 ## Windows CI: the E2 evidence
@@ -32,8 +33,9 @@ runs completed green on both pools:
 | 52963926242 | `cb7da38` | 946 passed, 52 skipped, 0 failed | 946 passed, 52 skipped, 0 failed |
 | 52976866374 | `48fde10` | 946 passed, 52 skipped, 0 failed | 946 passed, 52 skipped, 0 failed |
 
-Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
-`cda8fa2` changes documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
+Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
+clock and the host responsiveness probe, merged into main at `1cdb9c0` and
+`ef95e5e`; every commit after `ef95e5e` changes documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
 the same both times - a test that pins a tool list so a new tool has to be added
 deliberately - and both are repaired at `d1a758f` and `94d8dd5`. The run at
 `5d1f572` failed on two tests in the new path file, both defects in the test
@@ -59,6 +61,27 @@ that is repaired at `4490989`. Five runs between `8244e05` and `c4b981e` then
 failed on `test_keypress_joins_the_key_list_into_one_sequence`, because the new
 foreground check asked a CI runner a question only a desktop can answer; that is
 repaired at `69fc297`, and the run at `69fc297` is green on both pools.
+
+### After the two remediations of 2026-12-31
+
+Two fixes landed after the evidence above, so the current state is this, and it is
+stated with the commit that produced it. On `ef95e5e`, the head that carries both:
+
+| Workflow | Run | Result |
+|---|---|---|
+| Phase 2 branch | `53011204321` | success; 959 passed, 54 skipped on windows-2022 and on windows-2025 |
+| Phase 1 Windows Host Agent | `53011201569` | success; native 37 passed, 4 skipped |
+| OpenHands bounded task | `53011201584` | success |
+| Phase 0 on Windows | `53011201707` | success |
+| Phase 0 acceptance (Linux, with Ollama) | `53011201492` | success |
+| Phase 0 release gate | `53011201430` | success |
+
+The two fixes are `fb1b67b` (the command-duration clock, `time.perf_counter`
+instead of the 15.6 ms Windows tick) and `bb559d3` (the host responsiveness probe,
+`IsHungAppWindow` instead of treating a missed budget as hung). What each one
+failed on, why, and what holds it closed is `phase2-final-remediation-report.md`
+section E. Neither has run on the owner's Windows machine, so E3 for them is not
+established.
 
 ## What makes a run evidence
 
@@ -117,7 +140,9 @@ because the suite grew between them: the Windows pools measure 88 more passes an
 9 more skips over the same range (858 to 946). They agree on the part that
 matters: the same 8 failures and 10 errors in both are the Playwright set, and
 the identical 18 results are the evidence that neither environment had a working
-browser. `69fc297` is the older run; `cda8fa2` is the current one.
+browser. `69fc297` is the older run; `cda8fa2` is the later one as of
+that round. Two remediations landed after it (`fb1b67b`, `bb559d3`), so `cda8fa2`
+is the last commit of that round, not the current head.
 
 ## Per work package, at its own commit
 
@@ -325,7 +350,8 @@ instruction before it waits. All four passed on the owner's machine:
 | `test_win32_does_not_treat_video_or_reading_as_input` | `c4b981e` | passed |
 | all four of the above, re-run by hand with `--run-native-manual` | `cda8fa2` | passed, one target at a time, on Windows 10 Pro 22H2 |
 
-The last row is the current evidence for these four: `cda8fa2` is the last commit
+The last row is the evidence for these four at `cda8fa2`, the last commit of that
+round (two remediations landed after it, `fb1b67b` and `bb559d3`): `cda8fa2` is the last commit
 that changes code, and the earlier commits are kept as the history of when each
 first passed.
 
@@ -335,7 +361,7 @@ The per-package Windows runs exist through the CI work-package step rather than
 one command per package: `pytest tests -q -k software` runs every software
 package suite on windows-2022 and windows-2025 in each green run above, and at
 `3fb41ca` it reported 268 passed, 7 skipped, 655 deselected on both pools, and at
-`cda8fa2`, the last commit that changed tests, 277 passed, 8 skipped, 713 deselected on each.
+`cda8fa2`, the last commit of that round, 277 passed, 8 skipped, 713 deselected on each.
 Per-package counts from the owner's own machine exist for WP-1 only.
 
 ## What this evidence does not cover

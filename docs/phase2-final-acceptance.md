@@ -4,14 +4,15 @@ This document states what Phase 2 is, what it has proven, and what it has not.
 It is deliberately not a claim of completion: the contract's acceptance bar is
 higher than the evidence this branch holds.
 
-Product code last changed at `4321ea9`; tests at `cda8fa2`; every commit after
-`cda8fa2` changes documentation only, so this document does not go stale when one
+Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
+clock and the host responsiveness probe, merged into main at `1cdb9c0` and
+`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
 lands (`documentation-conventions.md`).
 
 ## Verdict
 
 **Phase 2 is acceptable on the evidence this branch holds.** It is green on both
-Windows CI pools (E2) at `cda8fa2`, the last commit that changed tests - 946
+Windows CI pools (E2) at `cda8fa2`, the last commit of that round - 946
 passed, 52 skipped, 0 failed - on Linux (E1) at the same commit apart from the documented
 browser baseline, and on the owner's Windows machine (E3): the full suite at
 `2caacf1`, and every native target the remediation touched at `cda8fa2`. The four gaps that stood open during
@@ -28,14 +29,35 @@ itself is the owner's decision.
 | The 20 scenarios have recorded outcomes and evidence | the harness runs all 20 and records each outcome; the ones this branch can drive pass, the rest are recorded as they are |
 | SC1-SC15 pass at their required evidence classes | yes: every security criterion is E1 and E2 at `3fb41ca`, and all but SC10 also hold E3 at `2caacf1`; the matrix's class column says which for every row, and SC10's second test was written after that native run |
 | N1-N22 pass | yes: named one row each in `phase2-acceptance-matrix.md`, each with the test that proves it, its outcome and its class, and `tests/test_phase2_matrix_is_real.py` fails if a named test does not exist |
-| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at every green run from `9541263` to `cda8fa2` (946 passed, 52 skipped, 0 failed at `cda8fa2`, the last commit that changed tests); on Linux, two runs that differ and say why: `69fc297`, the older one, on a CI Linux runner (830 passed, 53 skipped, 8 failed, 10 errors, the clean-baseline Playwright set, identical to `a2c5136`), and `cda8fa2`, the current one, in the remediation container (920 passed, 60 skipped, 8 failed, 10 errors). The extra 90 passes and 7 skips are the tests added between the two commits, which the Windows pools measure as 88 more passes and 9 more skips over the same range; the same 8 failures and 10 errors in both are the Playwright set |
-| Native Windows E3 for every Windows-dependent capability | the full suite ran on the owner's machine at `2caacf1`: 821 passed, 40 skipped, 0 failed, 343s. The native UI suite is green at `b39997c`: 35 passed, 4 skipped. The four tests that need a person at the keyboard all passed: three at `c4b981e` and the elevated one at `2071b6f`, and all four again at `cda8fa2`, the last commit that changed tests, one target at a time with `--run-native-manual`. The Job Object, containment, the `taskkill` fallback, the elevated boundary and native UI are all measured on the platform they were written for |
+| The full suite is green | 0 failed on the owner's Windows machine at `2caacf1`, and 0 failed on both CI Windows pools at every green run from `9541263` to `cda8fa2` (946 passed, 52 skipped, 0 failed at `cda8fa2`, the last commit of that round); on Linux, two runs that differ and say why: `69fc297`, the older one, on a CI Linux runner (830 passed, 53 skipped, 8 failed, 10 errors, the clean-baseline Playwright set, identical to `a2c5136`), and `cda8fa2`, the current one, in the remediation container (920 passed, 60 skipped, 8 failed, 10 errors). The extra 90 passes and 7 skips are the tests added between the two commits, which the Windows pools measure as 88 more passes and 9 more skips over the same range; the same 8 failures and 10 errors in both are the Playwright set |
+| Native Windows E3 for every Windows-dependent capability | the full suite ran on the owner's machine at `2caacf1`: 821 passed, 40 skipped, 0 failed, 343s. The native UI suite is green at `b39997c`: 35 passed, 4 skipped. The four tests that need a person at the keyboard all passed: three at `c4b981e` and the elevated one at `2071b6f`, and all four again at `cda8fa2`, the last commit of that round, one target at a time with `--run-native-manual`. The Job Object, containment, the `taskkill` fallback, the elevated boundary and native UI are all measured on the platform they were written for |
 | The engine reaches the kernel and nothing else | yes: the engine is offered the kernel's tools, `include_default_tools=[]`, and a run without a governed bridge is refused (`phase2-wp-11-engine-evidence.md`) |
 | The engine runs on the cloud providers, measured | yes: Gemini, Groq and OpenRouter each completed a real engine conversation that called a kernel tool and answered with the file's content (`phase2-provider-chain.md`). The fourth entry in the chain, the local model, is configured but has no engine run: its end-to-end execution is unverified, and this document does not claim otherwise |
 | The three external review findings are closed | yes: `phase2-final-remediation-report.md` - the git policy bypass, the whitespace-split paths and the survivor verification that accepted an unknown, each with its regression tests and its evidence on Linux, both Windows pools and the owner's machine. The report's decision is PASS - READY FOR OWNER ACCEPTANCE |
 | Every receipt and the audit ledger verify | yes on E1 |
 | The closing documents exist | yes: this file, the implementation report, the test evidence, the known limitations, and the remediation report |
 | No unauthorized remote mutation | correct: one branch, pushes only, nothing merged, nothing deleted except the superseded `phase2/wp-1-workspace` on the owner's instruction |
+
+### After the two remediations of 2026-12-31
+
+Two fixes landed after the evidence above, so the current state is this, and it is
+stated with the commit that produced it. On `ef95e5e`, the head that carries both:
+
+| Workflow | Run | Result |
+|---|---|---|
+| Phase 2 branch | `53011204321` | success; 959 passed, 54 skipped on windows-2022 and on windows-2025 |
+| Phase 1 Windows Host Agent | `53011201569` | success; native 37 passed, 4 skipped |
+| OpenHands bounded task | `53011201584` | success |
+| Phase 0 on Windows | `53011201707` | success |
+| Phase 0 acceptance (Linux, with Ollama) | `53011201492` | success |
+| Phase 0 release gate | `53011201430` | success |
+
+The two fixes are `fb1b67b` (the command-duration clock, `time.perf_counter`
+instead of the 15.6 ms Windows tick) and `bb559d3` (the host responsiveness probe,
+`IsHungAppWindow` instead of treating a missed budget as hung). What each one
+failed on, why, and what holds it closed is `phase2-final-remediation-report.md`
+section E. Neither has run on the owner's Windows machine, so E3 for them is not
+established.
 
 ## What stands between this and acceptance
 
@@ -62,7 +84,7 @@ What remains is not a defect:
   `b39997c` (35 passed, 4 skipped), and the four tests that need a person at the
   keyboard all passed: `reports_real_input`, `lock_and_unlock` and
   `video_or_reading` at `c4b981e`, and the elevated refusal at `2071b6f` - and
-  all four again at `cda8fa2`, the last commit that changed tests, with the manual
+  all four again at `cda8fa2`, the last commit of that round, with the manual
   step each one asks for done by hand. The
   failures in his earlier runs were real defects in how the product read a
   window, not desktop noise, and they are repaired.

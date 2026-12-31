@@ -70,7 +70,7 @@ Results on the owner's machine: all four passed. The elevated test passed at
 `2071b6f` (1 passed, 1.71 s). `reports_real_input`, `lock_and_unlock` and
 `video_or_reading` passed at `c4b981e`. That is every test in the suite that needs
 a person at the keyboard, green on the machine the product will run on. They were
-run once more at `cda8fa2`, the last commit that changed tests, and all four passed again.
+run once more at `cda8fa2`, the last commit of that round, and all four passed again.
 
 ## What this round changed about the claim
 
@@ -101,8 +101,11 @@ This document names `69fc297` as the last commit of this round. The commits
 between `69fc297` and `17c6660` carry the work of this round: the engine wiring,
 the `prompt_cache_key` guard, the repository map, the provider chain and the real
 provider calls. `3fb41ca`, after it, records the OpenRouter measurement and is
-documentation only. Product code last changed at `4321ea9`; tests at `cda8fa2`;
-every commit after `cda8fa2` changes documentation only. `4321ea9` closes the three
-findings of the external review (`phase2-final-remediation-report.md`), and
-`cda8fa2` repairs two defects in the tests those findings added. The rule that
-keeps these documents from going stale is in `documentation-conventions.md`.
+documentation only. Product code and tests last changed at `fb1b67b` and
+`bb559d3` - the command-duration clock and the host responsiveness probe, merged
+into main at `1cdb9c0` and `ef95e5e`; every commit after `ef95e5e` changes
+documentation only. The three findings of the external review were closed at
+`4321ea9`, and `cda8fa2` repaired two defects in the tests those findings added
+(`phase2-final-remediation-report.md`); the two remediations after them are
+recorded there too. The rule that keeps these documents from going stale is in
+`documentation-conventions.md`.
