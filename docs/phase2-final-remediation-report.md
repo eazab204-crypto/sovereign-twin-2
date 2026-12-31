@@ -4,9 +4,12 @@ Three findings from the external review, closed where the code was wrong, with
 the regression tests that hold them closed. This report says what was measured,
 on which commit, on which platform, and what is still unverified.
 
-The last commit that changes code on this branch is `4321ea9`; the commit that
-carries this report adds documentation only, so this document does not go stale
-when a later one lands (`documentation-conventions.md`).
+The last commit that changes code on this branch is `cda8fa2`: `4321ea9` carries
+the three corrections and their tests, and `cda8fa2` fixes two defects in those
+new tests that the Windows pools found (a missing repository identity, and a tab
+in a file name, which Windows cannot create). No product code changed after
+`4321ea9`. The commit that carries this report adds documentation only, so this
+document does not go stale when a later one lands (`documentation-conventions.md`).
 
 ## A. Executive summary
 
@@ -147,7 +150,9 @@ and the two can no longer be confused in the record.
 
 ## C. Regression evidence
 
-**Commit under test:** `4321ea9a9a6788c94136d2c7df7bdda840749902`.
+**Commit under test:** `cda8fa244c6c498e4255e3f44585656e6919a606`, whose product
+code is `4321ea9a9a6788c94136d2c7df7bdda840749902` and whose only change after it
+is in `tests/test_software_git_paths.py`.
 
 ### Tests added
 
@@ -242,5 +247,5 @@ exist yet. It is not BLOCKED either: no required fix remains open, and nothing i
 the Linux or CI evidence contradicts the correction.
 
 What turns this into PASS: the four native test targets named in section D, run
-on the owner's machine against `4321ea9`. Until then the honest statement is that
+on the owner's machine against `cda8fa2`. Until then the honest statement is that
 the Windows job-object verification is unmeasured, not that it passed.
