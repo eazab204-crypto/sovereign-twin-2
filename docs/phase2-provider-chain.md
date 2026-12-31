@@ -101,17 +101,45 @@ Live, on the free tiers, with the owner's keys from the vault. Nothing was spent
 | model probe | OpenRouter | `z-ai/glm-5.3:free` | **429, class `rate_limited`** - classified from the status and the body's `code` |
 | model probe | OpenRouter | `liquid/lfm-3-1.7b:free` | answered (empty text at a 16-token cap) |
 | key state | OpenRouter | - | `is_free_tier: true`, `usage: 0`, `free_model_daily_requests: {used: 0, limit: 50}` - the key is valid and on the free tier |
-| - | Groq | - | **not called**: the vault refused sandbox use for that item and asked the owner. Nothing was written, nothing was called |
+| one completion | Groq | `openai/gpt-oss-120b` | answered in 0.2 s (empty text at a 16-token cap: it is a reasoning model) |
+| a tool-calling request | Groq | `openai/gpt-oss-120b` | **returned a real tool call**: `software_file_read {"path": "README.md"}`, 2.4 s |
+| an engine conversation | Groq | `groq/openai/gpt-oss-20b` | **failed, class `bad_request`**: the OpenHands SDK sends `prompt_cache_key`, an OpenAI-only parameter, and Groq rejects it with 400 `property 'prompt_cache_key' is unsupported` |
 
 The classification was exercised on real responses, not only on fixtures: a real
 404 became `model_unavailable`, a real 503 became `transient`, and a real
 OpenRouter 429 became `rate_limited`.
 
+## Groq, after the owner granted sandbox use
+
+The vault refused sandbox use for the Groq key at first and asked the owner; he
+allowed it, and the calls below were made with it.
+
+- The key reaches **11 models**, including `openai/gpt-oss-120b`,
+  `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` and `allam-2-7b`.
+- `llama-3.3-70b-versatile` is **not** on it: 404, class `model_unavailable`.
+- **Tool calling works at the model level.** A request with a tool schema
+  returned `software_file_read {"path": "README.md"}` in 2.4 s.
+- **The engine cannot run on Groq today, and the reason is a real
+  incompatibility, not a rate limit.** The OpenHands SDK sends `prompt_cache_key`
+  - an OpenAI-only parameter - and Groq rejects the request with
+  `400 property 'prompt_cache_key' is unsupported`. The SDK only sends that
+  parameter when it believes the provider accepts it, and it believes that
+  because Groq's model ids begin with the vendor prefix `openai/`
+  (`openai/gpt-oss-120b`). The chain classified it `bad_request`, which is the
+  class that stops the chain, and stopping is right here: the same request would
+  fail the same way everywhere, and the fix is ours, not Groq's.
+
+That is an open defect on the engine path, not a limitation of the free tier. The
+fix is to strip `prompt_cache_key` for providers that are not OpenAI before the
+call leaves the SDK - a change to the bridge, with a test that asserts Groq never
+receives it.
+
 ## What is not proven
 
-- **Groq has never been called.** Its key is in the vault but sandbox use is not
-  granted on that item, so the chain has never seen a Groq response. Its
-  classification is tested against mocked responses only.
+- **The engine has never completed a run on Groq or on OpenRouter.** Gemini is the
+  only provider where a real engine conversation has finished; the Groq path stops
+  at the `prompt_cache_key` incompatibility above, and the OpenRouter path has not
+  been tried with the engine at all.
 - **No long run.** Every real call here is one or two requests. Nothing here says
   how the chain behaves after an hour of work, or across a mid-run switch on a
   real engine conversation.
