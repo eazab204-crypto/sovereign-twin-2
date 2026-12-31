@@ -166,13 +166,26 @@ rather than having to guess.
 |---|---|---|---|
 | Gemini | **yes** - answered, `gemini-flash-lite-latest` | **yes** - real tool call in a real conversation | **yes** - two kernel tools, file's exact content returned |
 | Groq | **yes** - answered in 0.2 s | **yes** - `software_file_read` returned as a tool call in 2.4 s | **yes** - after the `prompt_cache_key` guard, one kernel tool call and the file's content |
-| OpenRouter | **yes** - one model answered, one was rate-limited | **not tried** through the engine's tool schema; the models advertise `tools` | **no** - never run |
+| OpenRouter | **yes** - one model answered, one was rate-limited | **yes** - real tool call in a real conversation | **yes** - one kernel tool call, the file's exact content returned |
+
+## The engine on OpenRouter, measured
+
+| Field | Value |
+|---|---|
+| Model | `openrouter/liquid/lfm-3-1.7b:free` |
+| Kernel call | `software.file_read {"path": "README.md"}` - executed by the kernel, `ok` |
+| Final answer | "The first line of `README.md` is: `openrouter says hello from the file`" |
+| Wall clock | 50.1 s, of which 11.8 s was the conversation; one free-tier 429 was retried and succeeded |
+| Free allowance | 50 requests/day on this account; this run and its retry used a handful, and the remainder is not touched |
+
+`nvidia/nemotron-3.5-super-vl:free`, the configured default, did not finish inside
+the harness's 105-second window on the first attempt; the run was not retried into
+a wall, and a smaller free model was used instead. That is a timeout of ours, not a
+provider failure, and it is recorded rather than smoothed over.
 
 ## What is not proven
 
-- **OpenRouter with the engine.** No engine conversation has been run on it. Its
-  free models advertise tool support; that is a claim by the provider, not a
-  measurement of ours.
+- **Nothing about a long run.** Every engine run here is seconds long.
 - **A long run on any provider.** Every run here is seconds. Nothing says how the
   chain behaves after an hour, or across a switch in the middle of a real
   conversation.
