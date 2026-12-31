@@ -97,7 +97,9 @@ Closed after that, with the evidence named:
 - **the four tests that need a person at the keyboard**: all four passed on his
   machine - `test_win32_reports_real_input`, `test_win32_detects_lock_and_unlock`
   and `test_win32_does_not_treat_video_or_reading_as_input` at `c4b981e`, and
-  `test_an_elevated_target_is_refused_natively` at `2071b6f`. E3.
+  `test_an_elevated_target_is_refused_natively` at `2071b6f` - and all four passed
+  again at `cda8fa2`, the last code commit, one target at a time with
+  `--run-native-manual`. E3.
 
 Still unproven, and named rather than assumed:
 

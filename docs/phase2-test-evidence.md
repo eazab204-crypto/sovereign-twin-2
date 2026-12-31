@@ -313,6 +313,10 @@ instruction before it waits. All four passed on the owner's machine:
 | `test_win32_does_not_treat_video_or_reading_as_input` | `c4b981e` | passed |
 | all four of the above, re-run by hand with `--run-native-manual` | `cda8fa2` | passed, one target at a time, on Windows 10 Pro 22H2 |
 
+The last row is the current evidence for these four: `cda8fa2` is the last commit
+that changes code, and the earlier commits are kept as the history of when each
+first passed.
+
 ## Native Windows, WP-2 onwards, per package
 
 The per-package Windows runs exist through the CI work-package step rather than

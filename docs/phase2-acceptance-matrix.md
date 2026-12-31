@@ -32,7 +32,8 @@ These runs are the evidence:
 - **E3**: the owner's machine. The full suite at `2caacf1`: **821 passed, 40
   skipped, 0 failed, 343s**. The native UI suite at `b39997c`: **35 passed, 4
   skipped, 0 failed**. The four manual tests: three at `c4b981e` and the elevated
-  one at `2071b6f`.
+  one at `2071b6f`, and all four again at `cda8fa2`, the last code commit, one
+  target at a time.
 
 The per-row column records the class each row actually holds. Every row whose
 test is in the suite holds E2 as of `cda8fa2`, and the column says so. The rows
@@ -144,4 +145,5 @@ python -m pytest tests -q --basetemp="$env:TEMP\st-phase2c-tmp"
   elevated target passed on the owner's machine at `2071b6f` (`1 passed, 37
   deselected, 1.71s`); the native UI suite is green at `b39997c` (35 passed, 4
   skipped); and the four tests that need a person at the keyboard passed, three
-  at `c4b981e` and the elevated one at `2071b6f`.
+  at `c4b981e` and the elevated one at `2071b6f`, then all four again at
+  `cda8fa2`.

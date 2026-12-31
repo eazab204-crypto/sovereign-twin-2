@@ -69,7 +69,8 @@ The four tests that need a person at the keyboard are skipped unless
 Results on the owner's machine: all four passed. The elevated test passed at
 `2071b6f` (1 passed, 1.71 s). `reports_real_input`, `lock_and_unlock` and
 `video_or_reading` passed at `c4b981e`. That is every test in the suite that needs
-a person at the keyboard, green on the machine the product will run on.
+a person at the keyboard, green on the machine the product will run on. They were
+run once more at `cda8fa2`, the last code commit, and all four passed again.
 
 ## What this round changed about the claim
 
