@@ -128,7 +128,10 @@ def test_exit_code_zero_and_both_streams(runtime, task):
 def test_a_non_zero_exit_code_is_a_result_not_an_exception(runtime, task):
     result = run_tool(runtime, task, [PYTHON, "-c", "raise SystemExit(3)"])
     assert result.result["exit_code"] == 3
-    assert result.verification["ok"] is True
+    # The dict goes into the message: a bare "assert False is True" on a CI runner
+    # says a verification failed without saying which check, and that is what made
+    # two intermittent failures today undiagnosable from the log.
+    assert result.verification["ok"] is True, result.verification
 
 
 def test_the_working_directory_is_the_workspace(runtime, task, repo):
@@ -162,7 +165,7 @@ def test_output_is_truncated_with_the_full_stream_in_an_artifact(runtime, task):
     assert len(result.result["stdout"]) == 1024
     assert result.result["stdout_bytes"] > 1024
     assert len(result.result["artifacts"]) == 2
-    assert result.verification["ok"] is True
+    assert result.verification["ok"] is True, result.verification
 
 
 def test_a_fast_command_records_a_real_duration(runtime, task):

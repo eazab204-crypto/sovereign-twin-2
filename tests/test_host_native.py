@@ -39,7 +39,7 @@ from sovereign_twin.host import test_app
 from sovereign_twin.host import windows_tools as wt
 from sovereign_twin.host.availability import AvailabilityService
 from sovereign_twin.host.config import HostSettings
-from sovereign_twin.host.errors import HostTimeout, StaleRef
+from sovereign_twin.host.errors import ApplicationUnresponsive, HostTimeout, StaleRef
 from sovereign_twin.host.policy import HostPolicyEngine
 from sovereign_twin.host.session_schema import migrate_host
 from sovereign_twin.host.windows_backend import PywinautoBackend
@@ -418,6 +418,84 @@ def test_a_healthy_window_answers_the_responsiveness_probe(session, app_process)
 
 
 @needs_windows
+def test_a_genuinely_hung_window_is_refused_with_hung_wording():
+    """Windows decides hungness, and a window Windows calls hung is still refused.
+
+    A thread that creates a window and then never pumps its message queue is a
+    genuinely hung window, not a busy one: nothing is working in there. The probe
+    must refuse it, and the refusal must say "hung" - it must not read like the
+    busy case, which is allowed through.
+    """
+    import threading
+
+    import win32con
+    import win32gui
+
+    from sovereign_twin.host import windows_backend as backend_module
+
+    ready = threading.Event()
+    release = threading.Event()
+    state: dict = {}
+
+    def create_and_block():
+        window_class = win32gui.WNDCLASS()
+        window_class.lpszClassName = "SovereignTwinHungWindow"
+        window_class.lpfnWndProc = {win32con.WM_DESTROY: lambda *args: None}
+        window_class.hInstance = win32gui.GetModuleHandle(None)
+        win32gui.RegisterClass(window_class)
+        handle = win32gui.CreateWindow(
+            window_class.lpszClassName, "hung window", win32con.WS_OVERLAPPEDWINDOW,
+            0, 0, 240, 120, 0, 0, window_class.hInstance, None,
+        )
+        win32gui.ShowWindow(handle, win32con.SW_SHOW)
+        state["handle"] = handle
+        ready.set()
+        release.wait()          # never pump: the window cannot answer anything
+        win32gui.DestroyWindow(handle)
+
+    thread = threading.Thread(target=create_and_block, daemon=True)
+    thread.start()
+    try:
+        assert ready.wait(15), "the blocked window was created"
+        handle = state["handle"]
+
+        # Windows marks a window hung only after its own interval of silence, so
+        # this waits for the operating system's verdict rather than assuming it.
+        deadline = time.time() + 30
+        verdict = None
+        while time.time() < deadline:
+            verdict, detail = backend_module.window_is_hung(handle)
+            assert verdict is not None, f"the hung query failed on a real window: {detail}"
+            if verdict:
+                break
+            time.sleep(0.5)
+        else:
+            pytest.skip(
+                "Windows did not report a never-pumping window as hung within 30 s; "
+                "the hung path is covered by the unit tests against the seam"
+            )
+
+        with pytest.raises(ApplicationUnresponsive) as excinfo:
+            PywinautoBackend()._probe_responsive(handle)  # noqa: SLF001
+        assert "hung" in str(excinfo.value), str(excinfo.value)
+        assert "busy" not in str(excinfo.value), str(excinfo.value)
+    finally:
+        release.set()
+        thread.join(timeout=10)
+
+
+@needs_windows
+def test_a_live_window_is_not_called_hung():
+    """The positive control for the hung query: a normal window is not hung."""
+    from sovereign_twin.host import windows_backend as backend_module
+
+    windows = PywinautoBackend().list_windows()
+    assert windows, "no windows on this desktop to ask about"
+    verdict, detail = backend_module.window_is_hung(windows[0].handle)
+    assert verdict is False, detail
+
+
+@needs_windows
 def test_read_tree_returns_the_button_and_field(session, app_process):
     ref = window_ref_for(session)
     tree, verification = call(session, wt.READ_TREE, {"window_ref": ref})
@@ -459,7 +537,15 @@ def test_act_opens_and_confirms_the_dialog(session, app_process):
         # longer exists.
         "expect": {"window_absent": True},
     })
-    assert verification["ok"] is True, (verification, result)
+    # This is the act that failed three times on a loaded runner. The dialog is
+    # created by the same thread that is answering the accessibility query, so the
+    # window can miss a probe budget of ours while being perfectly alive. When it
+    # does, the record says so - and says "busy", never "hung".
+    probes = [answer.get("result", {}).get("probe") for answer in result.get("answers") or []]
+    for probe in [p for p in probes if p]:
+        assert probe.get("busy") is True, probe
+        assert "hung" not in json.dumps(probe).replace("hung_check", ""), probe
+    assert verification["ok"] is True, (verification, result, probes)
 
     # The dialog is destroyed by its own button, so the assertion is that it is
     # gone and that the main window recorded the confirmation. An `expect` block
