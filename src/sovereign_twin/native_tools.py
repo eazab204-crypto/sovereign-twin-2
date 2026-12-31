@@ -81,6 +81,7 @@ ENGINE_TOOLS = frozenset({
     "software.file_read",
     "software.file_meta",
     "software.file_search",
+    "software.repo_map",
     "software.file_write",
     "software.file_edit",
     "software.file_patch",

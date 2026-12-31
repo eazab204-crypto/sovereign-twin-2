@@ -148,6 +148,7 @@ provider is paid. `phase2-wp-11-engine-evidence.md` is the record.
 
 ## What is not done
 
-WP-12 (repository map) was not built: it is optional, and the file tree plus
-search is the approved fallback. Everything else is in
-`phase2-known-limitations.md`.
+WP-12 (the repository map) is built: `software/repo_map` ranks the files the rest
+of the code refers to most, lists their definitions and cuts the map to a token
+budget, with a plain-tree fallback. `phase2-wp-12-repomap.md` is its record.
+Everything else is in `phase2-known-limitations.md`.

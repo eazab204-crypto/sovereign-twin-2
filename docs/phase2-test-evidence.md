@@ -203,6 +203,18 @@ skipped, 0 failed, 39.33s**. The six cases that skip on Linux (junction,
 alternate data stream, long path, case variant, drive-relative, 8.3 alias) ran
 and passed there.
 
+## WP-12, the repository map, and the provider chain
+
+| Suite | Result |
+|---|---|
+| `pytest tests/test_software_repomap.py -q` | 7 passed |
+| `pytest tests/test_provider_chain.py -q` | 14 passed |
+
+The map's own sanity check on this repository is part of that suite: at least
+eight production files in the top, `errors.py`, `context.py` and `tasks.py`
+present, core modules above the tests that exercise them, and
+`execution/executor.py` in the map at a 3000-token budget.
+
 ## WP-11, the engine bridge against a real engine
 
 The `openhands` extra was installed (sdk 1.73.1, tools 1.73.1) on Python 3.12.16,

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ..errors import PolicyDenied, SovereignError
 from ..policy.registry import Risk, SideEffect, ToolRegistry, ToolSpec
-from . import changes, commands, files, git as git_read, policy as command_policy
+from . import changes, commands, files, git as git_read, policy as command_policy, repomap
 from . import tests as test_outcomes
 
 FILE_LIST_SCHEMA = {
@@ -249,6 +249,52 @@ def register_software_read_tools(registry: ToolRegistry, *, workspaces, tasks) -
                 found = 0 <= index < len(lines) and result["query"] in lines[index]
             checks.append({"check": f"hit:{relative}:{hit['line']}", "ok": found})
         return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+    # -- the repository map ------------------------------------------------
+    REPO_MAP_SCHEMA = {
+        "type": "object",
+        "properties": {
+            "max_tokens": {"type": "integer", "minimum": 100, "maximum": 20000,
+                           "description": "How large the map may be, in tokens."},
+            "path": {"type": "string", "description": "A subdirectory of the workspace to map. Defaults to the whole workspace."},
+        },
+        "additionalProperties": False,
+    }
+
+    def repo_map(ctx, args: dict) -> dict:
+        workspace = bound_workspace(ctx, tool="software.repo_map")
+        root = Path(workspace.root).resolve()
+        target_root = root
+        if args.get("path"):
+            target_root = (root / args["path"]).resolve()
+            if root != target_root and root not in target_root.parents:
+                raise PolicyDenied("the map is confined to the workspace", tool="software.repo_map")
+        result = repomap.build(target_root, max_tokens=int(args.get("max_tokens") or 1000))
+        return result
+
+    def verify_repo_map(_ctx, args: dict, result: dict) -> dict:
+        files = result.get("files") or []
+        checks = [
+            {"check": "map_not_empty", "ok": bool(result.get("map"))},
+            {"check": "within_budget", "ok": result.get("tokens", 0) <= int(args.get("max_tokens") or 1000)},
+            {"check": "names_its_files", "ok": bool(files) or result.get("fallback") == "tree"},
+        ]
+        return {"ok": all(check["ok"] for check in checks), "checks": checks}
+
+    registry.register(ToolSpec(
+        name="software.repo_map",
+        description=(
+            "Map the repository: the files the rest of the code refers to most, each with the "
+            "definitions it holds, cut to a token budget. Falls back to a plain tree when no file "
+            "has a language the map reads."
+        ),
+        input_schema=REPO_MAP_SCHEMA,
+        risk=Risk.LOW,
+        side_effect=SideEffect.READ,
+        handler=repo_map,
+        verifier=verify_repo_map,
+        tags=["software", "read", "map"],
+    ))
 
     registry.register(ToolSpec(
         name="software.file_search",

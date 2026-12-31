@@ -111,8 +111,13 @@ Still unproven, and named rather than assumed:
 
 ## Capability gaps
 
-- **WP-12, the repository map, is not implemented.** It is optional in the plan;
-  the fallback (file tree plus search) is what Phase 2 ships.
+- ~~WP-12, the repository map, is not implemented.~~ It is built:
+  `software.repo_map` ranks files by how much the rest of the code refers to
+  them and cuts the map to a token budget. `phase2-wp-12-repomap.md` records what
+  it does, the one plan expectation that did not hold (`policy/engine.py` ranks
+  80th because nothing refers to `PolicyEngine` by name), and its limits: no
+  grammar for languages it has no extractor for, no cache, and a token count that
+  is an estimate.
 - ~~WP-11 is proven at the boundary, not against the engine.~~ It is proven
   against a real engine now: `openhands-sdk` 1.73.1 installed from the extra, a
   real conversation loop, the engine's actions landing on kernel tools, an
