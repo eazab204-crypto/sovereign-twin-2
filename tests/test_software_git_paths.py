@@ -9,6 +9,7 @@ git, not captured output.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -38,6 +39,10 @@ def repo(tmp_path) -> Path:
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
+    # A fresh CI runner has no global git identity and git refuses to commit
+    # without one; the product commits with the repository's own identity.
+    git(root, "config", "user.name", "Esmail Azab")
+    git(root, "config", "user.email", "eazab204@gmail.com")
     (root / "README.md").write_text("hello\n", encoding="utf-8")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "first")
@@ -50,8 +55,14 @@ def write(root: Path, name: str, text: str = "content\n") -> None:
     path.write_text(text, encoding="utf-8")
 
 
-@pytest.mark.parametrize("name", [SPACED, SPACED_DIR, UNICODE, TABBED],
-                         ids=["space", "directory-with-space", "unicode", "tab"])
+@pytest.mark.parametrize("name", [
+    pytest.param(SPACED, id="space"),
+    pytest.param(SPACED_DIR, id="directory-with-space"),
+    pytest.param(UNICODE, id="unicode"),
+    pytest.param(TABBED, id="tab",
+                 marks=pytest.mark.skipif(os.name == "nt",
+                                          reason="Windows forbids control characters in file names")),
+])
 def test_a_name_with_special_characters_stages_as_one_path(repo, name):
     write(repo, name)
     staged = git_read.stage(repo, [name])["staged"]
