@@ -119,27 +119,63 @@ allowed it, and the calls below were made with it.
 - `llama-3.3-70b-versatile` is **not** on it: 404, class `model_unavailable`.
 - **Tool calling works at the model level.** A request with a tool schema
   returned `software_file_read {"path": "README.md"}` in 2.4 s.
-- **The engine cannot run on Groq today, and the reason is a real
-  incompatibility, not a rate limit.** The OpenHands SDK sends `prompt_cache_key`
-  - an OpenAI-only parameter - and Groq rejects the request with
-  `400 property 'prompt_cache_key' is unsupported`. The SDK only sends that
-  parameter when it believes the provider accepts it, and it believes that
-  because Groq's model ids begin with the vendor prefix `openai/`
-  (`openai/gpt-oss-120b`). The chain classified it `bad_request`, which is the
-  class that stops the chain, and stopping is right here: the same request would
-  fail the same way everywhere, and the fix is ours, not Groq's.
+- **The engine could not run on Groq at first, and the reason was a real
+  incompatibility, not a rate limit.** The OpenHands SDK sent `prompt_cache_key`
+  - an OpenAI-only parameter - and Groq rejected the request with
+  `400 property 'prompt_cache_key' is unsupported`. The SDK sends that parameter
+  when it believes the provider accepts it, and it believed that because Groq's
+  model ids begin with the vendor prefix `openai/` (`openai/gpt-oss-120b`). The
+  chain classified it `bad_request`, the class that stops the chain, and stopping
+  was right: the same request would fail the same way everywhere.
 
-That is an open defect on the engine path, not a limitation of the free tier. The
-fix is to strip `prompt_cache_key` for providers that are not OpenAI before the
-call leaves the SDK - a change to the bridge, with a test that asserts Groq never
-receives it.
+**Fixed.** `software/openhands_llm.py` builds the SDK's LLM through a guard that
+removes `prompt_cache_key` for every provider that rejects it (Groq, Gemini,
+OpenRouter, Ollama) and leaves it alone for OpenAI, so OpenAI's prompt caching is
+not turned off by a fix meant for someone else. Two tests hold both sides: the
+parameter is absent for a Groq model and present for an OpenAI one.
+
+With the guard in place, the engine ran on Groq for real:
+
+| Field | Value |
+|---|---|
+| Model | `groq/openai/gpt-oss-20b` |
+| Kernel call | `software.file_read {"path": "README.md"}` - executed by the kernel, `ok` |
+| Engine events | `SystemPromptEvent`, `MessageEvent`, `ActionEvent`, `ObservationEvent`, `MessageEvent` |
+| Final answer | `groq says hello from the file` - the file's exact content |
+| Wall clock | 50.9 s, of which 10.5 s was the conversation; one 429 was retried and succeeded |
+
+## Which models each key reaches
+
+Recorded because a default that is not on the key looks like a broken chain:
+
+| Provider | Models this key reaches | Notes |
+|---|---|---|
+| Gemini | 54 `generateContent` models, including `gemini-flash-lite-latest`, `gemini-2.5-flash` (listed), `gemini-3.5-flash`, `gemini-3.1-pro-preview` | `gemini-2.5-flash` is listed but answers 404: listed is not the same as usable. `gemini-flash-lite-latest` is the default and answers |
+| Groq | 11: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `openai/gpt-oss-safeguard-20b`, `qwen/qwen3.8-27b`, `allam-2-7b`, `whisper-large-v3`, `whisper-large-v3-turbo`, `meta-llama/llama-prompt-guard-2-22m`, `-86m`, `canopylabs/orpheus-v1-english`, `canopylabs/orpheus-arabic-saudi` | **`llama-3.3-70b-versatile` is not on it** (404, `model_unavailable`). The configured default `qwen/qwen3.8-27b` is on it |
+| OpenRouter | the 14 `:free` models, all tool-capable; `nvidia/nemotron-3.5-super-vl:free` is the configured default and is in that list | `z-ai/glm-5.3:free` was rate-limited on the day; `liquid/lfm-3-1.7b:free` answered |
+
+The chain now names its plan before it runs: `gateway.describe()["plan"]` lists
+each provider in order with the model it would use and whether it is configured at
+all, so a reader sees `gemini / gemini-flash-lite-latest`, `groq /
+qwen/qwen3.8-27b`, `openrouter / nvidia/nemotron-3.5-super-vl:free` and so on
+rather than having to guess.
+
+## What is proven, provider by provider
+
+| Provider | Gateway completion | Model-level tool calling | Full engine conversation |
+|---|---|---|---|
+| Gemini | **yes** - answered, `gemini-flash-lite-latest` | **yes** - real tool call in a real conversation | **yes** - two kernel tools, file's exact content returned |
+| Groq | **yes** - answered in 0.2 s | **yes** - `software_file_read` returned as a tool call in 2.4 s | **yes** - after the `prompt_cache_key` guard, one kernel tool call and the file's content |
+| OpenRouter | **yes** - one model answered, one was rate-limited | **not tried** through the engine's tool schema; the models advertise `tools` | **no** - never run |
 
 ## What is not proven
 
-- **The engine has never completed a run on Groq or on OpenRouter.** Gemini is the
-  only provider where a real engine conversation has finished; the Groq path stops
-  at the `prompt_cache_key` incompatibility above, and the OpenRouter path has not
-  been tried with the engine at all.
+- **OpenRouter with the engine.** No engine conversation has been run on it. Its
+  free models advertise tool support; that is a claim by the provider, not a
+  measurement of ours.
+- **A long run on any provider.** Every run here is seconds. Nothing says how the
+  chain behaves after an hour, or across a switch in the middle of a real
+  conversation.
 - **No long run.** Every real call here is one or two requests. Nothing here says
   how the chain behaves after an hour of work, or across a mid-run switch on a
   real engine conversation.

@@ -72,6 +72,40 @@ def test_a_paused_action_names_the_approval_and_is_not_recorded_as_executed(repo
     assert not any(entry["tool"] == "software.command_run" for entry in called)
 
 
+@needs_sdk
+def test_the_cache_key_is_stripped_for_a_provider_that_rejects_it():
+    """Groq answers 400 for prompt_cache_key; the guarded LLM removes it."""
+    from openhands.sdk.llm.call_context import LLMCallContext
+
+    from sovereign_twin.software.openhands_llm import build_llm, provider_of
+
+    llm = build_llm(model="groq/openai/gpt-oss-20b", api_key="sk-test", base_url=None)
+    params = llm._prepare_completion_params(
+        messages=[], tools=None, add_security_risk_prediction=False, kwargs={},
+        call_context=LLMCallContext(prompt_cache_key="conversation-1"), add_summary=False,
+    )
+    out = params[3]  # (messages, tools, mock, call_kwargs, telemetry)
+    assert provider_of("groq/openai/gpt-oss-20b") == "groq"
+    assert "prompt_cache_key" not in out
+
+
+@needs_sdk
+def test_the_cache_key_is_kept_for_a_provider_that_accepts_it():
+    from openhands.sdk.llm.call_context import LLMCallContext
+
+    from sovereign_twin.software.openhands_llm import build_llm, provider_of
+
+    llm = build_llm(model="openai/gpt-5.6", api_key="sk-test", base_url=None)
+    params = llm._prepare_completion_params(
+        messages=[], tools=None, add_security_risk_prediction=False, kwargs={},
+        call_context=LLMCallContext(prompt_cache_key="conversation-1"), add_summary=False,
+    )
+    out = params[3]
+    assert provider_of("openai/gpt-5.6") == "openai"
+    # Kept, so OpenAI's prompt caching is not silently turned off by the fix.
+    assert out.get("prompt_cache_key") == "conversation-1"
+
+
 def test_a_run_without_a_governed_bridge_is_refused():
     backend = OpenHandsBackend(mode="local", workspace_dir=".", model="openai/scripted",
                                api_key=None, base_url="http://127.0.0.1:1/v1")

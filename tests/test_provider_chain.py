@@ -201,6 +201,17 @@ def test_nothing_available_fails_loudly_and_names_every_provider():
     assert "quota_exhausted" in message and "auth_failed" in message
 
 
+def test_the_chain_names_the_model_it_will_use_for_each_provider():
+    gateway = ModelGateway(
+        {"gemini": Stub("gemini"), "groq": Stub("groq")},
+        ("gemini", "groq", "openrouter"),
+    )
+    plan = gateway.describe()["plan"]
+    assert [entry["provider"] for entry in plan] == ["gemini", "groq", "openrouter"]
+    assert plan[2]["configured"] is False
+    assert all("model" in entry for entry in plan)
+
+
 def test_the_default_order_puts_the_strongest_provider_first():
     settings = Settings.from_env({"ST_DATA_DIR": "/tmp/st-order"}, root=None)
     assert settings.provider_order == ("gemini", "groq", "openrouter", "ollama")

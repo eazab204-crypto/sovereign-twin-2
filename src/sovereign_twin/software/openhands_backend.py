@@ -175,10 +175,9 @@ class OpenHandsBackend:
         scope.mkdir(parents=True, exist_ok=True)
         before = _snapshot(scope)
 
-        from pydantic import SecretStr
+        from openhands.sdk import Agent, Conversation
 
-        from openhands.sdk import Agent, Conversation, LLM
-
+        from .openhands_llm import build_llm
         from .openhands_tools import kernel_tool_definitions, register_with_sdk
 
         granted = set(allowed_tools if allowed_tools is not None else bridge.allowed_tools)
@@ -195,9 +194,11 @@ class OpenHandsBackend:
         # A bare model name is a Gemini model, which is what the settings hold;
         # an explicit provider prefix (openai/..., ollama/...) is left alone.
         model_name = self.model if "/" in self.model else f"gemini/{self.model}"
-        llm = LLM(
+        # The guarded LLM strips prompt_cache_key for providers that reject it
+        # (Groq answers 400 for it, because Groq's model ids begin with openai/).
+        llm = build_llm(
             model=model_name,
-            api_key=SecretStr(self.api_key or "sk-no-key-required"),
+            api_key=self.api_key,
             base_url=self.base_url,
             usage_id="sovereign-twin",
             num_retries=2,

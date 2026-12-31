@@ -52,8 +52,21 @@ class ModelGateway:
     def describe(self) -> dict:
         return {
             "order": list(self.order),
+            "plan": self.plan(),
             "providers": {name: provider.describe() for name, provider in self.providers.items()},
         }
+
+    def plan(self) -> list[dict]:
+        """The chain as it will be tried, with the model each provider would use."""
+        out: list[dict] = []
+        for name in self.order:
+            provider = self.providers.get(name)
+            out.append({
+                "provider": name,
+                "model": getattr(provider, "model", None) if provider else None,
+                "configured": provider is not None,
+            })
+        return out
 
     def health(self) -> dict[str, dict]:
         return {name: provider.health().to_dict() for name, provider in self.providers.items()}
