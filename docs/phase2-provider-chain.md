@@ -88,11 +88,33 @@ provider ran which part. Restarting the engine mid-conversation on a different
 vendor is not implemented, and pretending otherwise would be the kind of quiet
 change of meaning this phase exists to avoid.
 
+## The first real calls, 31 December
+
+Live, on the free tiers, with the owner's keys from the vault. Nothing was spent.
+
+| Call | Provider | Model | Result |
+|---|---|---|---|
+| one completion through the runtime gateway | Gemini | `gemini-flash-lite-latest` | answered, text `ready`, route `['gemini:ok']`, no fallback |
+| an engine conversation with kernel tools | Gemini | `gemini/gemini-flash-lite-latest` | the model called `software.file_list`, then `software.file_read` on `README.md`, and answered `sovereign twin says hello` - the file's exact first line. Two kernel calls, both `ok`, 7.9s |
+| model probe | Gemini | `gemini-2.5-flash` | **404, class `model_unavailable`**: the key lists the model but cannot use it |
+| model probe | Gemini | `gemini-3.5-flash` | **503, class `transient`** (busy) |
+| model probe | OpenRouter | `z-ai/glm-5.3:free` | **429, class `rate_limited`** - classified from the status and the body's `code` |
+| model probe | OpenRouter | `liquid/lfm-3-1.7b:free` | answered (empty text at a 16-token cap) |
+| key state | OpenRouter | - | `is_free_tier: true`, `usage: 0`, `free_model_daily_requests: {used: 0, limit: 50}` - the key is valid and on the free tier |
+| - | Groq | - | **not called**: the vault refused sandbox use for that item and asked the owner. Nothing was written, nothing was called |
+
+The classification was exercised on real responses, not only on fixtures: a real
+404 became `model_unavailable`, a real 503 became `transient`, and a real
+OpenRouter 429 became `rate_limited`.
+
 ## What is not proven
 
-- **No live call was made to any provider while building this.** The chain is
-  tested against stubs and mocked HTTP responses. The first real call is a separate
-  step, and it needs the owner's keys.
+- **Groq has never been called.** Its key is in the vault but sandbox use is not
+  granted on that item, so the chain has never seen a Groq response. Its
+  classification is tested against mocked responses only.
+- **No long run.** Every real call here is one or two requests. Nothing here says
+  how the chain behaves after an hour of work, or across a mid-run switch on a
+  real engine conversation.
 - **Groq's free-plan numbers** are not published; the console shows them.
 - **Gemini's per-model free RPM/RPD** are not published on the pages read here.
 - **OpenRouter's key state** is unconfirmed: the earlier key was deleted by

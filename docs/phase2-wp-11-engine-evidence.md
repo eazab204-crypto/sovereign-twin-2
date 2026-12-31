@@ -89,11 +89,28 @@ executed, `operation.replayed` for the repeated identical read, and no
 - The kernel's idempotency applies to engine actions too: a repeated identical
   action is served from the operation record.
 
+## A real-model run, 31 December
+
+The scripted run above proves the plumbing. A second run, later the same day,
+replaced the script with a real model: Gemini `gemini-flash-lite-latest` through
+the same governed bridge, with `software.file_list` and `software.file_read`
+granted.
+
+The model listed the directory, read `README.md` and answered
+`sovereign twin says hello` - the file's exact first line. Two kernel calls, both
+`ok`, seven engine events, 7.9 seconds, one real API request per step. That is the
+first time a real model has driven this bridge end to end.
+
+`gemini-2.5-flash` was tried first and refused with a 404 (`model_unavailable` for
+this key); `gemini-3.5-flash` returned 503 (`transient`). Both are recorded in
+`phase2-provider-chain.md`.
+
 ## What this does not prove
 
-- **Nothing about a model.** The replies were scripted. How a real model plans,
-  recovers from a refusal, or reacts to a pause is untested, and no document
-  should read this run as if it were.
+- **Nothing about how a model recovers.** One short run says a real model will
+  call the tools it is given; it says nothing about how a model plans, recovers
+  from a refusal, or reacts to a pause, because that run did not exercise any of
+  those paths.
 - **Nothing about a paid provider.** No key was used, nothing was spent, and no
   provider was contacted. Running against a real model needs either a free-tier
   key the owner already holds (Gemini or Groq are both in his vault, and using
