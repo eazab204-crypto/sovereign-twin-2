@@ -186,9 +186,17 @@ green (692 passed, 59 skipped with `-k "software or host or process_tree or
 launch_job or ledger"`).
 
 **Platform and interpreter.** Linux container, Python 3.10.12, git 2.34.1,
-`psutil` 7.2.2. The Windows CI pools run Python 3.12 on windows-2022 and
-windows-2025; their result for this commit is the CI run reported with the
-hand-off, because a run is evidence for the commit it names.
+`psutil` 7.2.2.
+
+**CI, Windows.** Run `52962807486` on `0ae8612`, both pools green: **946 passed,
+52 skipped, 0 failed**, and the work-package step **277 passed, 8 skipped, 713
+deselected** on each pool (Python 3.12, windows-2022 and windows-2025). Three
+tests skip on Windows, each with its reason in the skip: the two POSIX
+process-group tests ("the process group is a POSIX facility") and the tab-name
+case ("Windows forbids control characters in file names"). The native job-object
+test, `test_a_real_job_object_reaches_zero_active_processes`, **ran on both pools
+and passed** - evidence for the Windows code path at E2, on Windows Server
+runners, and not the same claim as the owner's Windows 10 Pro 22H2 machine.
 
 **Skipped, and why.** One test skips on Linux: the native Windows job-object test,
 whose skip message is "the job object is a Windows API; this is the native E3
@@ -247,5 +255,7 @@ exist yet. It is not BLOCKED either: no required fix remains open, and nothing i
 the Linux or CI evidence contradicts the correction.
 
 What turns this into PASS: the four native test targets named in section D, run
-on the owner's machine against `cda8fa2`. Until then the honest statement is that
-the Windows job-object verification is unmeasured, not that it passed.
+on the owner's machine against `cda8fa2`. The Windows Server pools already ran
+them green at E2, so what is missing is the platform the review names, not the
+code path. Until then the honest statement is that the Windows 10 job-object
+verification is unmeasured there, not that it passed.
