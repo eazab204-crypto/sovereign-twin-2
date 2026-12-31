@@ -219,8 +219,21 @@ of `win32job`, `psutil`, `pywinauto` and `sovereign_twin` printing `ok` first:
 
 The four skips are the keyboard scenarios and their own reason line says so: "this
 scenario needs the owner at the keyboard: pass --run-native-manual or set
-ST_NATIVE_MANUAL=1". They are the same four the acceptance document already
-records as passed at `c4b981e` and `2071b6f`; they are not new skips.
+ST_NATIVE_MANUAL=1".
+
+**Those four were then run, separately, at the same commit.** With `--run-native
+--run-native-manual`, one target at a time, on the same Windows 10 Pro 22H2
+machine and the same `cda8fa2`, all four passed:
+
+| Scenario | What the owner did | Result |
+|---|---|---|
+| `test_win32_reports_real_input` | pressed a key when the instruction appeared | **passed** |
+| `test_win32_detects_lock_and_unlock` | pressed Win+L and signed back in | **passed** |
+| `test_win32_does_not_treat_video_or_reading_as_input` | left the keyboard and mouse alone for two minutes with a video playing | **passed** |
+| `test_an_elevated_target_is_refused_natively` | ran it from a non-elevated PowerShell with an administrator Notepad open | **passed** |
+
+So the four are recorded at `cda8fa2` as passes rather than as skips, and the
+earlier passes at `c4b981e` and `2071b6f` are no longer the only record of them.
 
 Every run printed `PytestCacheWarning: could not create cache path ...
 \.pytest_cache\v\cache\nodeids [WinError 5] Access is denied`. That is pytest's
@@ -272,7 +285,8 @@ The three findings are corrected, their regression tests pass, and the affected
 paths are measured on both platforms the review names: Linux from real processes
 and real repositories (section C), the Windows code path on windows-2022 and
 windows-2025 at E2 (runs `52962807486` and `52963926242`), and on the owner's own
-Windows 10 Pro 22H2 machine at E3 (section C). No required fix remains open.
+Windows 10 Pro 22H2 machine at E3 (section C) - including the four keyboard
+scenarios, run by hand at the same commit. No required fix remains open.
 
 What this decision does not do is accept the phase. Acceptance is the owner's, and
 the residual limitations in section D - a descendant that leaves its process
