@@ -99,13 +99,25 @@ were the work-package selection (`pytest tests -q -k software`), 261 to 268
 passed. The Windows CI runs in the table above cover the whole suite at every head
 since, ending at `3fb41ca`.
 
-| Command | Result |
-|---|---|
-| `python -m pytest tests -q` | 8 failed, 830 passed, 53 skipped, 10 errors |
+| Command | Run | Result |
+|---|---|---|
+| `python -m pytest tests -q` | `69fc297`, a CI Linux runner | 8 failed, 830 passed, 53 skipped, 10 errors |
+| `python -m pytest tests -q` | `cda8fa2`, the remediation container | 8 failed, 920 passed, 60 skipped, 10 errors |
 
 The 18 failures and errors are the clean-baseline Playwright set, test for test
-and message for message: this container has no browser binary. The 53 skips are
+and message for message: neither environment has a working browser. The skips are
 the Windows-only cases plus the four tests that need a person at the keyboard.
+
+Two Linux runs, not one, and the difference is stated rather than smoothed over:
+`69fc297` on a CI Linux runner (830 passed, 53 skipped, 8 failed, 10 errors) and
+`cda8fa2` in the remediation container (920 passed, 60 skipped, 8 failed, 10
+errors). They differ because they are different machines - a CI Linux runner at `69fc297`
+and this container at `cda8fa2` (Python 3.10.12, git 2.34.1, psutil 7.2.2) - and
+because the suite grew between them: the Windows pools measure 88 more passes and
+9 more skips over the same range (858 to 946). They agree on the part that
+matters: the same 8 failures and 10 errors in both are the Playwright set, and
+the identical 18 results are the evidence that neither environment had a working
+browser. `69fc297` is the older run; `cda8fa2` is the current one.
 
 ## Per work package, at its own commit
 

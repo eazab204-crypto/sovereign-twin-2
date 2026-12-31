@@ -19,9 +19,11 @@ lands (`documentation-conventions.md`).
 
 These runs are the evidence:
 
-- **E1**: `python -m pytest tests -q` on Linux at the commit that carries this
-  file. At the last full Linux run, `69fc297`: 8 failed, 830 passed, 53 skipped,
-  10 errors, and the 18 failures and errors are the clean-baseline Playwright set.
+- **E1**: `python -m pytest tests -q` on Linux. Two runs, and the difference
+  between them is stated in full under "The Linux runs" below: `69fc297` (older):
+  830 passed, 53 skipped, 8 failed, 10 errors; `cda8fa2` (current): 920 passed, 60
+  skipped, 8 failed, 10 errors. The 18 failures and errors are the clean-baseline
+  Playwright set in both.
 - **E2**: the Windows CI runs. At `cda8fa2`, the last commit that changed tests
   (run `52963926242`, at the documentation-only `cb7da38`): **946 passed, 52 skipped, 0 failed**
   on windows-2022 and on windows-2025, work-package step 277 passed, 8 skipped,
@@ -30,10 +32,22 @@ These runs are the evidence:
   pools too; `phase2-test-evidence.md` names each, including the two that failed
   and why.
 - **E3**: the owner's machine. The full suite at `2caacf1`: **821 passed, 40
-  skipped, 0 failed, 343s**. The native UI suite at `b39997c`: **35 passed, 4
-  skipped, 0 failed**. The four manual tests: three at `c4b981e` and the elevated
-  one at `2071b6f`, and all four again at `cda8fa2`, the last commit that changed tests, one
-  target at a time.
+  skipped, 0 failed, 343s**. The four manual tests: three at `c4b981e` and the
+  elevated one at `2071b6f`, and all four again at `cda8fa2`, the last commit that
+  changed tests, one target at a time.
+
+**The Linux runs.** Two Linux runs, not one, and the difference is stated rather than smoothed over:
+`69fc297` on a CI Linux runner (830 passed, 53 skipped, 8 failed, 10 errors) and
+`cda8fa2` in the remediation container (920 passed, 60 skipped, 8 failed, 10
+errors). They differ because they are different machines - a CI Linux runner at `69fc297`
+and this container at `cda8fa2` (Python 3.10.12, git 2.34.1, psutil 7.2.2) - and
+because the suite grew between them: the Windows pools measure 88 more passes and
+9 more skips over the same range (858 to 946). They agree on the part that
+matters: the same 8 failures and 10 errors in both are the Playwright set, and
+the identical 18 results are the evidence that neither environment had a working
+browser. `69fc297` is the older run; `cda8fa2` is the current one.
+
+The native UI suite is green at `b39997c`: **35 passed, 4 skipped, 0 failed**.
 
 The per-row column records the class each row actually holds. Every row whose
 test is in the suite holds E2 as of `cda8fa2`, and the column says so. The rows
