@@ -49,23 +49,46 @@ def controlled_env(base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def _survivors(pid: int) -> int | None:
-    """How many processes still carry this pid's session, or None when unknown."""
+#: What a survivor sweep can conclude. Only the first is a success: the other two
+#: say a process may still be running, or that nobody looked.
+SURVIVORS_NONE = "verified_zero"
+SURVIVORS_SOME = "survivors"
+SURVIVORS_UNKNOWN = "unknown"
+
+
+def _survivors(pid: int, *, pgid: int | None = None) -> dict:
+    """How many processes from this run are still alive, and how we know.
+
+    Counting the original pid answers the wrong question: a dead parent says
+    nothing about the children it started, and they are the ones a timeout is
+    supposed to stop. On POSIX the run is started in its own session, so every
+    descendant inherits its process group and ``pgid`` is the membership test.
+    A measurement that cannot be made returns ``unknown``, which is not zero.
+    """
     try:
         import psutil  # type: ignore
     except Exception:
-        return None
-    count = 0
+        return {"state": SURVIVORS_UNKNOWN, "count": None,
+                "method": "psutil is not installed, so nothing was counted"}
+    group = pgid if pgid is not None else pid
+    counted = 0
     try:
         for proc in psutil.process_iter(["pid"]):
             try:
                 if proc.pid == pid:
-                    count += 1
+                    counted += 1
+                    continue
+                if os.getpgid(proc.pid) == group:
+                    counted += 1
+            except (ProcessLookupError, PermissionError, OSError):
+                continue
             except Exception:
                 continue
-    except Exception:
-        return None
-    return count
+    except Exception as exc:
+        return {"state": SURVIVORS_UNKNOWN, "count": None,
+                "method": f"the process table could not be read: {exc}"}
+    return {"state": SURVIVORS_NONE if counted == 0 else SURVIVORS_SOME,
+            "count": counted, "method": f"process group {group}"}
 
 
 def _job_for(pid: int, *, platform: str | None = None, controller_factory=None):
@@ -109,7 +132,7 @@ def _job_for(pid: int, *, platform: str | None = None, controller_factory=None):
         return None
 
 
-def _terminate(process: subprocess.Popen, job=None) -> dict:
+def _terminate(process: subprocess.Popen, job=None, pgid: int | None = None) -> dict:
     """Stop the whole tree, then say what is still there.
 
     The two steps are kept apart on purpose. Terminating the job is the
@@ -120,6 +143,7 @@ def _terminate(process: subprocess.Popen, job=None) -> dict:
     TerminateJobObject turned a contained run into a reported taskkill /T.
     """
     outcome = {"signal_sent": None, "escalated": False, "survivors": None,
+               "survivors_state": SURVIVORS_UNKNOWN, "survivors_method": None,
                "job_object": job is not None, "job_error": None}
     if job is not None:
         try:
@@ -130,7 +154,7 @@ def _terminate(process: subprocess.Popen, job=None) -> dict:
         else:
             outcome["signal_sent"] = "job object terminate"
             try:
-                job.wait_dead(5)
+                outcome["job_wait_dead"] = bool(job.wait_dead(5))
             except Exception as exc:
                 outcome["job_error"] = f"wait after terminate failed: {exc}"
     if os.name == "nt" and job is None:
@@ -155,7 +179,23 @@ def _terminate(process: subprocess.Popen, job=None) -> dict:
         process.wait(timeout=10)
     except subprocess.TimeoutExpired:
         pass
-    outcome["survivors"] = _survivors(process.pid)
+    # The job object is the authority when there is one: it holds every process
+    # the child created, so its active count is the tree, not a sample of it.
+    if job is not None:
+        try:
+            active = job.active_count()
+        except Exception as exc:
+            outcome["job_error"] = f"{outcome['job_error'] or ''} active count unavailable: {exc}".strip()
+        else:
+            outcome["job_active_processes"] = active
+            outcome["survivors"] = active
+            outcome["survivors_state"] = SURVIVORS_NONE if active == 0 else SURVIVORS_SOME
+            outcome["survivors_method"] = "the job object's ActiveProcesses count"
+            return outcome
+    sweep = _survivors(process.pid, pgid=pgid)
+    outcome["survivors"] = sweep["count"]
+    outcome["survivors_state"] = sweep["state"]
+    outcome["survivors_method"] = sweep["method"]
     return outcome
 
 
@@ -182,6 +222,14 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
         stderr=subprocess.PIPE,
         **creation,
     )
+    # The group is recorded while the child is certainly alive: after a timeout
+    # the pid may be gone and the group is the only handle on its descendants.
+    pgid = None
+    if os.name != "nt":
+        try:
+            pgid = os.getpgid(process.pid)
+        except OSError:
+            pgid = None
     job = _job_for(process.pid)
     timed_out = False
     cancelled = False
@@ -195,12 +243,12 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
         except subprocess.TimeoutExpired:
             if cancel_token is not None and cancel_token.is_set():
                 cancelled = True
-                containment = {"pid": process.pid, **_terminate(process, job)}
+                containment = {"pid": process.pid, **_terminate(process, job, pgid)}
                 stdout, stderr = process.communicate()
                 break
             if time.monotonic() >= deadline:
                 timed_out = True
-                containment = {"pid": process.pid, **_terminate(process, job)}
+                containment = {"pid": process.pid, **_terminate(process, job, pgid)}
                 stdout, stderr = process.communicate()
                 break
     if job is not None:

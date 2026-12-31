@@ -52,6 +52,26 @@ def _git(root: Path, *args: str, timeout: float = GIT_TIMEOUT_S, stdin: str | No
     return stdout
 
 
+def _git_nul(root: Path, *args: str, timeout: float = GIT_TIMEOUT_S) -> list[str]:
+    """Run git and split its output on NUL, never on whitespace.
+
+    ``git diff --name-only`` prints one path per line, and a path may contain a
+    space, a tab or a newline. Splitting that text on whitespace turns
+    ``my notes.md`` into two paths, which then disagree with the change set the
+    task recorded and with the owner-dirty set - the check passes for the wrong
+    reason. ``-z`` is git's own answer: paths separated by NUL and never quoted,
+    so the bytes are the path.
+    """
+    text = _git(root, *args, "-z", timeout=timeout)
+    return [part for part in text.split("\x00") if part]
+
+
+def staged_paths(root: Path) -> list[str]:
+    """Exactly what is staged, with every byte of each path intact."""
+    require_repository(root)
+    return _git_nul(root, "diff", "--cached", "--name-only")
+
+
 def require_repository(root: Path) -> None:
     try:
         inside = _git(root, "rev-parse", "--is-inside-work-tree").strip()
@@ -63,13 +83,27 @@ def require_repository(root: Path) -> None:
 
 def status(root: Path) -> dict:
     require_repository(root)
-    porcelain = _git(root, "status", "--porcelain=v1", "--branch")
-    lines = porcelain.splitlines()
-    branch_line = lines[0] if lines and lines[0].startswith("##") else ""
-    entries = [line for line in lines[1:]] if branch_line else lines
+    # -z is what makes the paths exact: without it git quotes a path that holds a
+    # non-ASCII byte or a backslash, and the quoted spelling matches nothing the
+    # task recorded.
+    fields = _git(root, "status", "--porcelain=v1", "--branch", "-z").split("\x00")
+    branch_line = ""
+    entries: list[tuple[str, str]] = []
+    index = 0
+    if fields and fields[0].startswith("##"):
+        branch_line = fields[0]
+        index = 1
+    while index < len(fields):
+        entry = fields[index]
+        index += 1
+        if not entry:
+            continue
+        code, path = entry[:2], entry[3:]
+        if "R" in code or "C" in code:
+            index += 1  # the rename's source path follows as its own field
+        entries.append((code, path))
     staged, unstaged, untracked = [], [], []
-    for entry in entries:
-        code, _, path = entry[:2], entry[2:3], entry[3:]
+    for code, path in entries:
         if code == "??":
             untracked.append(path)
             continue
@@ -117,9 +151,20 @@ def diff(root: Path, *, staged: bool = False, commit: str | None = None,
     if paths:
         arguments.extend(paths)
     text = _git(root, *arguments)
+    # The header lines are not a path parser: "diff --git a/x b/y" is ambiguous
+    # the moment a path holds a space. The names come from git itself instead,
+    # NUL separated, with -z placed before the "--" so it is never read as a path.
+    name_arguments = ["diff", "--name-only", "-z"]
+    if staged:
+        name_arguments.append("--cached")
+    if commit:
+        name_arguments.append(f"{commit}^!")
+    name_arguments.append("--")
+    if paths:
+        name_arguments.extend(paths)
+    changed = sorted({part for part in _git(root, *name_arguments).split("\x00") if part})
     return {"staged": staged, "commit": commit, "paths": paths or [], "diff": text,
-            "changed_files": sorted({line.split(" b/")[-1] for line in text.splitlines()
-                                     if line.startswith("diff --git ")})}
+            "changed_files": changed}
 
 
 def log(root: Path, *, limit: int = 20) -> dict:
@@ -178,15 +223,14 @@ def stage(root: Path, paths: list[str]) -> dict:
     if not paths:
         raise GitError("staging needs at least one path")
     _git(root, "add", "--", *paths)
-    staged = _git(root, "diff", "--cached", "--name-only").split()
-    return {"staged": staged}
+    return {"staged": staged_paths(root)}
 
 
 def commit(root: Path, message: str) -> dict:
     require_repository(root)
     if not message.strip():
         raise GitError("a commit needs a message")
-    staged = _git(root, "diff", "--cached", "--name-only").split()
+    staged = staged_paths(root)
     if not staged:
         raise GitError("nothing is staged; there is nothing to commit")
     _git(root, "commit", "-m", message)
@@ -220,5 +264,5 @@ def apply_to_index(root: Path, patch: str) -> dict:
     # written, not half applied.
     _git(root, "apply", "--index", "--check", "--whitespace=nowarn", "-", stdin=patch)
     _git(root, "apply", "--index", "--whitespace=nowarn", "-", stdin=patch)
-    staged = _git(root, "diff", "--cached", "--name-only").split()
+    staged = staged_paths(root)
     return {"paths": paths, "staged": staged}

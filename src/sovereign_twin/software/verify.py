@@ -13,7 +13,8 @@ Nine checks, each named with the evidence that produced it:
 5. no test was weakened: no assertion line removed without a replacement, and no
    skip added, because a fix that passes by deleting the assertion is not a fix;
 6. the tests passed on a re-run, with a parsed report behind the verdict;
-7. no process survived a timed-out command;
+7. the process tree a timed-out command left behind was verified gone - a
+   confirmed survivor fails, and so does an unknown count;
 8. every artifact the result names still verifies in the store;
 9. the receipt verifies.
 """
@@ -129,8 +130,19 @@ def verify_task(
                        "ok": test_verdict.get("outcome") == PASS and test_verdict.get("report") == "junit",
                        "detail": test_verdict})
 
-    survivors = [entry for entry in (containment or []) if entry.get("survivors") not in (0, None)]
-    checks.append({"check": "no_orphans", "ok": not survivors, "detail": survivors})
+    # Only a termination record carries a survivor state. A run that never
+    # terminated anything makes no claim and needs none; a run that did must
+    # show a verified zero. Unknown is a third outcome, and it is not a pass:
+    # accepting it is how "we could not tell" becomes "nothing survived".
+    terminated = [entry for entry in (containment or [])
+                  if "survivors_state" in entry or entry.get("survivors") is not None]
+    confirmed = [entry for entry in terminated
+                 if entry.get("survivors") not in (0, None)
+                 or entry.get("survivors_state") == "survivors"]
+    unknown = [entry for entry in terminated
+               if entry.get("survivors") is None and entry.get("survivors_state") != "survivors"]
+    checks.append({"check": "no_orphans", "ok": not confirmed and not unknown,
+                   "detail": {"survivors": confirmed, "unknown": unknown}})
 
     missing = []
     for artifact in artifacts or []:

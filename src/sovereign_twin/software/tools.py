@@ -554,8 +554,15 @@ def register_software_command_tools(registry: ToolRegistry, *, workspaces, tasks
             {"check": "network_reported", "ok": result.get("network_used") in {"none", "possible", "unknown"}},
         ]
         if result.get("timed_out"):
-            survivors = result.get("containment", {}).get("survivors")
-            checks.append({"check": "no_survivors_after_timeout", "ok": survivors in (0, None)})
+            containment = result.get("containment", {})
+            survivors = containment.get("survivors")
+            # Unknown is not zero. A measurement that did not happen leaves the
+            # question open, and an open question is not a pass.
+            checks.append({"check": "no_survivors_after_timeout",
+                           "ok": survivors == 0,
+                           "detail": {"survivors": survivors,
+                                      "state": containment.get("survivors_state"),
+                                      "method": containment.get("survivors_method")}})
         for artifact in result.get("artifacts", []):
             checks.append({"check": "artifact_verifies",
                            "ok": bool(ctx.artifact_store.verify(artifact["artifact_id"]).get("ok"))})
@@ -768,7 +775,7 @@ def register_software_git_write_tools(registry: ToolRegistry, *, workspaces, tas
 
     def git_commit(ctx, args: dict) -> dict:
         _workspace_id, root = root_for(ctx, tool="software.git_commit")
-        staged = git_read._git(root, "diff", "--cached", "--name-only").split()
+        staged = git_read.staged_paths(root)
         own = set(changes.for_task(ledger, ctx.task_id))
         outside = [path for path in staged if path not in own]
         if outside:
@@ -929,7 +936,7 @@ def register_software_git_apply_tool(registry: ToolRegistry, *, workspaces, task
 
     def verify_apply(_ctx, _args, result: dict) -> dict:
         root = Path(result["root"])
-        staged = git_read._git(root, "diff", "--cached", "--name-only").split()
+        staged = git_read.staged_paths(root)
         checks = [{"check": f"staged:{path}", "ok": path in staged} for path in result["paths"]]
         return {"ok": all(c["ok"] for c in checks), "checks": checks}
 

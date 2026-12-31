@@ -194,13 +194,36 @@ class PywinautoJobController:
         return int(info["ActiveProcesses"])
 
     def wait_dead(self, timeout_s: float) -> bool:
+        """True only when the whole job is verified gone.
+
+        The original process handle being signalled says the process we started
+        has exited. It says nothing about the processes that process started,
+        which is what the containment claim is about. The job's accounting count
+        is the tree, so both are required: signalled *and* ``ActiveProcesses``
+        zero. A count that cannot be read is False, not True - an unreadable
+        measurement is not an empty job.
+        """
+        import time
+
         import win32event
 
         if self._process_handle is None:
             return False
-        result = win32event.WaitForSingleObject(handle_value(self._process_handle),
-                                                int(timeout_s * 1000))
-        return result == win32event.WAIT_OBJECT_0
+        deadline = time.monotonic() + float(timeout_s)
+        signalled = False
+        while True:
+            if not signalled:
+                result = win32event.WaitForSingleObject(handle_value(self._process_handle), 0)
+                signalled = result == win32event.WAIT_OBJECT_0
+            try:
+                active = self.active_count()
+            except Exception:
+                return False
+            if signalled and active == 0:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
 
     def exit_code(self) -> int | None:
         """Recorded as evidence, never used as the liveness test."""

@@ -91,6 +91,184 @@ DENIED_SUBCOMMANDS = frozenset({
     ("npm", "publish"), ("pip", "uninstall"), ("cargo", "publish"), ("dotnet", "publish"),
 })
 
+# -- git, parsed rather than pattern-matched ---------------------------------
+#
+# Reading ``argv[1]`` as "the subcommand" is wrong: git accepts global options
+# before the subcommand, so ``git -C <repo> push`` and
+# ``git -c core.sshCommand=... push`` both reach push while argv[1] reads as an
+# option. The parser below consumes the global options and their arguments the
+# way git does, then classifies the subcommand it finds. Everything it cannot
+# classify is refused: an unreadable command line is not a routine one.
+
+#: git global options that take their value as the next argument.
+GIT_GLOBAL_VALUE_OPTIONS = frozenset({
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
+    "--config-env", "--super-prefix", "--attr-source",
+})
+
+#: git global options that are complete on their own.
+GIT_GLOBAL_FLAGS = frozenset({
+    "-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects",
+    "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
+    "--icase-pathspecs", "--no-optional-locks", "--no-advice",
+    "--no-lazy-fetch", "--version", "-v", "--help", "-h",
+})
+
+#: Global options refused outright. Each one either points git at another
+#: repository (escaping the workspace the command was confined to) or sets
+#: arbitrary configuration, and git configuration names programs it will run -
+#: ``core.pager``, ``core.sshCommand``, ``diff.external``, ``alias.*``,
+#: ``core.hooksPath``. Reading a command line that carries one is not the same as
+#: being able to bound what it does, so it is refused rather than escalated.
+GIT_GLOBAL_DENIED = frozenset({
+    "-c", "--config-env", "--git-dir", "--work-tree", "--namespace",
+    "--exec-path", "--super-prefix", "--attr-source",
+})
+
+#: Subcommands that only read. Anything not named here is refused, so a git
+#: subcommand nobody thought about fails closed instead of running unclassified.
+GIT_READ_ONLY_SUBCOMMANDS = frozenset({
+    "status", "diff", "log", "show", "rev-parse", "ls-files", "ls-tree", "blame",
+    "describe", "cat-file", "shortlog", "show-ref", "for-each-ref", "merge-base",
+    "name-rev", "rev-list", "whatchanged", "diff-tree", "diff-index", "diff-files",
+    "check-ignore", "check-attr", "count-objects", "symbolic-ref", "var", "version",
+    "help", "grep",
+})
+
+#: Subcommands with a read-only face and a writing one. The flags below are the
+#: read-only face; anything else on the same command line is refused.
+GIT_LISTING_SUBCOMMANDS = {
+    "branch": {
+        "flags": {"--list", "-l", "-a", "--all", "-r", "--remotes", "-v", "-vv",
+                  "--verbose", "--show-current", "--contains", "--no-contains",
+                  "--merged", "--no-merged", "--points-at", "--sort", "--format",
+                  "--column", "--no-column", "-i", "--ignore-case", "--omit-empty"},
+        "value_flags": {"--contains", "--no-contains", "--merged", "--no-merged",
+                        "--points-at", "--sort", "--format"},
+    },
+    "tag": {
+        "flags": {"--list", "-l", "-n", "--contains", "--no-contains", "--points-at",
+                  "--sort", "--format", "-i", "--ignore-case", "--column",
+                  "--no-column"},
+        "value_flags": {"--contains", "--no-contains", "--points-at", "--sort", "--format", "-n"},
+    },
+}
+
+#: Subcommands whose first word decides: these read, everything else writes.
+GIT_FIRST_WORD_READ_ONLY = {
+    "stash": {"list", "show"},
+    "worktree": {"list"},
+    "notes": {"list", "show"},
+    "reflog": {"show"},
+    "submodule": set(),
+    "remote": set(),
+}
+
+#: Options that make an otherwise read-only subcommand run a program.
+GIT_EXEC_OPTIONS = frozenset({"-O", "--open-files-in-pager", "--ext-diff", "--textconv"})
+
+#: Subcommands named in the refusal as remote mutation, so the message says what
+#: the operation would have done rather than only that it was refused.
+GIT_REMOTE_SUBCOMMANDS = frozenset({"push", "remote", "submodule", "fetch", "pull"})
+
+
+def _git_subcommand(argv: list[str]) -> tuple[str | None, list[str]]:
+    """Split a git command line into its subcommand and that subcommand's argv.
+
+    Global options are consumed the way git consumes them, including the
+    attached forms (``-C<path>``, ``--git-dir=<path>``). A global option this
+    parser does not know is refused: guessing what it means is how a bypass gets
+    through. A command line with no subcommand at all (``git --version``) returns
+    ``(None, [])`` and runs nothing that writes.
+    """
+    index = 1
+    while index < len(argv):
+        token = argv[index]
+        if not token.startswith("-"):
+            return token, argv[index + 1:]
+        name = token.split("=", 1)[0]
+        if name in GIT_GLOBAL_DENIED:
+            raise PolicyDenied(
+                f"git {name} is denied; it either points git at another repository or "
+                "sets configuration that names programs git will run",
+                tool="software.command_run",
+                detail={"option": name},
+            )
+        if name in GIT_GLOBAL_VALUE_OPTIONS:
+            if "=" in token or (len(token) > len(name) and name in {"-C", "-c"}):
+                index += 1  # the value is attached to the option
+                continue
+            if index + 1 >= len(argv):
+                raise PolicyDenied(
+                    f"git {name} needs a value and the command line ends there; a command "
+                    "line this parser cannot read is refused",
+                    tool="software.command_run",
+                )
+            index += 2
+            continue
+        if token in GIT_GLOBAL_FLAGS:
+            index += 1
+            continue
+        raise PolicyDenied(
+            f"git {token} is not a global option this policy understands; an unreadable "
+            "git command line is refused rather than guessed at",
+            tool="software.command_run",
+            detail={"option": token},
+        )
+    return None, []
+
+
+def _git_read_only(subcommand: str, rest: list[str]) -> bool:
+    """Whether this subcommand and its own arguments only read."""
+    if subcommand in GIT_READ_ONLY_SUBCOMMANDS:
+        return not any(part in GIT_EXEC_OPTIONS or part.startswith("-O") for part in rest)
+    listing = GIT_LISTING_SUBCOMMANDS.get(subcommand)
+    if listing is not None:
+        index = 0
+        while index < len(rest):
+            part = rest[index]
+            if part in listing["value_flags"]:
+                index += 2
+                continue
+            if part in listing["flags"] or part.startswith("--sort=") or part.startswith("--format="):
+                index += 1
+                continue
+            # A bare word is a branch or tag name, and naming one here means the
+            # command is creating, moving or deleting it.
+            return False
+        return True
+    first_words = GIT_FIRST_WORD_READ_ONLY.get(subcommand)
+    if first_words is not None:
+        return bool(rest) and rest[0] in first_words
+    return False
+
+
+def classify_git(argv: list[str]) -> str:
+    """Refuse a git command line that writes, or say it is routine.
+
+    The dedicated git tools (branch create, switch, stage, commit, apply) are the
+    governed route for writes: they record what the task changed and the verifier
+    checks it. Letting the same write through ``command_run`` would be a second,
+    ungoverned route to the same effect, which is why a writing subcommand is
+    refused here rather than escalated.
+    """
+    subcommand, rest = _git_subcommand(argv)
+    if subcommand is None:
+        return "routine"
+    if subcommand in GIT_REMOTE_SUBCOMMANDS:
+        raise PolicyDenied(
+            f"git {subcommand} is denied; remote mutation is outside Phase 2",
+            tool="software.command_run",
+        )
+    if _git_read_only(subcommand, rest):
+        return "routine"
+    raise PolicyDenied(
+        f"git {subcommand} is denied; it writes, and writes belong to the governed git "
+        "tools (git_branch_create, git_switch, git_stage, git_commit, git_apply)",
+        tool="software.command_run",
+        detail={"subcommand": subcommand},
+    )
+
 #: Programs whose mere presence in an argument is not suspicious: a path or a
 #: message may mention them. Only the program being run decides the denial.
 _DENIAL_IS_ABOUT_THE_PROGRAM = True
@@ -115,6 +293,8 @@ def inspect_command(arguments: dict) -> Finding:
     if program in DENIED:
         raise PolicyDenied(f"{program} is denied; the command tool does not fetch, tunnel or reconfigure",
                            tool="software.command_run")
+    if program == "git":
+        return Finding(classify_git(argv) == "elevated", [])
     if len(argv) >= 2 and (program, argv[1]) in DENIED_SUBCOMMANDS:
         raise PolicyDenied(f"{program} {argv[1]} is denied; remote mutation is outside Phase 2",
                            tool="software.command_run")
