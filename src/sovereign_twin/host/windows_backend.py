@@ -17,6 +17,7 @@ what lets the guard, the tools and the tests share one boundary.
 from __future__ import annotations
 
 import sys
+import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol, Sequence, runtime_checkable
 
@@ -53,6 +54,13 @@ WINDOW_STATE_ACTIONS = {"minimize": "minimized", "maximize": "maximized", "resto
 
 #: How long a responsiveness probe waits for a window to answer.
 RESPONSIVE_PROBE_MS = 2000
+
+#: After a missed budget, how long the window is given to answer at all before the
+#: refusal stands. Windows forms its own hang verdict on a timer of its own, so a
+#: window whose thread has stopped pumping is not called hung the instant our two
+#: seconds are up; this is the time that verdict is given to arrive. A window that
+#: answers inside it was busy, not hung.
+RESPONSIVE_FOLLOW_UP_MS = 5000
 
 
 def window_is_hung(window_handle: int) -> tuple[bool | None, str]:
@@ -690,11 +698,15 @@ class PywinautoBackend:
         window busy with real work can miss it while being perfectly alive - which
         is what made one native test fail three times on a loaded runner after
         passing on the same code an hour earlier. So a missed budget is not a
-        verdict: it is followed by ``IsHungAppWindow``, the judgement Task Manager
-        uses. Windows says hung -> refused, exactly as before. Windows says
-        responding -> the act is allowed, and the missed budget is returned so the
-        caller records that the window was busy rather than hung. Windows cannot
-        say -> refused, because an unanswerable question is not permission.
+        verdict. Windows is asked, through ``IsHungAppWindow``, whether it
+        considers the window hung - the judgement Task Manager shows - and the
+        window is given ``RESPONSIVE_FOLLOW_UP_MS`` to answer after all, because
+        Windows forms that verdict on a timer of its own. Windows says hung ->
+        refused, exactly as before. The window answers inside the follow-up -> the
+        act is allowed, and the finding is returned so the caller records that the
+        window was busy rather than hung. Windows cannot say -> refused, because an
+        unanswerable question is not permission. Neither the verdict nor an answer
+        arrives -> refused as unresponsive.
 
         The *message result* of the probe is still never consulted: ``WM_NULL`` is
         defined to return 0, so a healthy window would look exactly like a hung
@@ -708,22 +720,41 @@ class PywinautoBackend:
             return None
         if answered:
             return None
-        hung, hung_detail = window_is_hung(int(window_handle))
-        if hung is True:
-            raise ApplicationUnresponsive(
-                "the window is hung: Windows reports it as not responding",
-                handle=int(window_handle), detail=f"{detail}; {hung_detail}",
-            )
-        if hung is None:
-            raise ApplicationUnresponsive(
-                "the window did not answer the responsiveness probe and this platform "
-                "could not say whether it is hung",
-                handle=int(window_handle), detail=f"{detail}; {hung_detail}",
-            )
-        return {"busy": True, "handle": int(window_handle),
-                "probe": detail, "hung_check": hung_detail,
-                "note": "the window missed the probe budget but Windows reports it as "
-                        "responding; it is busy, not hung"}
+        first_miss = detail
+        deadline = time.monotonic() + RESPONSIVE_FOLLOW_UP_MS / 1000.0
+        while True:
+            hung, hung_detail = window_is_hung(int(window_handle))
+            if hung is True:
+                raise ApplicationUnresponsive(
+                    "the window is hung: Windows reports it as not responding",
+                    handle=int(window_handle),
+                    detail=f"{first_miss}; {hung_detail}",
+                )
+            if hung is None:
+                raise ApplicationUnresponsive(
+                    "the window did not answer the responsiveness probe and this platform "
+                    "could not say whether it is hung",
+                    handle=int(window_handle), detail=f"{first_miss}; {hung_detail}",
+                )
+            if time.monotonic() >= deadline:
+                break
+            # Still not called hung by Windows, so ask the window itself once more.
+            # A busy window answers here; a window whose thread has stopped pumping
+            # never does, and the refusal below is then the truth.
+            answered_again, later = send_message_timeout(int(window_handle), RESPONSIVE_PROBE_MS)
+            if answered_again is None:
+                return None
+            if answered_again:
+                return {"busy": True, "handle": int(window_handle),
+                        "probe": f"{first_miss}; then {later}",
+                        "hung_check": hung_detail,
+                        "note": "the window missed the first probe budget but answered "
+                                "again; it is busy, not hung"}
+        raise ApplicationUnresponsive(
+            "the window did not answer the responsiveness probe and Windows does not "
+            "report it as hung either; it is unresponsive",
+            handle=int(window_handle), detail=f"{first_miss}; {hung_detail}",
+        )
 
     # -- the six methods --------------------------------------------------
 
