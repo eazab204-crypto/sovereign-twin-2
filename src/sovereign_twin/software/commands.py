@@ -207,7 +207,11 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
         raise CommandRefused("a command needs at least a program")
     if not cwd.is_dir():
         raise CommandRefused(f"the working directory is not a directory: {cwd}")
-    started = time.monotonic()
+    # perf_counter, not monotonic: on Windows time.monotonic() is the 15.6 ms
+    # system tick, so a command that finishes inside one tick measured 0.0 ms
+    # and the verification called that "no duration recorded". This clock
+    # resolves a sub-microsecond interval on every platform we run on.
+    started = time.perf_counter()
     creation: dict = {}
     if os.name == "nt":
         creation["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -246,7 +250,7 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
                 containment = {"pid": process.pid, **_terminate(process, job, pgid)}
                 stdout, stderr = process.communicate()
                 break
-            if time.monotonic() >= deadline:
+            if time.perf_counter() >= deadline:
                 timed_out = True
                 containment = {"pid": process.pid, **_terminate(process, job, pgid)}
                 stdout, stderr = process.communicate()
@@ -256,7 +260,7 @@ def run(argv: list[str], *, cwd: Path, timeout_s: float = DEFAULT_TIMEOUT_S,
             job.close()
         except Exception:
             pass
-    duration_ms = (time.monotonic() - started) * 1000
+    duration_ms = (time.perf_counter() - started) * 1000
 
     truncated = {"stdout": len(stdout) > max_output_bytes, "stderr": len(stderr) > max_output_bytes}
     out_bytes = stdout[:max_output_bytes]
