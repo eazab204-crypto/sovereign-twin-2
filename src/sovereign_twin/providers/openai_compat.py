@@ -13,7 +13,8 @@ from typing import Iterator
 
 import httpx
 
-from ..errors import ProviderResponseInvalid, ProviderUnavailable, QuotaExhausted
+from ..errors import ProviderResponseInvalid, ProviderUnavailable
+from .failures import classify
 from .base import ChatRequest, ChatResponse, ModelProvider, ProviderHealth
 
 
@@ -51,14 +52,9 @@ class OpenAICompatibleProvider(ModelProvider):
         return payload
 
     def _handle_error(self, response: httpx.Response) -> None:
-        text = response.text[:400]
-        if response.status_code == 429:
-            raise QuotaExhausted(f"{self.name} rate limit or quota: {text}")
-        if response.status_code in (401, 403):
-            raise ProviderUnavailable(f"{self.name} rejected the credential: {text}")
-        if response.status_code == 404:
-            raise ProviderUnavailable(f"{self.name} model not available: {text}")
-        raise ProviderResponseInvalid(f"{self.name} returned {response.status_code}: {text}")
+        # Classified from the status, the provider's own error code and the
+        # rate-limit headers - never from the message text.
+        raise classify(self.name, response.status_code, response.text, response.headers)
 
     # -- contract ----------------------------------------------------------
     def health(self) -> ProviderHealth:

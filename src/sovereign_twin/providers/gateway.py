@@ -18,6 +18,7 @@ from typing import Callable, Iterator
 
 from ..errors import ProviderUnavailable, QuotaExhausted
 from .base import ChatRequest, ChatResponse, Message, ModelProvider, ProviderHealth
+from .failures import FailureClass, ProviderFailure, from_exception
 
 EventHook = Callable[[str, dict], None]
 
@@ -34,8 +35,12 @@ class ModelGateway:
         if not providers:
             raise ProviderUnavailable("no model providers configured")
         self.providers = providers
-        self.order = tuple(name for name in order if name in providers)
-        if not self.order:
+        # The configured order is kept whole, including providers that are not
+        # configured on this machine: a skip is part of the record, and hiding it
+        # would make a chain look shorter than it is.
+        self.order = tuple(order)
+        self.available = tuple(name for name in self.order if name in providers)
+        if not self.available:
             raise ProviderUnavailable(f"none of the configured providers exist: {order}")
         self.on_event = on_event
         self.state = GatewayState()
@@ -55,42 +60,60 @@ class ModelGateway:
 
     def select(self) -> ModelProvider:
         """Return the first healthy provider in preference order."""
-        for name in self.order:
+        for name in self.available:
             health = self.providers[name].health()
             if health.available:
                 return self.providers[name]
         raise ProviderUnavailable(
             "no model provider is available: " + "; ".join(
-                f"{n}: {self.providers[n].health().detail}" for n in self.order
+                f"{n}: {self.providers[n].health().detail}" for n in self.available
             )
         )
 
     def complete(self, request: ChatRequest, *, allow_fallback: bool = True) -> ChatResponse:
+        """Answer with the strongest provider that can, and record every step.
+
+        A provider whose key is absent is skipped and recorded as skipped. A
+        provider that fails is classified and, unless the request itself was
+        wrong, the chain moves on. If nothing answers, the failure names every
+        provider and why it did not answer - it never returns an empty answer and
+        never hangs.
+        """
         route: list[str] = []
-        errors: list[str] = []
+        failures: list[dict] = []
         for index, name in enumerate(self.order):
-            provider = self.providers[name]
+            if name not in self.providers:
+                route.append(f"{name}:skipped")
+                failures.append({"provider": name, "failure": "no_credential", "advances": True})
+                self._emit("provider.skipped", {
+                    "provider": name,
+                    "reason": "no credential configured for this provider",
+                    "route": list(route),
+                })
+                continue
             if index > 0 and not allow_fallback:
+                route.append(f"{name}:not_tried")
                 break
+            provider = self.providers[name]
             try:
                 started = time.monotonic()
                 response = provider.complete(request)
-            except (QuotaExhausted, ProviderUnavailable) as exc:
-                errors.append(f"{name}: {type(exc).__name__}: {exc}")
-                route.append(f"{name}:unavailable")
-                self._emit("provider.unavailable", {"provider": name, "error": str(exc),
-                                                    "error_type": type(exc).__name__})
-                continue
-            except Exception as exc:  # noqa: BLE001 - a provider bug must not take the runtime down
-                errors.append(f"{name}: {type(exc).__name__}: {exc}")
-                route.append(f"{name}:error")
-                self._emit("provider.error", {"provider": name, "error": str(exc),
-                                              "error_type": type(exc).__name__})
+            except Exception as exc:  # noqa: BLE001 - every failure is classified
+                failure = from_exception(name, exc)
+                route.append(f"{name}:{failure.failure.value}")
+                failures.append(failure.to_dict())
+                self._emit("provider.failed", {
+                    "provider": name, "failure": failure.failure.value, "status": failure.status,
+                    "detail": failure.detail, "advances": failure.advances,
+                    "retry_after_s": failure.retry_after_s, "route": list(route),
+                })
+                if not failure.advances:
+                    # A bad request would be refused by every provider, and
+                    # retrying it elsewhere spends their allowance to hide our bug.
+                    self.state.last_error = str(failure)
+                    raise failure
                 continue
             route.append(f"{name}:ok")
-            # The gateway is the authority on which configured provider answered,
-            # so the response is labelled with the configured name, not with
-            # whatever the adapter calls itself.
             response.provider = name
             response.fallback_used = index > 0
             response.route = route
@@ -99,10 +122,23 @@ class ModelGateway:
                 "provider": name, "model": response.model, "fallback_used": response.fallback_used,
                 "latency_ms": round(response.latency_ms, 1), "route": route,
             })
+            if response.fallback_used:
+                # Loud on the record: a task that ran on a weaker provider must be
+                # visible as such, not silently different work.
+                self._emit("provider.switched", {
+                    "to": name, "from": [entry.split(":")[0] for entry in route[:-1]],
+                    "route": route, "failures": failures,
+                })
             return response
-        self.state.last_error = "; ".join(errors) or "no provider attempted"
-        self._emit("provider.exhausted", {"order": list(self.order), "errors": errors})
-        raise ProviderUnavailable(f"every configured provider failed: {self.state.last_error}")
+        self.state.last_error = "; ".join(
+            f"{item['provider']}: {item['failure']}" for item in failures
+        ) or "no provider attempted"
+        self._emit("provider.exhausted", {
+            "order": list(self.order), "failures": failures, "route": route,
+        })
+        raise ProviderUnavailable(
+            "every configured provider failed or was skipped: " + self.state.last_error
+        )
 
     def probe_inference(self, name: str, *, prompt: str = "Reply with the single word: ready") -> dict:
         """Send one real request to one provider and report what came back.
@@ -143,9 +179,13 @@ class ModelGateway:
                     self._emit("provider.answered", {"provider": name, "streamed": True, "fallback_used": index > 0})
                     return
                 errors.append(f"{name}: produced no output")
-            except (QuotaExhausted, ProviderUnavailable) as exc:
-                errors.append(f"{name}: {type(exc).__name__}: {exc}")
-                self._emit("provider.unavailable", {"provider": name, "error": str(exc),
-                                                    "error_type": type(exc).__name__})
+            except Exception as exc:  # noqa: BLE001 - classified, never guessed
+                failure = from_exception(name, exc)
+                errors.append(f"{name}: {failure.failure.value}")
+                self._emit("provider.failed", {"provider": name, "failure": failure.failure.value,
+                                               "status": failure.status, "detail": failure.detail,
+                                               "advances": failure.advances})
+                if not failure.advances:
+                    raise failure
                 continue
         raise ProviderUnavailable("no provider could stream a response: " + "; ".join(errors))

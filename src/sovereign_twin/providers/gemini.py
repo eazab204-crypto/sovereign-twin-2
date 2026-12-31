@@ -18,7 +18,8 @@ from typing import Iterator
 
 import httpx
 
-from ..errors import ProviderResponseInvalid, ProviderUnavailable, QuotaExhausted
+from ..errors import ProviderResponseInvalid, ProviderUnavailable
+from .failures import classify
 from .base import ChatRequest, ChatResponse, ModelProvider, ProviderHealth
 
 
@@ -57,14 +58,9 @@ class GeminiProvider(ModelProvider):
         return payload
 
     def _handle_error(self, response: httpx.Response) -> None:
-        text = response.text[:500]
-        if response.status_code == 429:
-            raise QuotaExhausted(f"gemini quota or rate limit: {text}")
-        if response.status_code in (401, 403):
-            raise ProviderUnavailable(f"gemini rejected the credential: {text}")
-        if response.status_code == 404:
-            raise ProviderUnavailable(f"gemini model not available for this key: {text}")
-        raise ProviderResponseInvalid(f"gemini returned {response.status_code}: {text}")
+        # Gemini says why in error.status and error.details[].reason; that is what
+        # the classification reads, not the sentence around it.
+        raise classify("gemini", response.status_code, response.text, response.headers)
 
     @staticmethod
     def _extract(data: dict) -> tuple[str, str | None, dict]:

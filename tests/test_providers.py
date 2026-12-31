@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from sovereign_twin.errors import ProviderUnavailable, QuotaExhausted
+from sovereign_twin.providers.failures import FailureClass, ProviderFailure
 from sovereign_twin.providers.base import ChatRequest, ChatResponse, Message, ModelProvider, ProviderHealth
 from sovereign_twin.providers.gateway import ModelGateway
 from sovereign_twin.providers.gemini import GeminiProvider
@@ -62,8 +63,11 @@ def test_quota_failure_falls_back_and_is_recorded():
     response = gateway.complete(_request())
     assert response.provider == "fallback"
     assert response.fallback_used is True
-    assert response.route == ["primary:unavailable", "fallback:ok"]
-    assert any(t == "provider.unavailable" for t, _ in events)
+    # The route now names the failure class, not just "unavailable": the chain
+    # has to say *why* it moved on, and a quota is not an auth failure.
+    assert response.route == ["primary:quota_exhausted", "fallback:ok"]
+    assert any(t == "provider.failed" for t, _ in events)
+    assert any(t == "provider.switched" for t, _ in events)
 
 
 def test_no_provider_available_raises_rather_than_inventing_an_answer():
@@ -85,8 +89,12 @@ def test_gemini_maps_a_quota_error(monkeypatch):
     client = httpx.Client(transport=httpx.MockTransport(handler))
     monkeypatch.setattr(httpx, "post", client.post)
     provider = GeminiProvider(api_key="k", model="m", base_url="https://example.invalid")
-    with pytest.raises(QuotaExhausted):
+    # A 429 with no reason detail is a quota, and the class says so; the message
+    # text is never consulted.
+    with pytest.raises(ProviderFailure) as err:
         provider.complete(_request())
+    assert err.value.failure is FailureClass.QUOTA
+    assert err.value.advances is True
 
 
 def test_gemini_parses_a_normal_response(monkeypatch):
