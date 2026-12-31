@@ -34,8 +34,7 @@ These runs are the evidence:
   and why.
 - **E3**: the owner's machine. The full suite at `2caacf1`: **821 passed, 40
   skipped, 0 failed, 343s**. The four manual tests: three at `c4b981e` and the
-  elevated one at `2071b6f`, and all four again at `cda8fa2`, the last commit that
-  changed tests, one target at a time.
+  elevated one at `2071b6f`, and all four again at `cda8fa2`, the last commit of that round, one target at a time.
 
 **The Linux runs.** Two Linux runs, not one, and the difference is stated rather than smoothed over:
 `69fc297` on a CI Linux runner (830 passed, 53 skipped, 8 failed, 10 errors) and
