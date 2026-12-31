@@ -55,6 +55,32 @@ WINDOW_STATE_ACTIONS = {"minimize": "minimized", "maximize": "maximized", "resto
 RESPONSIVE_PROBE_MS = 2000
 
 
+def window_is_hung(window_handle: int) -> tuple[bool | None, str]:
+    """Ask Windows whether it considers this window hung.
+
+    ``IsHungAppWindow`` is the judgement Task Manager shows. It is a different
+    question from "did the window answer within a budget of ours": a window can be
+    busy with real work, answer late, and be perfectly alive. Returns
+    ``(True, detail)`` when Windows says the window is not responding,
+    ``(False, detail)`` when it says it is, and ``(None, detail)`` when this
+    platform cannot answer at all.
+    """
+    if not sys.platform.startswith("win"):
+        return None, "no Windows hung-window API on this platform"
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.IsHungAppWindow.restype = wintypes.BOOL
+        user32.IsHungAppWindow.argtypes = [wintypes.HWND]
+        hung = bool(user32.IsHungAppWindow(wintypes.HWND(int(window_handle))))
+    except Exception as exc:  # noqa: BLE001 - a failed query is not a verdict
+        return None, f"the hung-window query failed: {exc}"
+    return hung, ("Windows reports the window as not responding" if hung
+                  else "Windows reports the window as responding")
+
+
 @dataclass(frozen=True)
 class Rect:
     left: int = 0
@@ -656,27 +682,48 @@ class PywinautoBackend:
         app = Application(backend=self.backend).connect(handle=int(window_handle))
         return app.window(handle=int(window_handle))
 
-    def _probe_responsive(self, window_handle: int) -> None:
-        """Refuse to work against a window that does not answer.
+    def _probe_responsive(self, window_handle: int) -> dict | None:
+        """Refuse to work against a window Windows considers hung.
 
-        The probe asks Windows, not pywinauto. ``SendMessageTimeout`` returns
-        non-zero when the window answered in time and zero when it did not; the
-        *message result* is deliberately not consulted, because ``WM_NULL`` is
-        defined to return 0 and a healthy window would therefore look exactly
-        like a hung one. That mistake made every window look unresponsive on the
-        first native run, which is why this function is shaped this way and why a
-        healthy window is now a test.
+        Two questions, in this order. First ``SendMessageTimeout``: did the window
+        answer within ``RESPONSIVE_PROBE_MS``? That is a budget of ours, and a
+        window busy with real work can miss it while being perfectly alive - which
+        is what made one native test fail three times on a loaded runner after
+        passing on the same code an hour earlier. So a missed budget is not a
+        verdict: it is followed by ``IsHungAppWindow``, the judgement Task Manager
+        uses. Windows says hung -> refused, exactly as before. Windows says
+        responding -> the act is allowed, and the missed budget is returned so the
+        caller records that the window was busy rather than hung. Windows cannot
+        say -> refused, because an unanswerable question is not permission.
+
+        The *message result* of the probe is still never consulted: ``WM_NULL`` is
+        defined to return 0, so a healthy window would look exactly like a hung
+        one. That mistake made every window look unresponsive on the first native
+        run, and a healthy window is a test because of it.
         """
         answered, detail = send_message_timeout(int(window_handle), RESPONSIVE_PROBE_MS)
         if answered is None:
             # No Windows API here at all: the probe is a safety net, and its
             # absence proves nothing about the window.
-            return
-        if not answered:
+            return None
+        if answered:
+            return None
+        hung, hung_detail = window_is_hung(int(window_handle))
+        if hung is True:
             raise ApplicationUnresponsive(
-                "the window did not answer the responsiveness probe",
-                handle=int(window_handle), detail=detail,
+                "the window is hung: Windows reports it as not responding",
+                handle=int(window_handle), detail=f"{detail}; {hung_detail}",
             )
+        if hung is None:
+            raise ApplicationUnresponsive(
+                "the window did not answer the responsiveness probe and this platform "
+                "could not say whether it is hung",
+                handle=int(window_handle), detail=f"{detail}; {hung_detail}",
+            )
+        return {"busy": True, "handle": int(window_handle),
+                "probe": detail, "hung_check": hung_detail,
+                "note": "the window missed the probe budget but Windows reports it as "
+                        "responding; it is busy, not hung"}
 
     # -- the six methods --------------------------------------------------
 
@@ -826,7 +873,16 @@ class PywinautoBackend:
         self._require()
         if action not in ACTIONS:
             raise HostUnavailable(f"unknown action {action!r}", action=action)
-        self._probe_responsive(window_handle)
+        busy = self._probe_responsive(window_handle)
+        result = self._invoke_checked(window_handle, identity, action, **kwargs)
+        if busy is not None and isinstance(result, dict):
+            # Visible in the record, not swallowed: the act ran against a window
+            # that missed the probe budget while Windows said it was responding.
+            result = {**result, "probe": busy}
+        return result
+
+    def _invoke_checked(self, window_handle: int, identity: ElementIdentity, action: str,
+                        **kwargs: Any) -> dict[str, Any]:
         try:
             if action in WINDOW_STATE_ACTIONS:
                 # A window-state change is a window operation, like close: there

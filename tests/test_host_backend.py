@@ -339,12 +339,76 @@ def test_a_healthy_window_passes_the_probe(monkeypatch):
 
 
 def test_a_hung_window_fails_the_probe(monkeypatch):
+    """A missed budget plus Windows saying "hung" is a refusal, as before."""
     import sovereign_twin.host.windows_backend as backend_module
 
     monkeypatch.setattr(backend_module, "send_message_timeout",
                         lambda handle, timeout: (False, "no answer within 750 ms"))
-    with pytest.raises(ApplicationUnresponsive):
+    monkeypatch.setattr(backend_module, "window_is_hung",
+                        lambda handle: (True, "Windows reports the window as not responding"))
+    with pytest.raises(ApplicationUnresponsive) as excinfo:
         backend_module.PywinautoBackend()._probe_responsive(101)
+    assert "hung" in str(excinfo.value)
+
+
+def test_a_busy_window_that_windows_calls_responsive_is_not_refused(monkeypatch):
+    """A missed budget on its own is not a verdict.
+
+    The window missed a budget of ours and Windows says it is responding: that is
+    a busy window, and refusing it made a native test fail three times on a loaded
+    runner. It is allowed, and the fact is returned so the caller records it.
+    """
+    import sovereign_twin.host.windows_backend as backend_module
+
+    monkeypatch.setattr(backend_module, "send_message_timeout",
+                        lambda handle, timeout: (False, "no answer within 750 ms"))
+    monkeypatch.setattr(backend_module, "window_is_hung",
+                        lambda handle: (False, "Windows reports the window as responding"))
+    probe = backend_module.PywinautoBackend()._probe_responsive(101)
+    assert probe["busy"] is True
+    assert "responding" in probe["hung_check"]
+    assert "busy, not hung" in probe["note"]
+
+
+def test_the_busy_case_and_the_hung_case_do_not_read_the_same(monkeypatch):
+    import sovereign_twin.host.windows_backend as backend_module
+
+    monkeypatch.setattr(backend_module, "send_message_timeout",
+                        lambda handle, timeout: (False, "no answer within 750 ms"))
+    monkeypatch.setattr(backend_module, "window_is_hung",
+                        lambda handle: (False, "Windows reports the window as responding"))
+    busy = backend_module.PywinautoBackend()._probe_responsive(101)
+
+    monkeypatch.setattr(backend_module, "window_is_hung",
+                        lambda handle: (True, "Windows reports the window as not responding"))
+    with pytest.raises(ApplicationUnresponsive) as excinfo:
+        backend_module.PywinautoBackend()._probe_responsive(101)
+    hung = excinfo.value
+
+    assert "hung" in str(hung)
+    assert "busy" not in str(hung)
+    assert busy["note"] not in str(hung)
+
+
+def test_an_unanswerable_hung_check_still_refuses(monkeypatch):
+    """An unanswerable question is not permission."""
+    import sovereign_twin.host.windows_backend as backend_module
+
+    monkeypatch.setattr(backend_module, "send_message_timeout",
+                        lambda handle, timeout: (False, "no answer within 750 ms"))
+    monkeypatch.setattr(backend_module, "window_is_hung",
+                        lambda handle: (None, "the hung-window query failed"))
+    with pytest.raises(ApplicationUnresponsive) as excinfo:
+        backend_module.PywinautoBackend()._probe_responsive(101)
+    assert "could not say whether it is hung" in str(excinfo.value)
+
+
+def test_a_healthy_window_returns_no_probe_note(monkeypatch):
+    import sovereign_twin.host.windows_backend as backend_module
+
+    monkeypatch.setattr(backend_module, "send_message_timeout",
+                        lambda handle, timeout: (True, "answered within 750 ms"))
+    assert backend_module.PywinautoBackend()._probe_responsive(101) is None
 
 
 def test_a_platform_without_the_probe_does_not_refuse_the_window(monkeypatch):
@@ -360,6 +424,8 @@ def test_the_probe_reports_its_reason_when_it_fails(monkeypatch):
 
     monkeypatch.setattr(backend_module, "send_message_timeout",
                         lambda handle, timeout: (False, "no answer within 750 ms"))
+    monkeypatch.setattr(backend_module, "window_is_hung",
+                        lambda handle: (True, "Windows reports the window as not responding"))
     with pytest.raises(ApplicationUnresponsive) as excinfo:
         backend_module.PywinautoBackend()._probe_responsive(101)
     assert "750" in excinfo.value.detail.get("detail", "")
