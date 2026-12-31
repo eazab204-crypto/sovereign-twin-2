@@ -165,6 +165,48 @@ def test_output_is_truncated_with_the_full_stream_in_an_artifact(runtime, task):
     assert result.verification["ok"] is True
 
 
+def test_a_fast_command_records_a_real_duration(runtime, task):
+    """A command that finishes at once still has a duration.
+
+    This is the check that failed on CI twice with nothing to explain it: the
+    verification demands a duration above zero, and on Windows the clock that
+    measured it could not resolve a short command, so a real run recorded 0.0 ms
+    and was reported as "no duration recorded". The measurement is the thing
+    fixed; the check stays exactly as strict.
+    """
+    result = run_tool(runtime, task, [PYTHON, "-c", "pass"])
+    assert result.result["duration_ms"] > 0, result.result["duration_ms"]
+    checks = {check["check"]: check["ok"] for check in result.verification["checks"]}
+    assert checks["duration_recorded"] is True
+    assert result.verification["ok"] is True, result.verification
+
+
+def test_the_duration_comes_from_a_clock_that_resolves_a_short_interval(monkeypatch, tmp_path):
+    """The measurement uses the high-resolution clock, and a coarse one cannot pass.
+
+    ``time.monotonic()`` is the 15.6 ms system tick on Windows, which is why a
+    short command measured zero. The clock is pinned here: a fake whose monotonic
+    clock refuses to be read and whose performance counter reports 40 ms must
+    produce 40.0 ms, so putting the coarse clock back fails this test on every
+    platform instead of only on a Windows runner.
+    """
+    def coarse(*_args, **_kwargs):
+        raise AssertionError("the duration must not be measured with the coarse clock")
+
+    def counter():
+        # The first read starts the clock at 100.000; every later read is 100.040,
+        # so however many times the run loop asks, the duration is 40 ms.
+        counter.reads += 1
+        return 100.000 if counter.reads == 1 else 100.040
+    counter.reads = 0
+
+    monkeypatch.setattr(commands.time, "monotonic", coarse)
+    monkeypatch.setattr(commands.time, "perf_counter", counter)
+
+    result = commands.run([PYTHON, "-c", "pass"], cwd=tmp_path)
+    assert result["duration_ms"] == 40.0, result["duration_ms"]
+
+
 # -- the allowlist ---------------------------------------------------------
 
 def test_a_program_not_on_the_allowlist_is_refused(runtime, task):

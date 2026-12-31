@@ -208,7 +208,9 @@ class OpenHandsBackend:
         agent = Agent(llm=llm, tools=specs, include_default_tools=[])
         workspace = self._workspace(scope)
 
-        started = time.monotonic()
+        # perf_counter for the same reason as software.commands: on Windows the
+        # monotonic clock is the 15.6 ms system tick.
+        started = time.perf_counter()
         conversation = Conversation(
             agent=agent,
             workspace=workspace,
@@ -219,7 +221,7 @@ class OpenHandsBackend:
             conversation.send_message(instruction)
             conversation.run()
         finally:
-            duration = (time.monotonic() - started) * 1000
+            duration = (time.perf_counter() - started) * 1000
 
         after = _snapshot(scope)
         created = sorted(set(after) - set(before))
