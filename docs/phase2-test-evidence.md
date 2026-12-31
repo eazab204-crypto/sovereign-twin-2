@@ -3,8 +3,9 @@
 Every number here was produced by running the command it names, on the commit it
 names. Nothing is carried over from an earlier run.
 
-The last commit that changes code on this branch is `3fb41ca`; the commits after
-it add documentation only, so this document does not go stale when one lands
+The last commit that changes code on this branch is `17c6660`; the commits after
+it add documentation only - `3fb41ca` among them, which records the OpenRouter
+measurement - so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
 ## Windows CI: the E2 evidence
@@ -26,8 +27,8 @@ runs completed green on both pools:
 | 52950076247 | `17c6660` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
 | 52951423206 | `3fb41ca` | 881 passed, 49 skipped, 0 failed | 881 passed, 49 skipped, 0 failed |
 
-`3fb41ca` is the last commit that changes code; the commits after it add
-documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
+`17c6660` is the last commit that changes code; the commits after it add
+documentation only, `3fb41ca` included. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
 the same both times - a test that pins a tool list so a new tool has to be added
 deliberately - and both are repaired at `d1a758f` and `94d8dd5`. The work-package
 step

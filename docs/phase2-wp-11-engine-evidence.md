@@ -17,8 +17,9 @@ It holds **two separate evidence records**, and they must not be read as one:
 Everything here about how a model behaves comes from record 2 alone. The scripted
 probe says nothing about model behaviour, because its replies were scripted.
 
-The last commit that changes code on this branch is `3fb41ca`; the commits after
-it add documentation only, so this document does not go stale when one lands
+The last commit that changes code on this branch is `17c6660`; the commits after
+it add documentation only - `3fb41ca` among them, which records the OpenRouter
+measurement - so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
 ## What was broken before this

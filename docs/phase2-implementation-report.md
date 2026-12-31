@@ -4,8 +4,9 @@ What was built, on which commit, and why each decision was made. The evidence
 for every claim here is in `phase2-test-evidence.md`; the limits are in
 `phase2-known-limitations.md`.
 
-The last commit that changes code on this branch is `3fb41ca`; the commits after
-it add documentation only, so this document does not go stale when one lands
+The last commit that changes code on this branch is `17c6660`; the commits after
+it add documentation only - `3fb41ca` among them, which records the OpenRouter
+measurement - so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
 ## Where the work lives
@@ -73,11 +74,12 @@ what Linux could not. Those commits, in order:
 | `17c6660` | the `prompt_cache_key` guard, so the engine runs on Groq |
 | `3fb41ca` | the engine on OpenRouter, measured |
 
-`3fb41ca` is the last commit that changes code; every commit after it adds
-documentation only. The branch is built on `a2c5136` and nothing is merged to
-`main`. The number of commits is not stated here on purpose: it moves with every
-documentation commit, while the base, the last code-changing commit and the
-code-versus-documentation line do not.
+`17c6660` is the last commit that changes code; every commit after it adds
+documentation only, `3fb41ca` included - that one records the OpenRouter engine
+measurement and touches no code. The branch is built on `a2c5136` and nothing is
+merged to `main`. The number of commits is not stated here on purpose: it moves
+with every documentation commit, while the base, the last code-changing commit
+and the code-versus-documentation line do not.
 
 ## The shape of it
 

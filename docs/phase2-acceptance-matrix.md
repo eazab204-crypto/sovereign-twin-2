@@ -5,8 +5,9 @@ named exactly as the suite names it. A row is only as good as the test behind it
 `tests/test_phase2_matrix_is_real.py` parses this file and fails if a test named
 here does not exist, if an id appears twice, or if an id from a set is missing.
 
-The last commit that changes code on this branch is `3fb41ca`; the commits after
-it add documentation only, so this document does not go stale when one lands
+The last commit that changes code on this branch is `17c6660`; the commits after
+it add documentation only - `3fb41ca` among them, which records the OpenRouter
+measurement - so this document does not go stale when one lands
 (`documentation-conventions.md`).
 
 ## Evidence classes

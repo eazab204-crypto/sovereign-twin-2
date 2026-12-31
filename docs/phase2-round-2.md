@@ -97,7 +97,8 @@ network isolation, which was never claimed and is reported as `unknown`.
 | `3fb41ca` | the engine on OpenRouter, measured |
 
 This document names `69fc297` as the last commit of this round. The last commit
-that changes code on the branch is `3fb41ca`, which carries the work after it: the
-engine wiring, the `prompt_cache_key` guard, the repository map, the provider chain
-and the real provider calls. The rule that keeps these documents from going stale
-is in `documentation-conventions.md`.
+that changes code on the branch is `17c6660`, and the commits between `69fc297` and
+it carry the work of this round: the engine wiring, the `prompt_cache_key` guard,
+the repository map, the provider chain and the real provider calls. `3fb41ca`,
+after it, records the OpenRouter measurement and is documentation only. The rule
+that keeps these documents from going stale is in `documentation-conventions.md`.
