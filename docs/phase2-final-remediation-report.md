@@ -17,7 +17,7 @@ document does not go stale when a later one lands (`documentation-conventions.md
 |---|---|---|---|
 | FIX-1: git command policy bypass through global options, and no coverage of destructive git forms | P1 | **Fixed** | 32 denied command lines, 15 allowed ones, and a test that a denied command never reaches process creation (`tests/test_git_command_policy.py`) |
 | FIX-2: git filenames split on whitespace, corrupting ownership and change-set checks | P2 | **Fixed** | 10 tests against real repositories: spaces, a directory with a space, Unicode, a tab, mixed sets, exact commit names, and the owner-dirty refusal (`tests/test_software_git_paths.py`) |
-| FIX-3: survivor detection counted the original pid, and unknown was accepted as zero | P1 | **Fixed in code; Windows job-object path unverified on the owner's machine** | Real process tests on Linux, the verifier's three outcomes, and the job-object seam (`tests/test_process_tree_verification.py`) |
+| FIX-3: survivor detection counted the original pid, and unknown was accepted as zero | P1 | **Fixed and measured on both platforms** | Real process tests on Linux, the verifier's three outcomes, the job-object seam, and the owner's Windows 10 run at `cda8fa2` (`tests/test_process_tree_verification.py`) |
 
 Two directly related issues were confirmed and closed in the same commit, both
 demonstrable from the code:
@@ -203,19 +203,40 @@ whose skip message is "the job object is a Windows API; this is the native E3
 case". No other test was skipped, weakened or removed, and no assertion was
 deleted to obtain a pass.
 
+### The owner's Windows 10 run
+
+On his own machine, Windows 10 Pro 22H2, Python 3.12.10 (MSC v.1943 64 bit), at
+`cda8fa244c6c498e4255e3f44585656e6919a606`, after `py -3.12 -m venv .venv`,
+`pip install -r requirements-dev.txt` and `pip install -e .`, with an import check
+of `win32job`, `psutil`, `pywinauto` and `sovereign_twin` printing `ok` first:
+
+| Target | Result |
+|---|---|
+| `tests/test_process_tree_verification.py::test_a_real_job_object_reaches_zero_active_processes` | **1 passed**, 0 skipped, 0.38 s |
+| `tests/test_host_jobs.py` | **3 passed**, 0.18 s |
+| `tests/test_launch_job.py` | **9 passed**, 0.45 s |
+| `tests/test_host_native.py --run-native` | **35 passed, 4 skipped**, 51.45 s |
+
+The four skips are the keyboard scenarios and their own reason line says so: "this
+scenario needs the owner at the keyboard: pass --run-native-manual or set
+ST_NATIVE_MANUAL=1". They are the same four the acceptance document already
+records as passed at `c4b981e` and `2071b6f`; they are not new skips.
+
+Every run printed `PytestCacheWarning: could not create cache path ...
+\.pytest_cache\v\cache\nodeids [WinError 5] Access is denied`. That is pytest's
+own cache directory, no check reads it, and it changed no result. It is recorded
+here so a later reader does not mistake it for a silent failure.
+
+This is E3 for the Windows code path this change touches, on the platform the
+review names.
+
 ## D. Residual limitations
 
-**Genuine blockers.** None for FIX-1 and FIX-2. For FIX-3 there is one evidence
-blocker, and it is not a code blocker:
-
-- **The Windows job-object path has no owner-machine evidence.** `wait_dead()` now
-  requires `ActiveProcesses == 0`, and that call cannot be exercised on Linux. CI
-  runs the suite on windows-2022 and windows-2025, which is not the same claim as
-  the owner's Windows 10 Pro 22H2 machine, and the review says so explicitly.
-  Exactly these tests need a native run, and no others, because the change is
-  confined to the job controller and its callers:
-  `tests/test_process_tree_verification.py::test_a_real_job_object_reaches_zero_active_processes`,
-  `tests/test_host_native.py`, `tests/test_host_jobs.py`, `tests/test_launch_job.py`.
+**Genuine blockers.** None. The Windows job-object path was the one open evidence
+gap, and the owner's Windows 10 Pro 22H2 run at `cda8fa2` closed it: the native
+job-object test, the job controller's own tests, the launch path and the native
+suite all pass there (section C). Nothing else was asked of that run, because the
+change is confined to the job controller and its callers.
 
 **Non-blocking known limitations.**
 
@@ -245,17 +266,16 @@ blocker, and it is not a code blocker:
 
 ## E. Final acceptance decision
 
-**INCOMPLETE - EVIDENCE IS INSUFFICIENT.**
+**PASS - READY FOR OWNER ACCEPTANCE.**
 
-The three findings are corrected and their regression tests pass, and the Linux
-evidence for the process-tree work is from real processes rather than mocks. The
-decision is not PASS because FIX-3 changes Windows-specific behaviour and the
-evidence for that path on the owner's own Windows 10 Pro 22H2 machine does not
-exist yet. It is not BLOCKED either: no required fix remains open, and nothing in
-the Linux or CI evidence contradicts the correction.
+The three findings are corrected, their regression tests pass, and the affected
+paths are measured on both platforms the review names: Linux from real processes
+and real repositories (section C), the Windows code path on windows-2022 and
+windows-2025 at E2 (runs `52962807486` and `52963926242`), and on the owner's own
+Windows 10 Pro 22H2 machine at E3 (section C). No required fix remains open.
 
-What turns this into PASS: the four native test targets named in section D, run
-on the owner's machine against `cda8fa2`. The Windows Server pools already ran
-them green at E2, so what is missing is the platform the review names, not the
-code path. Until then the honest statement is that the Windows 10 job-object
-verification is unmeasured there, not that it passed.
+What this decision does not do is accept the phase. Acceptance is the owner's, and
+the residual limitations in section D - a descendant that leaves its process
+group, long-run behaviour under load, the shell tool when it is enabled, `python
+-c` as an approved code route - are written down so that accepting these three
+fixes is not mistaken for accepting those.
