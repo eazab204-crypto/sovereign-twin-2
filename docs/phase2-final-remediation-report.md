@@ -405,6 +405,12 @@ windows-2025 at E2 (runs `52962807486` and `52963926242`), and on the owner's ow
 Windows 10 Pro 22H2 machine at E3 (section C) - including the four keyboard
 scenarios, run by hand at the same commit. No required fix remains open.
 
+The two remediations that landed after that decision are closed on the same terms
+(section E): the command-duration clock and the host responsiveness probe are
+fixed, held by tests, green on both Windows pools at E2 on `ef95e5e`, and measured
+on the owner's Windows 10 machine at E3 at `bb545e7` (section E.4). The probe's
+time boundary is the one limitation they leave behind, and it is written down.
+
 What this decision does not do is accept the phase. Acceptance is the owner's, and
 the residual limitations in section D - a descendant that leaves its process
 group, long-run behaviour under load, the shell tool when it is enabled, `python

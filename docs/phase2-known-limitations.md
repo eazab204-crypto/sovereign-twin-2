@@ -139,6 +139,16 @@ approval-gated route to arbitrary code. A descendant that leaves its process
 group is outside the survivor sweep on POSIX, and long-run behaviour of that
 sweep is unmeasured.
 
+Two further remediations landed after that one (`phase2-final-remediation-report.md`
+section E): the command-duration clock and the host responsiveness probe. The
+second leaves a limitation worth naming here. The probe refuses a window Windows
+calls hung, a window that never answers within the 2 s budget plus a 5 s
+follow-up, and a platform that cannot answer at all. It therefore still has a time
+boundary: a window that is merely busy for longer than about seven seconds is
+refused as unresponsive. That is deliberate - an act must not be sent into a
+window that has said nothing for that long - but it is a boundary, not a proof
+that the window was dead.
+
 ## Capability gaps
 
 - ~~WP-12, the repository map, is not implemented.~~ It is built:

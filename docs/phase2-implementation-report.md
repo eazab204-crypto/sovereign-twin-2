@@ -75,6 +75,8 @@ what Linux could not. Those commits, in order:
 | `3fb41ca` | the engine on OpenRouter, measured |
 | `4321ea9` | the three external review findings: git parsed rather than read at `argv[1]`, git paths read NUL-separated, and a survivor sweep whose unknown is no longer a pass |
 | `cda8fa2` | two defects in the new path tests that the Windows pools found, no product change |
+| `fb1b67b` | the command duration measured on a clock that resolves on Windows (`time.perf_counter`), merged at `1cdb9c0` |
+| `bb559d3` | the host responsiveness probe asks Windows whether the window is hung instead of treating a missed budget as one, merged at `ef95e5e` |
 
 Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
 clock and the host responsiveness probe, merged into main at `1cdb9c0` and
