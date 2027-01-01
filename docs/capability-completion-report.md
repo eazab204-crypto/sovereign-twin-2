@@ -13,6 +13,14 @@ reading order:
 4. `docs/architecture/00d-orphan-sweep-task-state.md` - the separate orphan-sweep
    increment.
 
+Updated 1 January with the browser surface in the runtime: the six browser
+tools are registered by `build_runtime`, so every entry point gets them, and
+`browser.screenshot` was added because the screenshot an end-to-end browser run
+needs is of the page a session holds, which `browser.extract` cannot reach. The
+capability-coverage test is now the exit criterion for a phase: a capability that
+is built but not registered, not in the planner catalogue, or not policy-evaluable
+fails the suite.
+
 Updated 28 December with the owner-machine acceptance run at the tip of the stack,
 `9360e9c55efb820b1a68ac971376e99141fb4ac5`: see "The owner-machine acceptance
 run" and "The form site bound a port the browser refuses" below.
@@ -34,7 +42,7 @@ stay attributed to `4f37150` and the 29 automated native scenarios to `b2eb30b`.
 | Browser sessions and claims | `src/sovereign_twin/browser/sessions.py` (698) | state machine, bounds, ownership, atomic claim publication by hard link, OS lock as the election, orphan sweep |
 | Form submission | `src/sovereign_twin/browser/submission.py` (452) | per-submission nonce, route-bound fetch path, MutationObserver armed before the submit, evidence rules, receipt |
 | Page actions, tabs, downloads | `browser/actions.py` (115), `browser/downloads.py` (113) | actions with read-back, tabs, download integrity |
-| Tool surface | `browser/tools.py` (434) | `browser.session`, `browser.act`, `browser.forms_submit`, `browser.tabs`, `browser.download` |
+| Tool surface | `browser/tools.py` (487) | `browser.session`, `browser.act`, `browser.forms_submit`, `browser.tabs`, `browser.download`, `browser.screenshot` |
 | Test site | `src/sovereign_twin/acceptance/form_site.py` (235) | a loopback site whose pages misbehave on purpose: background polling, a timer mutation, a pre-fired request, a second request to the submission endpoint |
 | Native verification | `scripts/verify_windows_session_claims.py` (241) | one command that checks the lock and hard-link behaviour on the owner's machine |
 

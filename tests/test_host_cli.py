@@ -1,8 +1,10 @@
 """T6: the separate entry point, and the Phase 0 one left alone.
 
 Two claims are being tested here. The first is that the host entry point adds
-exactly five tools to the registry the unchanged ``build_runtime`` produces, and
-that the Phase 0 entry point still produces exactly the Phase 0 set. The second
+exactly its own Windows tools to the registry ``build_runtime`` produces, and that
+the Phase 0 entry point produces exactly the runtime set - which now includes the
+browser surface, because the browser surface is part of the runtime rather than of
+one entry point. The second
 is that both entry points are looking at the same runtime state, because they
 are the same runtime over the same database.
 """
@@ -56,7 +58,7 @@ PHASE2_TOOLS = (
     "software.test_run",
 )
 
-BASE_TOOLS = tuple(sorted(PHASE0_TOOLS + PHASE2_TOOLS))
+BASE_TOOLS = tuple(sorted(PHASE0_TOOLS + PHASE2_TOOLS + bt.BROWSER_TOOL_NAMES))
 
 
 @pytest.fixture()
@@ -108,7 +110,7 @@ def test_the_host_entry_lists_the_six_tools_when_enabled(env, capsys, monkeypatc
     monkeypatch.setenv("ST_HOST_ENABLED", "1")
     code, payload = run(capsys, host_cli.main, ["tools"])
     assert code == 0
-    assert payload["registered"] == list(wt.TOOL_NAMES) + list(bt.BROWSER_TOOL_NAMES)
+    assert payload["registered"] == list(wt.TOOL_NAMES)
     risks = {tool["name"]: tool["risk"] for tool in payload["tools"]}
     assert risks == {
         wt.LIST_WINDOWS: "low",
@@ -117,11 +119,6 @@ def test_the_host_entry_lists_the_six_tools_when_enabled(env, capsys, monkeypatc
         wt.ACT: "medium",
         wt.LAUNCH: "high",
         wt.PROCESS: "high",
-        bt.SESSION: "low",
-        bt.ACT: "medium",
-        bt.FORMS: "medium",
-        bt.TABS: "low",
-        bt.DOWNLOAD: "medium",
     }
     assert payload["phase0_tools"] == list(BASE_TOOLS)
 
@@ -189,7 +186,7 @@ def test_the_enabled_flag_is_the_environment_variable(env, capsys, monkeypatch):
     code, by_flag = run(capsys, host_cli.main, ["tools", "--enabled"])
     assert code == 0
     assert by_flag["host_enabled"] is True
-    assert by_flag["registered"] == list(wt.TOOL_NAMES) + list(bt.BROWSER_TOOL_NAMES)
+    assert by_flag["registered"] == list(wt.TOOL_NAMES)
 
     monkeypatch.setenv("ST_HOST_ENABLED", "1")
     code, by_variable = run(capsys, host_cli.main, ["tools"])

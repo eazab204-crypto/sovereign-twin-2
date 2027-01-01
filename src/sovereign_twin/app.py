@@ -25,6 +25,7 @@ from .mcp_gateway.gateway import MCPGateway
 from .migrations import migrate
 from .clock import iso
 from .native_tools import register_native_tools
+from .browser.tools import register_browser_tools, task_state_checker
 from .policy.approvals import ApprovalService
 from .policy.engine import PolicyEngine
 from .software.policy import SoftwarePolicy
@@ -209,6 +210,13 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
         browser_timeout_ms=settings.browser_timeout_ms,
         allowed_software_root=settings.openhands_workspace,
     )
+
+    # The browser surface is part of the runtime, not of one entry point: every
+    # caller that builds a runtime gets the same five tools, through the same
+    # registry, policy engine, approval gate and ledger as everything else.
+    browser_tools = register_browser_tools(
+        registry, data_dir=settings.data_dir, headless=settings.browser_headless,
+        timeout_ms=settings.browser_timeout_ms, task_active=task_state_checker(tasks))
 
     register_software_read_tools(registry, workspaces=workspaces, tasks=tasks)
     register_software_write_tools(registry, workspaces=workspaces, tasks=tasks, ledger=ledger)
