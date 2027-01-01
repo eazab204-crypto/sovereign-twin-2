@@ -5,7 +5,7 @@ names. Nothing is carried over from an earlier run.
 
 Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
 clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, and every commit after `1c84bf5` changes documentation only, so this document does not go stale when one
+`ef95e5e`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, with the CI corrections at `ea1e963` and `19a0ed5`; every commit after `19a0ed5` changes documentation only, so this document does not go stale when one
 lands (`documentation-conventions.md`).
 
 ## Windows CI: the E2 evidence
@@ -35,7 +35,7 @@ runs completed green on both pools:
 
 Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
 clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, and every commit after `1c84bf5` changes documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
+`ef95e5e`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, with the CI corrections at `ea1e963` and `19a0ed5`; every commit after `19a0ed5` changes documentation only. The runs at `1cd73ed` and `d1a758f` failed, and the reason was
 the same both times - a test that pins a tool list so a new tool has to be added
 deliberately - and both are repaired at `d1a758f` and `94d8dd5`. The run at
 `5d1f572` failed on two tests in the new path file, both defects in the test

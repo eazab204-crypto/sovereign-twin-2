@@ -18,6 +18,11 @@ means no cookie or storage carry-over between tasks.
 More primitives exist on `BrowserSession` (`click`, `fill`, `goto`, `screenshot`)
 for later phases, but only registered tools can be reached from a workflow.
 
+Since `8fe4926` the browser surface is six tools registered by `build_runtime`:
+`browser.session`, `browser.act`, `browser.forms_submit`, `browser.tabs`,
+`browser.download` and `browser.screenshot`. `docs/capability-completion-report.md`
+is where that surface is documented.
+
 ## Boundaries
 
 - Only `http` and `https` are navigable; `file:`, `javascript:` and others are

@@ -40,8 +40,12 @@ run" and "The form site bound a port the browser refuses" below.
 Design: `docs/architecture/00b-capability-completion-design.md` (approved).
 Code commit: `2a8ab06c26f1cedac0dfe41320acf009758ed6b9` on branch `capability-completion`.
 
-Phase 1 is untouched. No Phase 1 document, evidence table, acceptance record or
-test was modified, and no Phase 1 scenario was re-run. The four owner scenarios
+Phase 1's documents, evidence tables and acceptance records were not modified when
+this work landed, and no Phase 1 scenario was re-run. **Corrected 1 January:** the
+host tests `tests/test_host_cli.py`, `tests/test_host_native.py` and
+`tests/test_host_policy.py` were changed later, at `ea1e963`, because the runtime
+began registering the host tools and those tests registered them a second time. No
+Phase 1 scenario was re-run for that either. The four owner scenarios
 stay attributed to `4f37150` and the 29 automated native scenarios to `b2eb30b`.
 
 ## What was built
@@ -176,13 +180,14 @@ hard-coded check in `.github/workflows/windows-host.yml:62`:
 python -c "import json;d=json.load(open('host-tools.json'));assert len(d['registered'])==5, d;print(d['registered'])"
 ```
 
-`registered` is now 11: the six host tools (the approved addition of
+`registered` was then 11: the six host tools (the approved addition of
 `host.windows_process`) plus the five browser tools the host entry point
-registers. The assertion encodes the pre-capability count, so it is out of date by
-the owner's own approval, but CI is not mine to change: it needs one line from
-him, either the count or, better, the expected list. Because that step fails, the
-native-suite step is skipped and the "Host capability" step then fails on the
-missing `native.xml`, so the job cannot go green until the assertion is updated.
+registered. The assertion encoded the pre-capability count, so it was out of date
+by the owner's own approval, and the job could not go green until it was updated.
+**Superseded at `066a2c7` and `1c84bf5`:** the check now asserts the six host tools
+exactly, and the six browser tools come from the runtime instead of from the host
+entry point, so the number the workflow expects is six. The paragraph above is kept
+as the record of why the assertion was out of date at the time.
 
 Linux acceptance on the final commit `71e23a1` (`52194586178`): **success, 557
 passed, 33 skipped**.
@@ -191,7 +196,8 @@ https://github.com/eazab204-crypto/sovereign-twin-2/actions/runs/52194586178
 ## The Windows Host Agent job is green
 
 With the workflow's tool check naming the eleven registered tools (`c722ff0`,
-`.github/workflows/windows-host.yml` only), run `52226626885` on `c722ff0`
+`.github/workflows/windows-host.yml` only; the list is six host tools since
+`066a2c7`), run `52226626885` on `c722ff0`
 completed **success**, every step:
 
 | Step | Result |
@@ -409,3 +415,22 @@ The test itself is sound: a shortcut that never arrives leaves the old text in
 place, so it separates "the keys arrived" from "the call returned success". Its
 fragility is that it depends on a selection surviving between two calls that each
 re-assert focus.
+
+## Owner-machine evidence, 1 January 2027
+
+On his own Windows 10 laptop, at `788053b`, one host tool was exercised through the
+runtime path. `build_runtime` registered the six host tools (`host tools: 6`), then
+`host.windows_list_windows` ran through the registry, the policy engine, the
+executor and the ledger: the operation came back `committed` with `verified: True`,
+the tool returned `count: 16` windows (PowerShell, WhatsApp, Edge on a lecture,
+Chrome on this repository, Photos and Settings among them), and `ledger.verify()`
+returned ok.
+
+The call is read-only: it lists windows, sends no input, clicks nothing, types
+nothing and launches nothing, and the run wrote only under `%TEMP%`.
+
+What this is, exactly: **one host tool, executed once, on one machine, through the
+runtime path.** It is owner-machine evidence (E3) for the registration and for the
+call path that reaches it. It is not evidence that all six host tools work on his
+machine, and it does not replace the native suite's evidence for the four owner
+scenarios or for the integrity boundary.

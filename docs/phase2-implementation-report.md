@@ -7,7 +7,7 @@ for every claim here is in `phase2-test-evidence.md`; the limits are in
 Product code and tests last changed at `fb1b67b`, `bb559d3` and `8286bdc` - the
 command-duration clock, the host responsiveness probe, and verification bound to a
 task's diff with one receipt per run - merged into main at `1cdb9c0`, `ef95e5e` and
-`70b1bb4`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, and every commit after `1c84bf5` changes documentation only, so this document
+`70b1bb4`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, with the CI corrections at `ea1e963` and `19a0ed5`; every commit after `19a0ed5` changes documentation only, so this document
 does not go stale when one lands (`documentation-conventions.md`).
 
 ## Where the work lives
@@ -81,7 +81,7 @@ what Linux could not. Those commits, in order:
 
 Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
 clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, and every commit after `1c84bf5` changes documentation only. `3fb41ca`
+`ef95e5e`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, with the CI corrections at `ea1e963` and `19a0ed5`; every commit after `19a0ed5` changes documentation only. `3fb41ca`
 records the OpenRouter engine measurement and is older than both remediations. The branch is built on `a2c5136`. The number of
 commits is not stated here on purpose: it moves with every documentation commit,
 while the base and those two commits do not.

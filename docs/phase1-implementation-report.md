@@ -17,6 +17,11 @@ T0 probe -> T1 settings -> T2 smoke (E3, owner) -> T3 seam -> T4 refs
 
 Phase 0 is untouched. The host is a package under `src/sovereign_twin/host/`
 with its own entry point, its own schema directory and its own settings class.
+
+**Added 1 January 2027:** there is a sixth host tool, `host.windows_process`
+(inspect and terminate by reference), approved after this report was written, and
+the six are registered by `build_runtime` on Windows at `1c84bf5`. Every "five
+tools" in the Phase 1 documents is the count as it stood when they were written.
 The one place where the host could have reached into Phase 0 — the migration
 directory — is recorded as a deviation and resolved without editing anything
 (see the limitations document).
