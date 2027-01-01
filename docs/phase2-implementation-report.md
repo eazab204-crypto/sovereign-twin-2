@@ -4,10 +4,11 @@ What was built, on which commit, and why each decision was made. The evidence
 for every claim here is in `phase2-test-evidence.md`; the limits are in
 `phase2-known-limitations.md`.
 
-Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
-clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+Product code and tests last changed at `fb1b67b`, `bb559d3` and `8286bdc` - the
+command-duration clock, the host responsiveness probe, and verification bound to a
+task's diff with one receipt per run - merged into main at `1cdb9c0`, `ef95e5e` and
+`70b1bb4`; every commit after `70b1bb4` changes documentation only, so this document
+does not go stale when one lands (`documentation-conventions.md`).
 
 ## Where the work lives
 
@@ -93,8 +94,14 @@ operation record, verification and receipts apply without a second path:
 
 ```
 goal → workflow → policy (with argument inspection) → approval → executor
-     → tool handler → verification → receipt → task state
+     → tool handler → verification → task state
+     → one receipt for the whole run, issued at finalize
 ```
+
+The receipt is issued once per run, at `finalize` (`8286bdc`, merged at
+`70b1bb4`); before that a workflow run issued none, and only the acceptance
+scenario did. What verification checks, and what it does not, is
+`verification-and-receipts.md`.
 
 Three decisions carry most of the weight.
 
