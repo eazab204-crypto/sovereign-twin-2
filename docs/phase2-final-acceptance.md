@@ -7,7 +7,7 @@ higher than the evidence this branch holds.
 Product code and tests last changed at `fb1b67b`, `bb559d3` and `8286bdc` - the
 command-duration clock, the host responsiveness probe, and verification bound to a
 task's diff with one receipt per run - merged into main at `1cdb9c0`, `ef95e5e` and
-`70b1bb4`; every commit after `70b1bb4` changes documentation only, so this document
+`70b1bb4`; the browser surface and the Windows host tools moved into the runtime at `8fe4926` and `1c84bf5`, and every commit after `1c84bf5` changes documentation only, so this document
 does not go stale when one lands (`documentation-conventions.md`).
 
 ## Verdict

@@ -1,9 +1,11 @@
 """The host entry point: ``python -m sovereign_twin.host``.
 
-A separate path, not a change to the existing one. It builds the same runtime
-through the unchanged ``build_runtime`` and registers the five host tools
-afterwards, which is the whole difference: the Phase 0 CLI is untouched, and a
-machine with the host disabled behaves exactly as it did before.
+The host tools are registered by ``build_runtime`` on Windows when the owner has
+enabled the host, so this entry point is a command surface over the runtime
+rather than a second place the tools are wired. ``_host_tools`` falls back to
+registering them here for a runtime that did not (another platform, or a runtime
+handed in already built), so the entry point behaves exactly as it did before on
+a machine the runtime does not cover.
 
 Exit codes are the Phase 0 contract: 0 completed, 2 waiting for an approval,
 3 failed.
@@ -27,6 +29,23 @@ from .windows_tools import register_windows_tools
 EXIT_OK = 0
 EXIT_APPROVAL = 2
 EXIT_FAILED = 3
+
+
+def _host_tools(runtime, host: HostSettings) -> list[str]:
+    """The host tools, registered exactly once.
+
+    ``build_runtime`` registers them on Windows when the owner has enabled the
+    host, which is the runtime path. This is the fallback for a caller whose
+    runtime did not (another platform, or a runtime built by something else),
+    and it is also what keeps this entry point working when the runtime is
+    handed in already built.
+    """
+    if runtime.host_tools:
+        return list(runtime.host_tools)
+    registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
+    if registered:
+        install_host_policy(runtime)
+    return registered
 
 
 def _print(payload) -> None:
@@ -60,12 +79,10 @@ def _host_settings(args=None) -> HostSettings:
 def cmd_tools(args) -> int:
     host = _host_settings(args)
     with build_runtime(_settings(args), start_mcp=False, build_gateway=False) as runtime:
-        registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
+        registered = _host_tools(runtime, host)
         # The browser surface belongs to the runtime now: build_runtime registers
         # it for every entry point, so registering it here as well would be the
         # second registration of the same tool.
-        if registered:
-            install_host_policy(runtime)
         _print({
             "host_enabled": host.enabled,
             "registered": registered,
@@ -78,7 +95,7 @@ def cmd_tools(args) -> int:
 def cmd_status(args) -> int:
     host = _host_settings()
     with build_runtime(_settings(args), start_mcp=False, build_gateway=False) as runtime:
-        registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
+        registered = _host_tools(runtime, host)
         _print({
             "entry": "sovereign_twin.host",
             "host": host.redacted(),
@@ -94,11 +111,8 @@ def cmd_status(args) -> int:
 
 
 def _prepare(runtime, host: HostSettings):
-    """Register the tools, then put the classifier in front of the plain engine."""
-    registered = register_windows_tools(runtime.registry, host, runtime.artifacts)
-    if registered:
-        install_host_policy(runtime)
-    return registered
+    """The host tools, and the classifier in front of the plain engine."""
+    return _host_tools(runtime, host)
 
 
 def cmd_run(args) -> int:

@@ -46,6 +46,10 @@ def act(steps_list, expect=None):
 def engine(runtime):
     from sovereign_twin.host.windows_tools import register_windows_tools
 
+    if runtime.host_tools:
+        # Windows with the host enabled: build_runtime registered the tools and
+        # installed this classifier, so this reuses it instead of registering twice.
+        return runtime.policy
     register_windows_tools(runtime.registry, HostSettings(enabled=True), runtime.artifacts)
     return install_host_policy(runtime)
 
@@ -143,7 +147,8 @@ def test_category_d_launch_always_needs_approval(engine, task):
 def test_a_sensitive_action_is_refused_when_approvals_are_disabled(runtime, task):
     from sovereign_twin.host.windows_tools import register_windows_tools
 
-    register_windows_tools(runtime.registry, HostSettings(enabled=True), runtime.artifacts)
+    if not runtime.host_tools:
+        register_windows_tools(runtime.registry, HostSettings(enabled=True), runtime.artifacts)
     closed = HostPolicyEngine(runtime.registry, approvals_enabled=False)
     with pytest.raises(PolicyDenied):
         closed.evaluate(task=task, tool_name=ACT,
