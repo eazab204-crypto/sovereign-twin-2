@@ -34,3 +34,6 @@ class WorkflowState(TypedDict, total=False):
     route: dict[str, Any] | None
     error: str | None
     report: dict[str, Any] | None
+    #: The workspace as it was before the task ran, so verification can tell
+    #: what the task changed from what was already there.
+    workspace_snapshot: dict[str, Any] | None

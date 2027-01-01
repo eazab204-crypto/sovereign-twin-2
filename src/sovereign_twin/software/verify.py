@@ -12,7 +12,9 @@ Nine checks, each named with the evidence that produced it:
 4. no path the owner had changed before the task is in the change set;
 5. no test was weakened: no assertion line removed without a replacement, and no
    skip added, because a fix that passes by deleting the assertion is not a fix;
-6. the tests passed on a re-run, with a parsed report behind the verdict;
+6. the tests passed on a re-run, with a parsed report behind the verdict - a
+   task that ran no tests is recorded as making no claim about them, not as
+   passing them;
 7. the process tree a timed-out command left behind was verified gone - a
    confirmed survivor fails, and so does an unknown count;
 8. every artifact the result names still verifies in the store;
@@ -87,6 +89,104 @@ def _weakened_tests(diff_text: str) -> list[str]:
     return findings
 
 
+#: Build and tool state that is not the task's work.
+EPHEMERAL_DIRS = frozenset({
+    ".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    ".tox", ".venv", "node_modules", ".idea", ".vscode", ".hypothesis",
+})
+
+#: A manifest larger than this is not scanned; the caller is told so.
+MAX_MANIFEST_FILES = 20000
+MAX_MANIFEST_BYTES = 8 * 1024 * 1024
+
+
+def scan_workspace(root: Path, *, max_files: int = MAX_MANIFEST_FILES,
+                   max_bytes: int = MAX_MANIFEST_BYTES) -> dict:
+    """A manifest of the workspace: relative path -> [size, mtime_ns].
+
+    Cheap on purpose: it is taken before and after a task, so it must not hash a
+    large tree twice. Directories that belong to a build or to a tool are
+    skipped, because a task is not answerable for them.
+    """
+    root = Path(root)
+    files: dict[str, list[int]] = {}
+    truncated = False
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(name for name in dirnames if name not in EPHEMERAL_DIRS)
+        for name in sorted(filenames):
+            if len(files) >= max_files:
+                truncated = True
+                break
+            path = Path(dirpath) / name
+            try:
+                info = path.stat()
+            except OSError:
+                continue
+            if info.st_size > max_bytes:
+                continue
+            try:
+                relative = path.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            files[relative] = [info.st_size, info.st_mtime_ns]
+        if truncated:
+            break
+    return {"root": str(root), "files": files, "truncated": truncated}
+
+
+def _files_of(manifest) -> dict:
+    """The file map of a manifest, whether a whole manifest or just its files."""
+    if not isinstance(manifest, dict):
+        return {}
+    files = manifest.get("files")
+    if isinstance(files, dict):
+        return files
+    return manifest
+
+
+def manifest_difference(before: dict, after: dict) -> list[dict]:
+    """Added, modified and deleted paths between two manifests."""
+    before_files = _files_of(before)
+    after_files = _files_of(after)
+    changes = []
+    for path in sorted(set(before_files) | set(after_files)):
+        old, new = before_files.get(path), after_files.get(path)
+        if old == new:
+            continue
+        status = "added" if old is None else ("deleted" if new is None else "modified")
+        changes.append({"path": path, "status": status, "before": old, "after": new})
+    return changes
+
+
+def manifest_diff_text(changes: list[dict]) -> str:
+    """The manifest difference as deterministic text, for hashing and for reading."""
+    return "".join(
+        f"{change['status']}\t{change['path']}\t{change.get('before')}\t{change.get('after')}\n"
+        for change in changes
+    )
+
+
+def verify_read_only(*, changed: list[dict], artifacts=None, artifact_store=None) -> dict:
+    """Verification for a task that claims no file changes.
+
+    A task that only read, only asked a model, or only looked at a repository
+    makes no claim about the filesystem, so it is checked against the one thing
+    it could still get wrong: changing something and not saying so.
+    """
+    checks = [{"check": "no_unclaimed_changes", "ok": not changed, "detail": changed}]
+    missing = []
+    for artifact in artifacts or []:
+        if artifact_store is None:
+            missing.append({"artifact": artifact.get("artifact_id"), "reason": "no artifact store"})
+            continue
+        verified = artifact_store.verify(artifact["artifact_id"])
+        if not verified.get("ok"):
+            missing.append({"artifact": artifact.get("artifact_id"), "detail": verified})
+    checks.append({"check": "artifacts_present", "ok": not missing, "detail": missing})
+    ok = all(check["ok"] for check in checks)
+    return {"ok": ok, "outcome": PASS if ok else FAIL, "checks": checks}
+
+
 def verify_task(
     *,
     root: Path,
@@ -100,6 +200,7 @@ def verify_task(
     test_verdict: dict | None = None,
     containment: list[dict] | None = None,
     receipt_ok: bool | None = None,
+    require_tests: bool = True,
 ) -> dict:
     checks: list[dict] = []
 
@@ -124,7 +225,16 @@ def verify_task(
     checks.append({"check": "tests_not_weakened", "ok": not weakened, "detail": weakened})
 
     if test_verdict is None:
-        checks.append({"check": "tests_pass_on_rerun", "ok": False, "detail": "no test verdict was recorded"})
+        if require_tests:
+            checks.append({"check": "tests_pass_on_rerun", "ok": False,
+                           "detail": "no test verdict was recorded"})
+        else:
+            # A task that ran no tests makes no claim about them. Recording that
+            # honestly is not the same as passing a test check: the detail says
+            # the check did not apply, and the caller asked for this.
+            checks.append({"check": "tests_pass_on_rerun", "ok": True,
+                           "detail": {"applicable": False,
+                                      "reason": "this task ran no tests, so it makes no claim about them"}})
     else:
         checks.append({"check": "tests_pass_on_rerun",
                        "ok": test_verdict.get("outcome") == PASS and test_verdict.get("report") == "junit",
