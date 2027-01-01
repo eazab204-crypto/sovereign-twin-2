@@ -4,10 +4,11 @@ This document states what Phase 2 is, what it has proven, and what it has not.
 It is deliberately not a claim of completion: the contract's acceptance bar is
 higher than the evidence this branch holds.
 
-Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
-clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+Product code and tests last changed at `fb1b67b`, `bb559d3` and `8286bdc` - the
+command-duration clock, the host responsiveness probe, and verification bound to a
+task's diff with one receipt per run - merged into main at `1cdb9c0`, `ef95e5e` and
+`70b1bb4`; every commit after `70b1bb4` changes documentation only, so this document
+does not go stale when one lands (`documentation-conventions.md`).
 
 ## Verdict
 
@@ -60,6 +61,24 @@ section E. E3 for both is established on the owner's Windows 10 machine at
 `bb545e7` (section E.4): the three probe targets 3 passed with `--run-native`, and
 the two clock targets 2 passed after git was put on that shell's PATH - the first
 attempt errored in its own setup, not in the product.
+
+### After the verification and receipt merge, 2027-01-01
+
+`8286bdc` changed product code and tests after the evidence above - verification
+bound to the diff a task's changes produced, and one receipt per run - and it
+reached main at `70b1bb4`. The verdict and the counts above are left exactly as
+they were recorded for `ef95e5e`; this note does not rewrite them. The counts for
+`70b1bb4` are:
+
+| Workflow | Run | Result |
+|---|---|---|
+| Phase 0 on Windows | `53152955100` | success; 967 passed, 54 skipped, 0 failed |
+| Phase 0 acceptance (Linux, with Ollama) | `53152955143` | success; 959 passed, 62 skipped, 0 failed |
+| Phase 1 Windows Host Agent | `53152955117` | success; 967 passed, 13 skipped, 41 deselected, and the native suite 37 passed, 4 skipped |
+| Phase 0 release gate | `53152955073` | success |
+| OpenHands bounded task | `53152955171` | success |
+
+What changed and why is `verification-and-receipts.md`.
 
 ## What stands between this and acceptance
 
