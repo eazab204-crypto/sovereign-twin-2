@@ -65,6 +65,7 @@ class WorkflowNodes:
         approvals: ApprovalService,
         ledger: EventLedger,
         gateway: ModelGateway | None,
+        receipts: Any | None = None,
     ):
         self.tasks = tasks
         self.registry = registry
@@ -74,6 +75,10 @@ class WorkflowNodes:
         self.approvals = approvals
         self.ledger = ledger
         self.gateway = gateway
+        #: The receipt service, when the composition root supplies one. A
+        #: workflow run that issues no receipt leaves the owner with operations
+        #: and a ledger but nothing that binds them together.
+        self.receipts = receipts
 
     # -- planning ----------------------------------------------------------
     def catalogue(self) -> list[dict]:
@@ -90,6 +95,7 @@ class WorkflowNodes:
         if task.status == "queued":
             task = self.tasks.transition(task.task_id, "running", "workflow started")
         catalogue = self.catalogue()
+        baseline = self._workspace_baseline(task.task_id)
 
         hint = state.get("plan_hint") or []
         if hint:
@@ -101,7 +107,7 @@ class WorkflowNodes:
             self.ledger.append("workflow.planned", task_id=task.task_id,
                                payload={"source": "provided", "steps": steps})
             return {"plan": steps, "plan_source": "provided", "step": 0, "results": [],
-                    "status": "planned"}
+                    "status": "planned", "workspace_snapshot": baseline}
 
         source = "model"
         error: str | None = None
@@ -146,7 +152,8 @@ class WorkflowNodes:
             })
 
         return {"plan": steps, "plan_source": source, "step": 0, "results": [],
-                "status": "planned", "error": error if source != "model" else None}
+                "status": "planned", "error": error if source != "model" else None,
+                "workspace_snapshot": baseline}
 
     def _fallback_plan(self, goal: str, catalogue: list[dict], hint: list[dict] | None = None) -> list[PlanStep]:
         """A deterministic plan used only when no model is reachable.
@@ -308,28 +315,49 @@ class WorkflowNodes:
                            "detail": last["verification"]})
         workspace_id = self.tasks.workspace_for_task(task.task_id)
         if workspace_id is not None:
-            # Independent verification for a software task: it reads the ledger,
-            # the repository and the artifact store rather than the agent's claim.
+            # Independent verification: it reads the ledger, the workspace and
+            # the artifact store rather than the agent's claim, and it checks
+            # what the task actually did rather than what it might have done.
             from ..software import changes as change_set
-            from ..software.verify import verify_task
+            from ..software.verify import (manifest_diff_text, manifest_difference,
+                                           scan_workspace, verify_read_only, verify_task)
 
             workspaces = getattr(self, "workspaces", None)
             root = Path(workspaces.get(workspace_id).root) if workspaces is not None else None
             if root is not None:
                 claimed = change_set.for_task(self.ledger, task.task_id)
-                independent = verify_task(
-                    root=root,
-                    claimed=claimed,
-                    staged=[],
-                    artifacts=[a for r in results for a in (r.get("result") or {}).get("artifacts", [])],
-                    artifact_store=self.executor.artifacts,
-                    test_verdict=next((r.get("result", {}).get("verdict") for r in reversed(results)
-                                       if isinstance(r.get("result"), dict)
-                                       and r["result"].get("verdict")), None),
-                    containment=[c for r in results
-                                 for c in [(r.get("result") or {}).get("containment")] if c],
-                    receipt_ok=True,
-                )
+                baseline = state.get("workspace_snapshot")
+                current = scan_workspace(root)
+                changed = manifest_difference((baseline or {}).get("files", {}), current["files"])
+                unclaimed = [c for c in changed if c["path"] not in set(claimed)]
+                artifacts = [a for r in results
+                             for a in (r.get("result") or {}).get("artifacts", [])]
+                test_verdict = next((r.get("result", {}).get("verdict") for r in reversed(results)
+                                     if isinstance(r.get("result"), dict)
+                                     and r["result"].get("verdict")), None)
+                if claimed or changed:
+                    # The task claims changes, or the workspace changed under it.
+                    # Either way there is a diff to record, and a change nobody
+                    # claimed fails the verification.
+                    diff_text = manifest_diff_text(changed)
+                    independent = verify_task(
+                        root=root, claimed=claimed, staged=[], artifacts=artifacts,
+                        artifact_store=self.executor.artifacts, test_verdict=test_verdict,
+                        containment=[c for r in results
+                                     for c in [(r.get("result") or {}).get("containment")] if c],
+                        receipt_ok=True,
+                        diff_text=diff_text, diff_digest=sha256_text(diff_text),
+                        require_tests=test_verdict is not None,
+                    )
+                    independent["checks"].append(
+                        {"check": "no_unclaimed_changes", "ok": not unclaimed, "detail": unclaimed})
+                    independent["ok"] = all(c["ok"] for c in independent["checks"])
+                    independent["outcome"] = "PASS" if independent["ok"] else "FAIL"
+                else:
+                    # A read-only task is verified as one: nothing changed that
+                    # it did not say, and its artifacts still verify.
+                    independent = verify_read_only(changed=unclaimed, artifacts=artifacts,
+                                                   artifact_store=self.executor.artifacts)
                 checks.append({"check": "independent_verification", "ok": independent["ok"],
                                "detail": independent["checks"]})
         last["verified"] = {"ok": all(c["ok"] for c in checks) and bool(checks), "checks": checks}
@@ -366,6 +394,12 @@ class WorkflowNodes:
         if task.status not in {"done", "failed", "cancelled"}:
             self.tasks.transition(task.task_id, "done" if ok else "failed",
                                   "workflow finished" if ok else "workflow finished without a verified result")
+        if self.receipts is not None:
+            # One receipt per run, bound the same way the acceptance scenario
+            # binds it: it names the events of this task and the chain head at
+            # the moment it was issued.
+            issued = self.receipts.issue(task_id=task.task_id)
+            report["receipt_id"] = issued["receipt_id"]
         self.ledger.append("workflow.finished", task_id=task.task_id, payload=report)
         return {"report": report, "status": "done" if ok else "failed"}
 

@@ -242,7 +242,8 @@ def build_runtime(settings: Settings | None = None, *, start_mcp: bool = True,
         _register_mcp_tools(registry, mcp, configs)
 
     nodes = WorkflowNodes(tasks=tasks, registry=registry, policy=policy, executor=executor,
-                          operations=operations, approvals=approvals, ledger=ledger, gateway=gateway)
+                          operations=operations, approvals=approvals, ledger=ledger, gateway=gateway,
+                          receipts=receipts)
     workflow = SovereignWorkflow(nodes=nodes, tasks=tasks, checkpoint_path=settings.checkpoint_path)
 
     nodes.workspaces = workspaces
