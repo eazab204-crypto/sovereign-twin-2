@@ -59,7 +59,7 @@ jobs:
       - name: The host tools register on Windows
         run: |
           python -m sovereign_twin.host tools > host-tools.json
-          python -c "import json;d=json.load(open('host-tools.json'));expected=['host.windows_list_windows','host.windows_read_tree','host.windows_screenshot','host.windows_act','host.windows_launch','host.windows_process','browser.session','browser.act','browser.forms_submit','browser.tabs','browser.download'];assert d['registered']==expected, d;print(d['registered'])"
+          python -c "import json;d=json.load(open('host-tools.json'));host=['host.windows_list_windows','host.windows_read_tree','host.windows_screenshot','host.windows_act','host.windows_launch','host.windows_process'];browser=['browser.session','browser.act','browser.forms_submit','browser.tabs','browser.download','browser.screenshot'];assert d['registered']==host, d['registered'];missing=[n for n in browser if n not in d['phase0_tools']];assert not missing, missing;print(d['registered']);print([n for n in browser])"
 
       # --run-native is passed explicitly as well as ST_HOST_NATIVE=1, so the step
       # says what it is doing rather than depending on an environment variable that

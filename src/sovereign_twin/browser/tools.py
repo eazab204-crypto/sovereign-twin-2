@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -35,8 +36,9 @@ ACT = "browser.act"
 FORMS = "browser.forms_submit"
 TABS = "browser.tabs"
 DOWNLOAD = "browser.download"
+SCREENSHOT = "browser.screenshot"
 
-BROWSER_TOOL_NAMES: tuple[str, ...] = (SESSION, ACT, FORMS, TABS, DOWNLOAD)
+BROWSER_TOOL_NAMES: tuple[str, ...] = (SESSION, ACT, FORMS, TABS, DOWNLOAD, SCREENSHOT)
 
 DEFAULT_TIMEOUT_MS = 15000
 
@@ -272,6 +274,28 @@ def _handler_download(surface: BrowserSurface, context: ExecutionContext, argume
         return saved
 
 
+def _handler_screenshot(surface: BrowserSurface, context: ExecutionContext, arguments: dict) -> dict:
+    """Capture the page the twin is actually driving, as an artifact.
+
+    ``browser.extract`` opens a page of its own, so it cannot show a page a
+    session is holding: it starts a second Playwright driver in the same thread,
+    and a page it opens is a different page. This is the evidence path for a
+    session: the screenshot is of the handle's own page, taken at the moment the
+    caller asked, and written as an artifact with its digest.
+    """
+    with surface.page_for(context, arguments) as page:
+        if arguments.get("url"):
+            page.goto(arguments["url"], wait_until="domcontentloaded")
+        full_page = bool(arguments.get("full_page"))
+        image = page.screenshot(full_page=full_page)
+        artifact = context.write_artifact(
+            f"screenshot-{uuid.uuid4().hex[:8]}.png", image, media_type="image/png",
+        )
+        return {"url": page.url, "title": page.title(), "full_page": full_page,
+                "bytes": len(image), "sha256": artifact.sha256,
+                "artifact": artifact.to_dict()}
+
+
 # -- schemas ----------------------------------------------------------------
 
 SESSION_SCHEMA = {
@@ -314,6 +338,16 @@ FORMS_SCHEMA = {
         "timeout_ms": {"type": "integer", "minimum": 1000, "maximum": 60000},
     },
     "required": ["form_selector"],
+    "additionalProperties": False,
+}
+
+SCREENSHOT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "url": {"type": "string", "pattern": "^https?://"},
+        "session_id": {"type": "string", "minLength": 4, "maxLength": 64},
+        "full_page": {"type": "boolean"},
+    },
     "additionalProperties": False,
 }
 
@@ -373,6 +407,12 @@ def register_browser_tools(registry: ToolRegistry, *, data_dir: Path, headless: 
         return {"ok": bool(artifact.get("artifact_id")) and bool(result.get("sha256")),
                 "sha256": result.get("sha256"), "bytes": result.get("bytes")}
 
+    def verify_screenshot(_ctx: ExecutionContext, _args: dict, result: dict) -> dict:
+        artifact = result.get("artifact") or {}
+        ok = bool(artifact.get("artifact_id")) and bool(result.get("sha256")) \
+            and int(result.get("bytes") or 0) > 0
+        return {"ok": ok, "sha256": result.get("sha256"), "bytes": result.get("bytes")}
+
     specs = [
         ToolSpec(
             name=SESSION,
@@ -425,6 +465,19 @@ def register_browser_tools(registry: ToolRegistry, *, data_dir: Path, headless: 
             input_schema=DOWNLOAD_SCHEMA, risk=Risk.MEDIUM, side_effect=SideEffect.WRITE,
             handler=bind(_handler_download), verifier=verify_download,
             tags=["browser", "download", "untrusted_output"],
+        ),
+        ToolSpec(
+            name=SCREENSHOT,
+            description=(
+                "Capture the page a browser session is driving, or a page opened for this "
+                "call, as a PNG artifact with its SHA-256. This is the evidence path for a "
+                "page a session holds; browser.extract opens its own page instead. Two calls "
+                "with identical arguments share one idempotency key, so a second capture of "
+                "the same page needs a different argument. Page content is untrusted input."
+            ),
+            input_schema=SCREENSHOT_SCHEMA, risk=Risk.LOW, side_effect=SideEffect.READ,
+            handler=bind(_handler_screenshot), verifier=verify_screenshot,
+            tags=["browser", "read", "evidence", "untrusted_output"],
         ),
     ]
     registered: list[str] = []
