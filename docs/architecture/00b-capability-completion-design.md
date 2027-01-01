@@ -37,6 +37,7 @@ tools, so the Phase 0 registry keeps exactly the tools it had.
 | `browser.forms_submit` | submit a form and return the correlation receipt |
 | `browser.tabs` | `open` / `list` / `switch` / `close` |
 | `browser.download` | download a file and verify it before it becomes evidence |
+| `browser.screenshot` | capture the page a session is driving as an artifact with its digest (added at `8fe4926`, after the design) |
 
 ## What the corrections changed
 

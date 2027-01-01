@@ -201,3 +201,20 @@ The posture itself is no longer open. He enabled UAC on 27 December, and the run
 `b2eb30b` is the first taken in the posture the design supports: medium host,
 elevated target, refusal shown. The gate policy is settled too: the host capability
 is required for any release that targets it and does not block one that does not.
+
+## 8. Owner-machine evidence after Phase 1: the host tools in the runtime (1 January 2027)
+
+The host tools used to be reachable only from `python -m sovereign_twin.host`. At
+`1c84bf5` `build_runtime` registers them on Windows when the owner enables the host,
+and on his laptop at `788053b` one of them was run through the runtime path:
+
+- `host tools: 6` — the runtime registered all six, with the host enabled;
+- `host.windows_list_windows` executed through the registry, the policy engine, the
+  executor and the ledger;
+- `state: committed | verified: True`, `count: 16` windows, `ledger ok: True`;
+- read-only: it lists windows, sends no input, clicks nothing, types nothing and
+  launches nothing, and the run wrote only under `%TEMP%`.
+
+This is E3 for the registration and the call path, and it is one tool exercised
+once. It does not claim that all six were exercised on his machine; the native
+suite's evidence above is what covers the rest.
