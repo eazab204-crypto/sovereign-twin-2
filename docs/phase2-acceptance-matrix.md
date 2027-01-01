@@ -5,10 +5,11 @@ named exactly as the suite names it. A row is only as good as the test behind it
 `tests/test_phase2_matrix_is_real.py` parses this file and fails if a test named
 here does not exist, if an id appears twice, or if an id from a set is missing.
 
-Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
-clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+Product code and tests last changed at `fb1b67b`, `bb559d3` and `8286bdc` - the
+command-duration clock, the host responsiveness probe, and verification bound to a
+task's diff with one receipt per run - merged into main at `1cdb9c0`, `ef95e5e` and
+`70b1bb4`; every commit after `70b1bb4` changes documentation only, so this document
+does not go stale when one lands (`documentation-conventions.md`).
 
 ## Evidence classes
 

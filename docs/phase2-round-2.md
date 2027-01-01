@@ -101,10 +101,11 @@ This document names `69fc297` as the last commit of this round. The commits
 between `69fc297` and `17c6660` carry the work of this round: the engine wiring,
 the `prompt_cache_key` guard, the repository map, the provider chain and the real
 provider calls. `3fb41ca`, after it, records the OpenRouter measurement and is
-documentation only. Product code and tests last changed at `fb1b67b` and
-`bb559d3` - the command-duration clock and the host responsiveness probe, merged
-into main at `1cdb9c0` and `ef95e5e`; every commit after `ef95e5e` changes
-documentation only. The three findings of the external review were closed at
+documentation only. Product code and tests last changed at `fb1b67b`,
+`bb559d3` and `8286bdc` - the command-duration clock, the host responsiveness
+probe, and verification bound to a task's diff with one receipt per run - merged
+into main at `1cdb9c0`, `ef95e5e` and `70b1bb4`; every commit after `70b1bb4`
+changes documentation only. The three findings of the external review were closed at
 `4321ea9`, and `cda8fa2` repaired two defects in the tests those findings added
 (`phase2-final-remediation-report.md`); the two remediations after them are
 recorded there too. The rule that keeps these documents from going stale is in
