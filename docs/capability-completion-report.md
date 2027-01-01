@@ -19,7 +19,10 @@ tools are registered by `build_runtime`, so every entry point gets them, and
 needs is of the page a session holds, which `browser.extract` cannot reach. The
 capability-coverage test is now the exit criterion for a phase: a capability that
 is built but not registered, not in the planner catalogue, or not policy-evaluable
-fails the suite.
+fails the suite. Because the host entry point no longer registers the browser
+tools, the host workflow's tool check now asserts its own six tools and that the
+six browser tools come from the runtime instead; that one line changed with the
+code it follows.
 
 Updated 28 December with the owner-machine acceptance run at the tip of the stack,
 `9360e9c55efb820b1a68ac971376e99141fb4ac5`: see "The owner-machine acceptance
