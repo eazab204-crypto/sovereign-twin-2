@@ -20,8 +20,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..errors import PolicyDenied
-from ..policy.engine import Decision, PolicyEngine
+from ..policy.engine import Decision
 from ..policy.registry import Risk
+from ..software.policy import SoftwarePolicy
 from ..tasks import Task
 from .windows_tools import ACT, PROCESS
 
@@ -108,8 +109,16 @@ def finding_for(tool_name: str, arguments: dict) -> Finding:
     return Finding()
 
 
-class HostPolicyEngine(PolicyEngine):
-    """The Phase 0 engine, plus the per-call classifier for ``host.windows_act``."""
+class HostPolicyEngine(SoftwarePolicy):
+    """The runtime's own engine, plus the per-call classifier for ``host.windows_act``.
+
+    It extends ``SoftwarePolicy``, not the bare ``PolicyEngine``, on purpose. The
+    host tools are registered by the runtime now, so this classifier sits in front
+    of a runtime that also runs the software tools: extending the plain engine
+    would have dropped the command-argument rules and let a denied command reach
+    process creation. A subclass keeps one chain of authority, with the host
+    classification added at the end of it.
+    """
 
     def evaluate(self, *, task: Task, tool_name: str, arguments: dict) -> Decision:
         decision = super().evaluate(task=task, tool_name=tool_name, arguments=arguments)

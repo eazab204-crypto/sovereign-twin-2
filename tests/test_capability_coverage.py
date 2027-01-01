@@ -210,15 +210,28 @@ def test_the_runtime_registers_the_host_tools_on_windows(settings, monkeypatch):
             decision = rt.policy.evaluate(task=task, tool_name=name,
                                           arguments=_minimal_arguments(spec.input_schema))
             assert decision.allowed is True, name
+
+        # The classifier composes with the software rules instead of replacing
+        # them. A host engine built on the bare PolicyEngine would let a command
+        # the software policy denies reach process creation; the CI host job
+        # caught exactly that before this assertion existed.
+        from sovereign_twin.software.policy import SoftwarePolicy
+
+        assert isinstance(rt.policy, SoftwarePolicy), (
+            "the host classifier replaced the software rules instead of extending them")
+        escalated = rt.policy.evaluate(
+            task=task, tool_name="software.command_run",
+            arguments={"argv": ["python", "-m", "pytest"]},
+        )
+        assert escalated.requires_approval is True, escalated.reasons
     finally:
         rt.close()
 
 
-def test_a_runtime_that_did_not_register_the_host_tools_registers_nothing_itself(runtime):
-    """The entry point's fallback stays a fallback: a runtime built here has none."""
+def test_a_disabled_host_registers_nothing_itself(runtime):
+    """With the host switched off, the runtime has none and registering adds none."""
     from sovereign_twin.host.config import HostSettings
 
-    assert runtime.host_tools == []
     assert wt.register_windows_tools(runtime.registry, HostSettings(enabled=False),
                                      runtime.artifacts) == []
 
