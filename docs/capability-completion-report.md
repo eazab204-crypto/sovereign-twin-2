@@ -24,6 +24,15 @@ tools, the host workflow's tool check now asserts its own six tools and that the
 six browser tools come from the runtime instead; that one line changed with the
 code it follows.
 
+Updated 1 January again with the Windows host tools in the runtime: `build_runtime`
+registers them on Windows when the owner has enabled the host, and on any other
+platform they are absent. The Phase 1 boundary the earlier documents drew, where the
+host entry point was the only place they were wired, has moved deliberately: same
+registry, same policy engine, same approvals, same ledger, and the classifier is
+installed by `build_runtime` with the tools rather than after them. The coverage test
+asserts both directions, and the host entry point now reuses what the runtime
+registered.
+
 Updated 28 December with the owner-machine acceptance run at the tip of the stack,
 `9360e9c55efb820b1a68ac971376e99141fb4ac5`: see "The owner-machine acceptance
 run" and "The form site bound a port the browser refuses" below.
@@ -49,9 +58,13 @@ stay attributed to `4f37150` and the 29 automated native scenarios to `b2eb30b`.
 | Test site | `src/sovereign_twin/acceptance/form_site.py` (235) | a loopback site whose pages misbehave on purpose: background polling, a timer mutation, a pre-fired request, a second request to the submission endpoint |
 | Native verification | `scripts/verify_windows_session_claims.py` (241) | one command that checks the lock and hard-link behaviour on the owner's machine |
 
-Registration: the host entry point (`python -m sovereign_twin.host`) registers the
-host tools and then the browser tools. The Phase 0 registry keeps exactly its own
-five tools, so the Phase 0 tool surface and its acceptance evidence are unchanged.
+Registration: `build_runtime` registers everything, including the browser surface
+and, on Windows with the host enabled, the host tools. The host entry point
+(`python -m sovereign_twin.host`) is a command surface over that runtime: it reuses
+what the runtime registered and registers the host tools itself only for a runtime
+that did not. The Phase 0 tool surface keeps its own five tools as tools, but the
+registry is no longer pinned to them, and that is deliberate: see the dated note at
+the top.
 
 Two pinned invariants changed deliberately, as the design said they would:
 `HOST_TOOLS` grows from five to six (with `tests/test_host_invariants.py` asserting
