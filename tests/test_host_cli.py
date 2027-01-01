@@ -128,7 +128,11 @@ def test_the_host_entry_lists_the_six_tools_when_enabled(env, capsys, monkeypatc
 def test_the_phase0_entry_point_lists_exactly_its_own_tools(env, capsys):
     code, payload = run(capsys, phase0_cli.main, ["tools"])
     assert code == 0
-    assert [tool["name"] for tool in payload] == list(BASE_TOOLS)
+    names = {tool["name"] for tool in payload}
+    # On Windows with the host enabled the runtime registers the host tools, so
+    # the entry point lists them too; nothing else may appear.
+    assert set(BASE_TOOLS) <= names
+    assert names - set(BASE_TOOLS) <= set(wt.TOOL_NAMES)
 
 
 def test_the_host_registry_is_the_phase0_registry_plus_six(env):
@@ -136,7 +140,13 @@ def test_the_host_registry_is_the_phase0_registry_plus_six(env):
 
     settings = Settings.from_env()
     with build_runtime(settings, start_mcp=False, build_gateway=False) as runtime:
-        before = runtime.registry.names()
+        before = list(runtime.registry.names())
+        if runtime.host_tools:
+            # Windows with the host enabled: the runtime is the one place they
+            # are wired, so this asserts that rather than registering again.
+            assert set(runtime.host_tools) == set(wt.TOOL_NAMES)
+            assert set(wt.TOOL_NAMES) <= set(before)
+            return
         registered = wt.register_windows_tools(runtime.registry, HostSettings(enabled=True),
                                                runtime.artifacts)
         after = runtime.registry.names()

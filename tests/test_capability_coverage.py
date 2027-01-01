@@ -148,15 +148,27 @@ def test_the_host_capability_table_matches_the_host_tools():
     assert set(HOST_CAPABILITIES) == set(wt.TOOL_NAMES)
 
 
-def test_the_runtime_does_not_register_the_host_tools_on_another_platform(settings, monkeypatch):
-    """Linux: the host does not exist, so it is absent even when it is enabled."""
+def test_the_runtime_registers_the_host_tools_only_on_windows(settings, monkeypatch):
+    """The platform is the gate: present on Windows, absent everywhere else.
+
+    The suite runs on both, so this asserts whichever side it is on rather than
+    assuming Linux. On the Windows runners it is also the end-to-end proof of
+    the wiring: `build_runtime` built a real surface and registered the six.
+    """
+    import sys
+
     monkeypatch.setenv("ST_HOST_ENABLED", "1")
     rt = build_runtime(settings, start_mcp=False, build_gateway=False)
     try:
         registered = set(rt.registry.names())
-        leaked = sorted(name for name in HOST_CAPABILITIES if name in registered)
-        assert not leaked, f"host tools registered on a platform that is not Windows: {leaked}"
-        assert rt.host_tools == []
+        present = sorted(name for name in HOST_CAPABILITIES if name in registered)
+        if sys.platform == "win32":
+            assert present == sorted(HOST_CAPABILITIES), (
+                f"Windows did not register the host tools: {present}")
+            assert set(rt.host_tools) == set(HOST_CAPABILITIES)
+        else:
+            assert present == [], f"host tools registered off Windows: {present}"
+            assert rt.host_tools == []
     finally:
         rt.close()
 

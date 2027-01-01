@@ -685,9 +685,8 @@ def test_receipt_verifies_after_an_action(session, app_process):
     from sovereign_twin.app import build_runtime
 
     with build_runtime(session["runtime_settings"], start_mcp=False,
-                       build_gateway=False) as runtime:
-        wt.register_windows_tools(runtime.registry, HostSettings(enabled=True),
-                                  runtime.artifacts, surface=session["surface"])
+                       build_gateway=False,
+                       host_surface=session["surface"]) as runtime:
         task = runtime.tasks.get(session["task"].task_id)
         ref = window_ref_for(session)
         ok_button = find_element(session, ref, test_app.BUTTON_NAME)
