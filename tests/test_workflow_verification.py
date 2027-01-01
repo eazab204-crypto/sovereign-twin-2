@@ -17,6 +17,7 @@ changed something it never claimed fails either way.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,10 @@ import pytest
 from sovereign_twin.ids import sha256_text
 from sovereign_twin.software.verify import (manifest_diff_text, manifest_difference,
                                             scan_workspace, verify_task)
+
+
+#: The interpreter name the command allowlist knows on this platform.
+PYTHON = "python3" if os.name == "posix" else "python"
 
 
 def _bind(runtime, tmp_path: Path, task):
@@ -166,7 +171,7 @@ def test_a_change_nobody_claimed_fails_the_verification(runtime, project, tmp_pa
     task, root, result = _start(
         runtime, project, tmp_path,
         [{"tool": "software.command_run",
-          "arguments": {"argv": ["python", "make_change.py"], "timeout_s": 60},
+          "arguments": {"argv": [PYTHON, "make_change.py"], "timeout_s": 60},
           "why": "run a program that writes a file nobody claimed"}],
         before=seed,
     )
@@ -175,6 +180,8 @@ def test_a_change_nobody_claimed_fails_the_verification(runtime, project, tmp_pa
                                          {"approved": True, "decided_by": "test", "note": "smoke"})
 
     report = result.values["report"]
+    command = [r for r in report["results"] if r["tool"] == "software.command_run"][-1]
+    assert command["status"] == "executed", command
     independent = _independent(report)
     checks = {c["check"]: c for c in independent["detail"]}
     assert checks["no_unclaimed_changes"]["ok"] is False

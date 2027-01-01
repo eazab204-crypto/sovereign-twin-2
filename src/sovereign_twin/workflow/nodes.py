@@ -155,6 +155,21 @@ class WorkflowNodes:
                 "status": "planned", "error": error if source != "model" else None,
                 "workspace_snapshot": baseline}
 
+    def _workspace_baseline(self, task_id: str) -> dict | None:
+        """The workspace as it was before the task ran, or None.
+
+        Taken once, at planning time, so a later verification can tell what the
+        task changed from what was already there. A task with no workspace has
+        no baseline, and needs none.
+        """
+        workspace_id = self.tasks.workspace_for_task(task_id)
+        workspaces = getattr(self, "workspaces", None)
+        if workspace_id is None or workspaces is None:
+            return None
+        from ..software.verify import scan_workspace
+
+        return scan_workspace(Path(workspaces.get(workspace_id).root))
+
     def _fallback_plan(self, goal: str, catalogue: list[dict], hint: list[dict] | None = None) -> list[PlanStep]:
         """A deterministic plan used only when no model is reachable.
 

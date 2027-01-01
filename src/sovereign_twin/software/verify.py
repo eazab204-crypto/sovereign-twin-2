@@ -134,10 +134,20 @@ def scan_workspace(root: Path, *, max_files: int = MAX_MANIFEST_FILES,
     return {"root": str(root), "files": files, "truncated": truncated}
 
 
+def _files_of(manifest) -> dict:
+    """The file map of a manifest, whether a whole manifest or just its files."""
+    if not isinstance(manifest, dict):
+        return {}
+    files = manifest.get("files")
+    if isinstance(files, dict):
+        return files
+    return manifest
+
+
 def manifest_difference(before: dict, after: dict) -> list[dict]:
     """Added, modified and deleted paths between two manifests."""
-    before_files = before.get("files", {}) if isinstance(before, dict) else {}
-    after_files = after.get("files", {}) if isinstance(after, dict) else {}
+    before_files = _files_of(before)
+    after_files = _files_of(after)
     changes = []
     for path in sorted(set(before_files) | set(after_files)):
         old, new = before_files.get(path), after_files.get(path)
