@@ -4,9 +4,10 @@ Three findings from the external review, closed where the code was wrong, with
 the regression tests that hold them closed. This report says what was measured,
 on which commit, on which platform, and what is still unverified.
 
-Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
-clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; every commit after `ef95e5e` changes documentation only.
+Product code and tests last changed at `fb1b67b`, `bb559d3` and `8286bdc` - the
+command-duration clock, the host responsiveness probe, and verification bound to a
+task's diff with one receipt per run - merged into main at `1cdb9c0`, `ef95e5e` and
+`70b1bb4`; every commit after `70b1bb4` changes documentation only.
 
 Two earlier commits are the subject of this report and are history, not the
 current state: `4321ea9` carried the three corrections the external review asked

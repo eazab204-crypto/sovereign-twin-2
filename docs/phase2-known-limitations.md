@@ -4,10 +4,11 @@ Everything here is a limit of the current branch, stated so that no reader has
 to discover it later. A limitation is not a defect being hidden; it is a fact
 about what the build can and cannot do today.
 
-Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
-clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+Product code and tests last changed at `fb1b67b`, `bb559d3` and `8286bdc` - the
+command-duration clock, the host responsiveness probe, and verification bound to a
+task's diff with one receipt per run - merged into main at `1cdb9c0`, `ef95e5e` and
+`70b1bb4`; every commit after `70b1bb4` changes documentation only, so this document
+does not go stale when one lands (`documentation-conventions.md`).
 
 ## Evidence: what the native Windows runs changed
 

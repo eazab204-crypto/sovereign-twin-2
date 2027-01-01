@@ -4,10 +4,11 @@ Gemini, then Groq, then OpenRouter, then the local model. This document records
 the order, why it is that order, what makes the chain move on, and what the chain
 does not do.
 
-Product code and tests last changed at `fb1b67b` and `bb559d3` - the command-duration
-clock and the host responsiveness probe, merged into main at `1cdb9c0` and
-`ef95e5e`; every commit after `ef95e5e` changes documentation only, so this document does not go stale when one
-lands (`documentation-conventions.md`).
+Product code and tests last changed at `fb1b67b`, `bb559d3` and `8286bdc` - the
+command-duration clock, the host responsiveness probe, and verification bound to a
+task's diff with one receipt per run - merged into main at `1cdb9c0`, `ef95e5e` and
+`70b1bb4`; every commit after `70b1bb4` changes documentation only, so this document
+does not go stale when one lands (`documentation-conventions.md`).
 
 Three of those four entries have been run for real, end to end, through the
 engine: Gemini, Groq and OpenRouter. The fourth, the local model, is configured
