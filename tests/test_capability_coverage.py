@@ -10,9 +10,13 @@ Two classes, because they are wired in two places on purpose:
   point gets them: the Phase 0 tools, the Phase 2 software tools, and the browser
   surface (Phase 2's capability-completion work, which used to be registered only
   by the Windows host entry point and is now part of the runtime);
-* **host capabilities** are the Phase 1 Windows host agent, which only exists on
-  Windows and is registered by the host entry point. They must be reachable there,
-  and they must not leak into the runtime registry on any platform.
+* **host capabilities** are the Phase 1 Windows host agent. They used to be
+  registered only by the host entry point; they are registered by `build_runtime`
+  now, on Windows and only when the owner has enabled the host. The boundary the
+  Phase 1 documents drew ("the host entry point registers them") has therefore
+  moved deliberately: same registry, same policy engine, same approvals, same
+  ledger, one place they are wired. On any other platform they are absent, and
+  that absence is asserted here too.
 
 Reachable means more than present: the tool has a handler, it appears in the
 catalogue the planner is offered, and the policy engine can evaluate a call to it
@@ -21,9 +25,13 @@ without refusing it on principle.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
+from sovereign_twin.app import build_runtime
 from sovereign_twin.host import windows_tools as wt
+from sovereign_twin.host.config import HostSettings
 
 #: tool name -> (phase, one line on what it gives the twin)
 RUNTIME_CAPABILITIES: dict[str, tuple[str, str]] = {
@@ -66,6 +74,17 @@ RUNTIME_CAPABILITIES: dict[str, tuple[str, str]] = {
 }
 
 
+#: The Phase 1 host agent: Windows only, and only when the owner enables it.
+HOST_CAPABILITIES: dict[str, str] = {
+    "host.windows_list_windows": "list this desktop's top-level windows",
+    "host.windows_read_tree": "read one window's accessibility tree",
+    "host.windows_screenshot": "capture a window or a region of it",
+    "host.windows_act": "invoke, click, type, select, focus or close in a window",
+    "host.windows_launch": "start an executable from the owner's allowlist",
+    "host.windows_process": "inspect or terminate a process this host launched",
+}
+
+
 @pytest.fixture()
 def runtime(settings):
     from sovereign_twin.app import build_runtime
@@ -86,7 +105,7 @@ def test_every_runtime_capability_is_registered(runtime):
 def test_the_runtime_registers_nothing_that_is_not_in_this_table(runtime):
     """A new tool has to be named here, so the exit criterion cannot be dodged."""
     registered = set(runtime.registry.names())
-    unlisted = sorted(registered - set(RUNTIME_CAPABILITIES))
+    unlisted = sorted(registered - set(RUNTIME_CAPABILITIES) - set(HOST_CAPABILITIES))
     assert not unlisted, f"registered but not named as a capability: {unlisted}"
 
 
@@ -124,17 +143,80 @@ def test_the_policy_engine_can_rule_on_every_runtime_capability(runtime):
         assert decision.risk is not None, name
 
 
-def test_host_capabilities_stay_on_the_host_entry_point(runtime):
-    """The Phase 1 host agent is reachable, and it does not leak into the runtime."""
+def test_the_host_capability_table_matches_the_host_tools():
+    """A host tool that is built but not named here fails this, like the rest."""
+    assert set(HOST_CAPABILITIES) == set(wt.TOOL_NAMES)
+
+
+def test_the_runtime_does_not_register_the_host_tools_on_another_platform(settings, monkeypatch):
+    """Linux: the host does not exist, so it is absent even when it is enabled."""
+    monkeypatch.setenv("ST_HOST_ENABLED", "1")
+    rt = build_runtime(settings, start_mcp=False, build_gateway=False)
+    try:
+        registered = set(rt.registry.names())
+        leaked = sorted(name for name in HOST_CAPABILITIES if name in registered)
+        assert not leaked, f"host tools registered on a platform that is not Windows: {leaked}"
+        assert rt.host_tools == []
+    finally:
+        rt.close()
+
+
+def test_the_runtime_registers_the_host_tools_on_windows(settings, monkeypatch):
+    """Windows: same registry, same policy engine, one place they are wired.
+
+    The platform is what opens the gate, so the test opens it the only way it
+    can on a Linux box: the platform is set, and the surface builder is stubbed
+    (a real surface needs a Windows desktop, which this test does not have).
+    """
+    monkeypatch.setenv("ST_HOST_ENABLED", "1")
+    monkeypatch.setattr("sovereign_twin.app.sys.platform", "win32")
+    surface = SimpleNamespace(settings=HostSettings(enabled=True))
+    monkeypatch.setattr("sovereign_twin.host.windows_tools.build_surface",
+                        lambda *args, **kwargs: surface)
+
+    rt = build_runtime(settings, start_mcp=False, build_gateway=False)
+    try:
+        registered = set(rt.registry.names())
+        missing = sorted(name for name in HOST_CAPABILITIES if name not in registered)
+        assert not missing, f"documented host capabilities not reachable from the runtime: {missing}"
+        assert set(rt.host_tools) == set(HOST_CAPABILITIES)
+
+        # The classifier is installed, not merely the tools: a sensitive host
+        # call is escalated on every path that evaluates policy.
+        assert type(rt.policy).__name__ == "HostPolicyEngine"
+        assert rt.executor.policy is rt.policy and rt.nodes.policy is rt.policy
+
+        # Reachable also means offered to the planner, and decidable by policy.
+        catalogue = {entry["tool"] for entry in rt.nodes.catalogue()}
+        assert not sorted(name for name in HOST_CAPABILITIES if name not in catalogue)
+
+        project = rt.tasks.create_project("host-coverage")
+        task = rt.tasks.create(project_id=project["project_id"], goal="coverage", risk="low")
+        for name in HOST_CAPABILITIES:
+            spec = rt.registry.require(name)
+            assert spec.handler is not None and spec.input_schema
+            decision = rt.policy.evaluate(task=task, tool_name=name,
+                                          arguments=_minimal_arguments(spec.input_schema))
+            assert decision.allowed is True, name
+    finally:
+        rt.close()
+
+
+def test_a_runtime_that_did_not_register_the_host_tools_registers_nothing_itself(runtime):
+    """The entry point's fallback stays a fallback: a runtime built here has none."""
     from sovereign_twin.host.config import HostSettings
 
-    registered = set(runtime.registry.names())
-    leaked = sorted(name for name in wt.TOOL_NAMES if name in registered)
-    assert not leaked, f"host tools leaked into the runtime registry: {leaked}"
+    assert runtime.host_tools == []
+    assert wt.register_windows_tools(runtime.registry, HostSettings(enabled=False),
+                                     runtime.artifacts) == []
 
-    added = wt.register_windows_tools(runtime.registry, HostSettings(enabled=True),
-                                      runtime.artifacts)
-    assert set(added) == set(wt.TOOL_NAMES)
+
+#: Reference shapes the host tools require: a window, an element, a process.
+_PATTERN_SAMPLES = {
+    "^w[0-9a-f]{10}$": "w0123456789",
+    "^r[0-9a-f]{16}$": "r0123456789abcdef",
+    "^p[0-9a-f]{16}$": "p0123456789abcdef",
+}
 
 
 def _minimal_arguments(schema: dict) -> dict:
@@ -152,8 +234,12 @@ def _minimal_arguments(schema: dict) -> dict:
         if "enum" in spec:
             arguments[key] = spec["enum"][0]
         elif kind == "array":
-            item = (spec.get("items") or {}).get("type", "string")
-            arguments[key] = ["x"] if item == "string" else [1]
+            items = spec.get("items") or {}
+            item = items.get("type", "string")
+            if item == "object":
+                arguments[key] = [_minimal_arguments(items)]
+            else:
+                arguments[key] = ["x"] if item == "string" else [1]
         elif kind == "integer":
             arguments[key] = spec.get("minimum", 1)
         elif kind == "number":
@@ -162,6 +248,9 @@ def _minimal_arguments(schema: dict) -> dict:
             arguments[key] = False
         elif spec.get("pattern") == "^https?://":
             arguments[key] = "https://example.com/"
+        elif spec.get("pattern"):
+            arguments[key] = _PATTERN_SAMPLES.get(
+                spec["pattern"], "x" * max(1, int(spec.get("minLength") or 1)))
         else:
             minimum = int(spec.get("minLength") or 1)
             if minimum >= 40:      # a digest field
